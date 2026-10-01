@@ -3,7 +3,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
-import { SesionService, type EstadoTraspaso, type RolUsuario } from '../../compartido/clientes/sesion.service';
+import { SesionService, type ConflictoTraspaso, type EstadoTraspaso, type RolUsuario } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
 import type { Superficie } from '../../compartido/superficie/superficie';
 import { SUPERFICIE, URL_PORTAL } from '../../compartido/superficie/superficie-activa';
@@ -16,6 +16,17 @@ import { EntrarComponent, MENSAJE_CORREO_ENTRAR, enlacePortalEntrar, errorEnlace
 
 async function montar(opciones: { traspaso: EstadoTraspaso; volver?: string; superficie?: Superficie; portalUrl?: string }) {
   const traspaso = signal<EstadoTraspaso>(opciones.traspaso);
+  const conflictoTraspaso = signal<ConflictoTraspaso | null>(
+    opciones.traspaso === 'confirmar' ? { actual: 'validadora@qtpillo.test', entrante: 'otra@qtpillo.test' } : null,
+  );
+  const confirmarTraspaso = vi.fn(async () => {
+    conflictoTraspaso.set(null);
+    traspaso.set('ok');
+  });
+  const rechazarTraspaso = vi.fn(() => {
+    conflictoTraspaso.set(null);
+    traspaso.set('ninguno');
+  });
   let liberar: () => void = () => undefined;
   const listo = new Promise<void>((r) => (liberar = r));
   TestBed.configureTestingModule({
@@ -25,6 +36,9 @@ async function montar(opciones: { traspaso: EstadoTraspaso; volver?: string; sup
         provide: SesionService,
         useValue: {
           traspaso,
+          conflictoTraspaso,
+          confirmarTraspaso,
+          rechazarTraspaso,
           listo: () => listo,
           tieneSesion: signal(opciones.traspaso === 'ok'),
           esAnonimo: signal(false),
@@ -49,7 +63,7 @@ async function montar(opciones: { traspaso: EstadoTraspaso; volver?: string; sup
     await fixture.whenStable();
     fixture.detectChanges();
   };
-  return { fixture, traspaso, navegar, $, terminar };
+  return { fixture, traspaso, navegar, $, terminar, confirmarTraspaso, rechazarTraspaso };
 }
 
 describe('EntrarComponent — traspaso de sesión', () => {
@@ -104,6 +118,31 @@ describe('EntrarComponent — traspaso de sesión', () => {
     await terminar();
     expect($('aviso-traspaso-rechazado')).not.toBeNull();
     expect($('lnk-volver-portal')).toBeNull();
+  });
+
+  it('confirmar: «Vas a cambiar de cuenta» con las dos cuentas; «Entrar como …» aplica y sigue a volver', async () => {
+    const { fixture, navegar, $, terminar, confirmarTraspaso } = await montar({ traspaso: 'confirmar', volver: '/backoffice/metricas' });
+    await terminar();
+    expect(navegar).not.toHaveBeenCalled();
+    expect($('traspaso-cuenta-entrante')?.textContent).toBe('otra@qtpillo.test');
+    expect($('traspaso-cuenta-actual')?.textContent).toBe('validadora@qtpillo.test');
+    expect($('btn-confirmar-traspaso')?.textContent).toContain('Entrar como otra@qtpillo.test');
+    expect($('btn-rechazar-traspaso')?.textContent).toContain('Seguir como validadora@qtpillo.test');
+    $('btn-confirmar-traspaso')?.click();
+    await vi.waitFor(() => expect(navegar).toHaveBeenCalledWith('/backoffice/metricas'));
+    expect(confirmarTraspaso).toHaveBeenCalledTimes(1);
+    fixture.detectChanges();
+    expect($('aviso-traspaso-confirmar')).toBeNull();
+  });
+
+  it('confirmar: «Seguir como …» descarta el traspaso sin navegar', async () => {
+    const { fixture, navegar, $, terminar, rechazarTraspaso } = await montar({ traspaso: 'confirmar' });
+    await terminar();
+    $('btn-rechazar-traspaso')?.click();
+    fixture.detectChanges();
+    expect(rechazarTraspaso).toHaveBeenCalledTimes(1);
+    expect($('aviso-traspaso-confirmar')).toBeNull();
+    expect(navegar).not.toHaveBeenCalled();
   });
 
   it('ninguno: el formulario de siempre, sin aviso de traspaso', async () => {

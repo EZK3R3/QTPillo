@@ -2,7 +2,8 @@
 -- QTPillo · test 03 · ingesta write-first con crear_reporte()
 -- Garantia: reporte, evidencias, eventos de custodia y corrida v1 nacen en UNA sola
 -- transaccion con la sesion del ciudadano; cualquier fallo deja la base limpia; el id lo
--- pone el cliente y las rutas de Storage cuelgan de <uid>/<reporte_id>/.
+-- pone el cliente, las rutas de Storage cuelgan de <uid>/<reporte_id>/ y cada original ya
+-- esta subido con el tamano declarado.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -22,6 +23,19 @@ values ('00000000-0000-0000-0000-000000000000',
         '03000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated',
         't03@qtpillo.test', now(), now())
 on conflict (id) do nothing;
+
+-- Los originales que los casos de este archivo citan, ya subidos a Storage por su autor con
+-- el tamano que declaran (crear_reporte lo comprueba antes de insertar).
+insert into storage.objects (bucket_id, name, owner, metadata)
+select 'evidencias-originales', '03000000-0000-4000-8000-000000000001/' || v.ruta,
+       '03000000-0000-4000-8000-000000000001', jsonb_build_object('size', v.tamano)
+  from (values ('03000000-0000-4000-8000-0000000000aa/03000000-0000-4000-8000-0000000000e1.jpg', 500000),
+               ('03000000-0000-4000-8000-0000000000ab/03000000-0000-4000-8000-0000000000f1.jpg', 1000),
+               ('03000000-0000-4000-8000-0000000000ab/03000000-0000-4000-8000-0000000000f2.jpg', 1000),
+               ('03000000-0000-4000-8000-0000000000ab/03000000-0000-4000-8000-0000000000f3.jpg', 1000),
+               ('03000000-0000-4000-8000-0000000000bb/03000000-0000-4000-8000-0000000000e2.jpg', 1000),
+               ('03000000-0000-4000-8000-0000000000bc/03000000-0000-4000-8000-0000000000e2.jpg', 1000))
+       as v(ruta, tamano);
 
 -- ── Sin sesion no hay ingesta ───────────────────────────────────────────────
 select throws_like(
@@ -260,7 +274,7 @@ select throws_like($$
 $$, '%evidencias_invalidas%', 'cuatro evidencias se rechazan: el maximo es 3');
 
 -- Una evidencia invalida en la posicion 2 tambien deja todo limpio (rollback total).
-select throws_ok($$
+select throws_like($$
   select * from public.crear_reporte('03000000-0000-4000-8000-0000000000df',
     '{"lat":6.2442,"lon":-75.5812}', 8.0, null, null, 'carro', null,
     (select id from public.avisos_legales where vigente_hasta is null),
@@ -268,7 +282,7 @@ select throws_ok($$
     'test/1.0',
     '[{"orden":1,"ruta_storage":"03000000-0000-4000-8000-000000000001/03000000-0000-4000-8000-0000000000df/03000000-0000-4000-8000-0000000000f1.jpg","mime":"image/jpeg","tamano_bytes":1000,"sha256_servidor":"1111111111111111111111111111111111111111111111111111111111111111"},
       {"orden":2,"ruta_storage":"03000000-0000-4000-8000-000000000001/03000000-0000-4000-8000-0000000000df/03000000-0000-4000-8000-0000000000f2.jpg","mime":"image/jpeg","tamano_bytes":9000000,"sha256_servidor":"2222222222222222222222222222222222222222222222222222222222222222"}]')
-$$, '23514', null, 'una evidencia de 9 MB en la posicion 2 hace fallar la llamada entera');
+$$, '%evidencias_invalidas%', 'una evidencia de 9 MB en la posicion 2 hace fallar la llamada entera, antes de insertar nada');
 
 reset role; set local request.jwt.claims to '';
 

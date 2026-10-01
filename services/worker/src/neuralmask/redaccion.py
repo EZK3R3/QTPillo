@@ -34,6 +34,8 @@ import os
 import struct
 import uuid
 
+from .imagen_segura import decodificar_rgb
+
 _log = logging.getLogger("neuralmask")
 
 CODIGOS_ERROR = (
@@ -468,7 +470,8 @@ def redactar(original_bytes: bytes, detecciones, vehiculos, ref_ejecucion: str =
         import io
 
         try:
-            img = image_mod.open(io.BytesIO(original_bytes)).convert("RGB")
+            # Solo JPEG/PNG/WebP dentro del techo de píxeles del worker.
+            img = decodificar_rgb(original_bytes)
         except Exception:
             raise NeuralMaskError("HUELLA_INVALIDA", False, ref)
         ancho, alto = img.size

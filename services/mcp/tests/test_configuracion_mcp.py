@@ -152,3 +152,45 @@ def test_repr_incluye_las_urls_publicas_sin_secretos(tmp_path) -> None:
     config = cargar(**PUBLICO)
     texto = repr(config)
     assert "https://mcp.qtpillo.test" in texto and "oauth_access_ttl=300" in texto
+
+
+# ----------------------------------------------------------------------------- superficie HTTP
+
+
+def test_defectos_de_la_superficie_http() -> None:
+    config = cargar(**PUBLICO)
+    assert config.redirects_permitidos == ()
+    assert config.hosts_permitidos[0] == "mcp.qtpillo.test"
+    assert {"127.0.0.1:*", "localhost:*", "[::1]:*"} <= set(config.hosts_permitidos)
+    assert config.max_cuerpo_bytes == 64 * 1024
+    assert config.proxies_confiables == ("10.0.1.0/24",)
+
+
+def test_listas_de_la_superficie_http() -> None:
+    config = cargar(
+        QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS="https://Agente.Quipux.example/, https://otro.example:8443",
+        QTPILLO_MCP_HOSTS_PERMITIDOS="mcp.qtpillo.com, mcp.qtpillo.com:*",
+        QTPILLO_MCP_MAX_CUERPO_BYTES="2048",
+        FORWARDED_ALLOW_IPS="10.0.1.0/24, 172.18.0.5",
+    )
+    assert config.redirects_permitidos == ("https://agente.quipux.example", "https://otro.example:8443")
+    assert config.hosts_permitidos == ("mcp.qtpillo.com", "mcp.qtpillo.com:*")
+    assert config.max_cuerpo_bytes == 2048
+    assert config.proxies_confiables == ("10.0.1.0/24", "172.18.0.5/32")
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [
+        ("QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS", "http://agente.example"),
+        ("QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS", "https://agente.example/cb"),
+        ("QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS", "https://*.example"),
+        ("QTPILLO_MCP_HOSTS_PERMITIDOS", "*"),
+        ("QTPILLO_MCP_HOSTS_PERMITIDOS", "mcp.qtpillo.com/ruta"),
+        ("QTPILLO_MCP_MAX_CUERPO_BYTES", "10"),
+        ("FORWARDED_ALLOW_IPS", "*"),
+        ("FORWARDED_ALLOW_IPS", "traefik"),
+    ],
+)
+def test_superficie_http_fuera_de_las_guardas(variable, valor) -> None:
+    falla(variable, **{variable: valor})

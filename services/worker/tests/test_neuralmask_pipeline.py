@@ -24,9 +24,7 @@ from neuralmask.pipeline import (  # noqa: E402
 from neuralmask.redaccion import (  # noqa: E402
     NeuralMaskError,
     aplicar_redaccion_rgb,
-    codificar_fixture,
     decidir_regiones,
-    decodificar_fixture,
     generar_miniatura_rgb,
     redactar,
 )
@@ -53,8 +51,41 @@ def imagen_sintetica(ancho=64, alto=48):
     return bytes(buf)
 
 
+def _codificar(ancho, alto, rgb, formato, **opciones):
+    """Imagen real con Pillow (el workspace la instala; la redacción decodifica con ella)."""
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (ancho, alto), bytes(rgb)).save(buffer, format=formato, **opciones)
+    return buffer.getvalue()
+
+
 def hacer_original(ancho=64, alto=48):
-    return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+    """Original real en PNG (sin pérdida): los píxeles de partida son exactos."""
+    return _codificar(ancho, alto, imagen_sintetica(ancho, alto), "PNG")
+
+
+def rgb_de(datos):
+    """``(ancho, alto, rgb)`` de una imagen real (PNG, JPEG o WebP)."""
+    import io
+
+    from PIL import Image
+
+    with Image.open(io.BytesIO(datos)) as imagen:
+        rgb = imagen.convert("RGB")
+        return rgb.width, rgb.height, rgb.tobytes()
+
+
+def redactada_esperada(ancho, alto, rgb_redactado):
+    """Codificación de la derivada que hace `redactar` (JPEG calidad 92)."""
+    return _codificar(ancho, alto, rgb_redactado, "JPEG", quality=92)
+
+
+def miniatura_esperada(ancho, alto, rgb_miniatura):
+    """Codificación de la miniatura que hace `redactar` (WebP calidad 85)."""
+    return _codificar(ancho, alto, rgb_miniatura, "WEBP", quality=85)
 
 
 def objeto_reconciliado(original, detecciones, vehiculos):
@@ -263,8 +294,12 @@ class TestPixeles(unittest.TestCase):
              "confianza": 0.88, "vehiculo_id": "veh-9"},
         ]
         out = procesar_ok(original, det, None)
-        _, _, rgb_orig = decodificar_fixture(original)
-        ra, ha, rgb_red = decodificar_fixture(out["redactada"])
+        _, _, rgb_orig = rgb_de(original)
+        # La derivada es exactamente el JPEG de los píxeles redactados: fuera de las
+        # regiones idénticos al original, dentro cambiados.
+        rgb_red = aplicar_redaccion_rgb(ancho, alto, rgb_orig, out["regiones"])
+        self.assertEqual(out["redactada"], redactada_esperada(ancho, alto, rgb_red))
+        ra, ha, _ = rgb_de(out["redactada"])
         self.assertEqual((ra, ha), (ancho, alto))
         self.assertTrue(bytes_fuera_iguales(
             rgb_orig, rgb_red, ancho, alto, out["regiones"]))
@@ -277,14 +312,15 @@ class TestPixeles(unittest.TestCase):
         det = [{"clase": "rostro", "bbox": [0.0, 0.0, 0.5, 0.5],
                 "confianza": 0.9}]
         out = procesar_ok(original, det, None)
-        _, _, rgb_orig = decodificar_fixture(original)
-        _, _, rgb_red = decodificar_fixture(out["redactada"])
+        _, _, rgb_orig = rgb_de(original)
+        rgb_red = aplicar_redaccion_rgb(ancho, alto, rgb_orig, out["regiones"])
         nw, nh, mini_red = generar_miniatura_rgb(ancho, alto, rgb_red)
-        mw, mh, mini_dada = decodificar_fixture(out["miniatura"])
+        # La miniatura sale de los píxeles protegidos, nunca del original.
+        self.assertEqual(out["miniatura"], miniatura_esperada(nw, nh, mini_red))
+        mw, mh, _ = rgb_de(out["miniatura"])
         self.assertEqual((mw, mh), (nw, nh))
-        self.assertEqual(mini_dada, mini_red)
-        _, _, mini_orig = generar_miniatura_rgb(ancho, alto, rgb_orig)
-        self.assertNotEqual(mini_dada, mini_orig)
+        nw_o, nh_o, mini_orig = generar_miniatura_rgb(ancho, alto, rgb_orig)
+        self.assertNotEqual(out["miniatura"], miniatura_esperada(nw_o, nh_o, mini_orig))
         self.assertLessEqual(max(mw, mh), 256)
 
 

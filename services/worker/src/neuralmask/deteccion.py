@@ -40,6 +40,7 @@ import os
 import time
 import uuid
 
+from .imagen_segura import abrir_imagen, decodificar_rgb
 from .redaccion import (
     MAX_REGIONES,
     NeuralMaskError,
@@ -280,8 +281,9 @@ def _dimensiones(imagen_bytes: bytes, ref: str):
         import io
 
         try:
-            img = image_mod.open(io.BytesIO(imagen_bytes))
-            return img.size
+            # Solo JPEG/PNG/WebP dentro del techo de píxeles; lee la cabecera.
+            with abrir_imagen(imagen_bytes) as img:
+                return img.size
         except Exception:
             raise NeuralMaskError("HUELLA_INVALIDA", False, ref)
     from .redaccion import decodificar_fixture
@@ -464,7 +466,7 @@ def detectar(imagen_bytes: bytes, *, ref_ejecucion: str = "") -> list:
         import io
 
         try:
-            rgb = image_mod.open(io.BytesIO(imagen_bytes)).convert("RGB").tobytes()
+            rgb = decodificar_rgb(imagen_bytes).tobytes()
         except Exception:
             raise NeuralMaskError("HUELLA_INVALIDA", False, ref)
     else:

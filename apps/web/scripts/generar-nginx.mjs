@@ -6,7 +6,12 @@
  * es el mismo: una ruta sin extensión devuelve index.html y un archivo con extensión que no existe responde 404.
  *
  * Caché: index.html, el service worker y el manifiesto se revalidan siempre (el service worker de Angular decide
- * qué versión sirve); los bundles con hash de contenido (`main-XXXXXXXX.js`) son inmutables; el resto, una hora.
+ * qué versión sirve); lo que lleva hash de contenido en el nombre es inmutable: los bundles y chunks de esbuild
+ * (`main-XXXXXXXX.js`, `chunk-XXXXXXXX.js`, `styles-XXXXXXXX.css`: 8 o más caracteres de `[A-Za-z0-9_-]`) y las fuentes que
+ * el build copia a `media/` con su hash (`lato-latin-400-normal-XXXXXXXX.woff2`); el resto, una hora.
+ *
+ * robots: en la superficie `backoffice` `/robots.txt` responde `ROBOTS_BACKOFFICE` (todo prohibido) en lugar del archivo
+ * de `dist`, que es el del portal; con las mismas cabeceras (incluida `X-Robots-Tag`).
  *
  * Uso: node scripts/generar-nginx.mjs --salida <archivo.conf> [--puerto 8080]
  */
@@ -14,13 +19,34 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { cabecerasHosting } from './cabeceras-hosting.mjs';
+import { cabecerasHosting, robotsDeSuperficie } from './cabeceras-hosting.mjs';
 import { ORIGENES_CAPTCHA, leerEnv, valorEntorno } from './generar-environment.mjs';
 
 const NOMBRE_CABECERA = /^[A-Za-z0-9-]+$/;
 
-/** Bloque `map` + `server` de nginx (va en conf.d, dentro de `http`). Lanza si una cabecera no se puede escribir tal cual. */
-export function configuracionNginx({ cabeceras, puerto = 8080 }) {
+/** Bundles y chunks de esbuild con hash de contenido (`nombre-HASH.js|css`; el hash usa `[A-Za-z0-9_-]`). */
+export const REGEX_INMUTABLE = '~-[A-Za-z0-9_-]{8,}\\.(js|css)$';
+/** Fuentes que el build copia a `media/` con su hash (`lato-latin-400-normal-HASH.woff2`). */
+export const REGEX_FUENTES_INMUTABLES = '~^/media/.+-[A-Za-z0-9_-]{8,}\\.woff2?$';
+
+/** `location` exacta de `/robots.txt` con el texto dado (sin `add_header`: hereda las cabeceras del server). */
+function locationRobots(robots) {
+  if (/["$\\]/.test(robots)) throw new Error('generar-nginx: robots.txt contiene comillas, $ o barras invertidas');
+  const literal = robots.replace(/\r?\n/g, '\\n');
+  return `
+  # Superficie sin indexar: este robots.txt reemplaza al de dist (el del portal).
+  location = /robots.txt {
+    default_type text/plain;
+    return 200 "${literal}";
+  }
+`;
+}
+
+/**
+ * Bloque `map` + `server` de nginx (va en conf.d, dentro de `http`). Lanza si una cabecera no se puede escribir tal cual.
+ * `robots` (opcional) es el texto de `/robots.txt` que reemplaza al archivo de `dist`.
+ */
+export function configuracionNginx({ cabeceras, puerto = 8080, robots = null }) {
   const lineas = Object.entries(cabeceras).map(([nombre, valor]) => {
     if (!NOMBRE_CABECERA.test(nombre)) throw new Error(`generar-nginx: nombre de cabecera inválido ${JSON.stringify(nombre)}`);
     // nginx interpola `$` y termina la cadena en `"`: una cabecera así no se puede copiar literal.
@@ -31,7 +57,8 @@ export function configuracionNginx({ cabeceras, puerto = 8080 }) {
 map $uri $qx_cache {
   default                                                                     "public, max-age=3600";
   "~^/(index\\.html|ngsw\\.json|ngsw-worker\\.js|safety-worker\\.js|worker-basic\\.min\\.js|manifest\\.webmanifest)$"  "no-cache";
-  "~-[A-Z0-9]{8}\\.(js|css)$"                                                  "public, max-age=31536000, immutable";
+  "${REGEX_INMUTABLE}"                                          "public, max-age=31536000, immutable";
+  "${REGEX_FUENTES_INMUTABLES}"                               "public, max-age=31536000, immutable";
 }
 
 server {
@@ -49,6 +76,7 @@ server {
 ${lineas.join('\n')}
   add_header Cache-Control $qx_cache always;
 
+${robots ? locationRobots(robots) : ''}
   # mime.types de nginx no declara el manifiesto de la PWA. Va antes que la genérica: gana la primera regex.
   location ~ \\.webmanifest$ {
     types { }
@@ -95,6 +123,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     captchaOrigenes,
   });
   const puerto = Number(leerArgumento(argumentos, '--puerto') ?? 8080);
-  writeFileSync(salida, configuracionNginx({ cabeceras, puerto }), 'utf8');
+  writeFileSync(salida, configuracionNginx({ cabeceras, puerto, robots: robotsDeSuperficie(superficie) }), 'utf8');
   console.log(`generar-nginx: ${salida} (superficie ${superficie}, puerto ${puerto})`);
 }

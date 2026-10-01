@@ -31,7 +31,9 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -298,6 +300,30 @@ def _sha256_archivo(ruta: str) -> str:
     return digest.hexdigest()
 
 
+def entorno_child_catnet(timeout_ms: int, directorio_temporal: str) -> dict[str, str]:
+    """Entorno explícito del child: sin credenciales del worker.
+
+    El child decodifica bytes del ciudadano con Python 3.6 y Pillow 8.4; recibe solo
+    lo necesario para arrancar, las variables ``CATNET_*`` sin nombre de secreto, las
+    del cliente Docker (envoltorio de desarrollo), el techo de píxeles de OpenCV y su
+    directorio temporal (``TMPDIR``). El envoltorio Docker deriva su `timeout`
+    interno de ``CATNET_CHILD_TIMEOUT_MS`` para matar el contenedor antes que el
+    plazo del padre; sin él falla cerrado con `fallo_interno`.
+    """
+    from neuralmask.entorno_subproceso import VARIABLES_DOCKER, entorno_minimo
+
+    return entorno_minimo(
+        prefijos=("CATNET_",),
+        nombres=VARIABLES_DOCKER,
+        extra={
+            "CATNET_CHILD_TIMEOUT_MS": str(max(1, int(timeout_ms))),
+            "TMPDIR": directorio_temporal,
+            "TMP": directorio_temporal,
+            "TEMP": directorio_temporal,
+        },
+    )
+
+
 @dataclass
 class FronteraCATNet:
     """Verifica runtime/manifiesto/pesos y ejecuta el child aislado.
@@ -344,21 +370,22 @@ class FronteraCATNet:
 
     def _runner_default(self, pedido: dict[str, Any], timeout_ms: int) -> dict[str, Any]:
         cfg = self.configuracion
-        # El envoltorio Docker deriva su `timeout` interno de este valor para
-        # matar el contenedor antes que el plazo del padre. Sin él, el
-        # envoltorio falla cerrado con `fallo_interno`.
-        entorno = dict(os.environ)
-        entorno["CATNET_CHILD_TIMEOUT_MS"] = str(max(1, int(timeout_ms)))
+        # El padre crea el directorio temporal del child y lo borra siempre: si el
+        # timeout mata al child, la copia efímera del original no queda en /tmp.
+        temporal = tempfile.mkdtemp(prefix="qtpillo-catnet-")
         try:
             proc = subprocess.run(
                 [cfg.runtime_python, os.path.join(cfg.runtime_dir, "infer.py")],
                 input=json.dumps(pedido), capture_output=True, text=True,
-                timeout=max(1, timeout_ms) / 1000.0, env=entorno,
+                timeout=max(1, timeout_ms) / 1000.0,
+                env=entorno_child_catnet(timeout_ms, temporal),
             )
         except subprocess.TimeoutExpired as exc:
             raise CATNetError(CODS["timeout"], estado="fallida") from exc
         except Exception as exc:  # noqa: BLE001
             raise CATNetError(CODS["desactivada"], estado="desactivada") from exc
+        finally:
+            shutil.rmtree(temporal, ignore_errors=True)
         salida = (proc.stdout or "").strip().splitlines()
         if not salida:
             raise CATNetError(CODS["salida_invalida"])

@@ -15,13 +15,16 @@ from starlette.requests import Request
 from qtpillo_dominio.modelos import RegistroAuditoria
 from qtpillo_dominio.puertos import RepositorioServicio
 
+from qtpillo_api.seguridad.red import ip_cliente
+
 LONGITUD_USER_AGENT = 200
 _log = logging.getLogger("qtpillo_api.auditoria")
 
 
 def contexto_de_peticion(request: Request) -> tuple[str | None, str | None]:
-    """IP del par TCP (la API corre en loopback; no se confía en `X-Forwarded-For`) y user agent recortado."""
-    ip = request.client.host if request.client is not None else None
+    """IP del cliente con la misma regla que los límites (`seguridad.red.ip_cliente`: última entrada de
+    `X-Forwarded-For`, la que agrega Traefik, o el par TCP; None si no es una IP) y user agent recortado."""
+    ip = ip_cliente(request)
     user_agent = request.headers.get("user-agent")
     if user_agent:
         user_agent = user_agent[:LONGITUD_USER_AGENT]

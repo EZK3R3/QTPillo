@@ -1,7 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 
+import { LIMITE_PETICION_MS, senalConLimite } from '../../compartido/clientes/red';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
 import { environment } from '../../../environments/environment';
+import type { TransaccionMcp } from './mcp-oauth.logica';
 
 /** Confirmación pendiente tal como la devuelve `/oauth/confirmaciones` (sin motivo ni datos personales). */
 export interface ConfirmacionPendienteMcp {
@@ -33,6 +35,7 @@ const RUTAS = {
  *
  * - El bearer (JWT de Supabase) se obtiene con `getSession()` justo antes de cada request y NUNCA se persiste,
  *   se repite ni se guarda en signals; `credentials:'omit'` y `cache:'no-store'` evitan cookies y caché.
+ * - Cada petición vence a los `LIMITE_PETICION_MS`: sin respuesta, `sin_conexion`.
  * - Solo se leen respuestas acotadas; el cuerpo remoto no se interpola ni se muestra.
  */
 @Injectable({ providedIn: 'root' })
@@ -53,6 +56,7 @@ export class McpOauthService {
         ...init,
         credentials: 'omit',
         cache: 'no-store',
+        signal: senalConLimite(LIMITE_PETICION_MS, init.signal),
         headers: {
           Accept: 'application/json',
           ...(init.body ? { 'Content-Type': 'application/json' } : {}),
@@ -80,8 +84,11 @@ export class McpOauthService {
     return 'error';
   }
 
-  /** ¿Sigue vigente la transacción de autorización? Solo devuelve un booleano y su vencimiento. */
-  vigente(transaccion: string): Promise<{ valido: boolean; expira_en: string }> {
+  /**
+   * ¿Sigue vigente la transacción de autorización? Su vencimiento y, para mostrarlos antes de conectar, el nombre del
+   * cliente y el host (y si es este equipo) al que volverá el navegador.
+   */
+  vigente(transaccion: string): Promise<TransaccionMcp> {
     return this.pedir(RUTAS.transaccion(transaccion));
   }
 

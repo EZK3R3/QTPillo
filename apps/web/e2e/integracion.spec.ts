@@ -117,12 +117,12 @@ test.describe('consola de integración (C2)', () => {
     await expect(page.getByTestId('btn-transporte-mcp')).toBeDisabled();
   });
 
-  test('C2-E9: con PUBLIC_MCP_URL la tarjeta del MCP declara versión, transporte y FastMCP', async ({ page }) => {
+  test('C2-E9: con PUBLIC_MCP_URL la tarjeta del MCP muestra el estado declarado, sin versiones ni transporte', async ({ page }) => {
     test.skip(!MCP_CONFIGURADO, 'Este build no define PUBLIC_MCP_URL');
     await abrirConsola(page, { perfil: 'administrador', saludMcp: 'ok' });
     await expect(page.getByTestId('tarjeta-salud-mcp')).toHaveAttribute('data-estado', 'ok', { timeout: 20_000 });
-    await expect(page.getByTestId('tarjeta-salud-mcp')).toContainText('3.2.4');
-    await expect(page.getByTestId('tarjeta-salud-mcp')).toContainText('http');
+    await expect(page.getByTestId('estado-declarado-mcp')).toHaveText('ok');
+    await expect(page.getByTestId('tarjeta-salud-mcp')).not.toContainText('FastMCP');
     await expect(page.getByTestId('aviso-mcp-sin-configurar')).toHaveCount(0);
   });
 

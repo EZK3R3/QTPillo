@@ -142,8 +142,10 @@ class RepositorioConsultasPostgres:
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
             return self._connect
-        import psycopg
-        return psycopg.connect
+        # connect_timeout acotado: un host que no responde no bloquea la corrida.
+        from ..postgres import conectar_psycopg
+
+        return conectar_psycopg()
 
     def obtener_fuente(self, fuente_id: str) -> FuenteNormativa | None:
         with self._fase("consulta_fuente") as cur:

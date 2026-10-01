@@ -2,16 +2,23 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 import type { Database } from '@contratos/generated/database.types';
 
+import { CicloSesionService } from './ciclo-sesion';
 import { SupabaseService } from './supabase.service';
-import { TraspasoSesionService } from './traspaso-sesion.service';
+import { TraspasoSesionService, type ConflictoTraspaso } from './traspaso-sesion.service';
+
+export type { ConflictoTraspaso } from './traspaso-sesion.service';
 
 /** Rol de aplicación tal como lo define el enum `rol_usuario` de la base. */
 export type RolUsuario = Database['public']['Enums']['rol_usuario'];
 
 export const ROLES_BACKOFFICE: readonly RolUsuario[] = ['validador', 'administrador'];
 
-/** Estado del traspaso de sesión desde el portal (DA-40): `aplicando` mientras `/entrar` abre el backoffice. */
-export type EstadoTraspaso = 'ninguno' | 'aplicando' | 'ok' | 'rechazado';
+/**
+ * Estado del traspaso de sesión desde el portal (DA-40): `aplicando` mientras `/entrar` abre el backoffice;
+ * `confirmar` cuando en este navegador ya hay una sesión de otra cuenta y la persona debe elegir (`confirmarTraspaso` o
+ * `rechazarTraspaso`) antes de que el fragmento la reemplace.
+ */
+export type EstadoTraspaso = 'ninguno' | 'aplicando' | 'confirmar' | 'ok' | 'rechazado';
 
 /**
  * Tipos del código de 6 dígitos que verifica la web (DA-18, DA-76): `email` confirma el alta o entra con una cuenta
@@ -94,17 +101,24 @@ function metadatosAceptacion(aceptacion: AceptacionCuenta): AceptacionCuenta {
  * - Los `captchaToken` llegan de `PUERTO_CAPTCHA` (DA-19) y solo viajan cuando hay token; `updateUser` nunca lo lleva
  *   porque la sesión ya existe.
  * - Traspaso desde el portal (DA-40): antes de leer la sesión persistida aplica el fragmento que
- *   `TraspasoSesionService` capturó en el arranque; `traspaso` expone el desenlace a `/entrar`.
+ *   `TraspasoSesionService` capturó en el arranque; `traspaso` expone el desenlace a `/entrar`. Si en el navegador ya
+ *   hay una sesión de otro uid, el fragmento no se aplica solo (un enlace preparado por otra persona no cambia la cuenta
+ *   sin un clic): `traspaso` queda en `confirmar`, `conflictoTraspaso` dice qué cuentas son y la persona elige.
+ * - Al cerrarse la sesión o pasar a otro uid avisa por `CicloSesionService`: los servicios raíz con datos de la sesión
+ *   (asistente, bandeja, consentimiento) los borran, porque la navegación tras salir no recarga la página.
  */
 @Injectable({ providedIn: 'root' })
 export class SesionService {
   private readonly supabase = inject(SupabaseService);
   private readonly traspasoSesion = inject(TraspasoSesionService);
+  private readonly ciclo = inject(CicloSesionService);
 
   readonly usuario = signal<User | null>(null);
   readonly rol = signal<RolUsuario | null>(null);
   readonly cargando = signal(true);
   readonly traspaso = signal<EstadoTraspaso>('ninguno');
+  /** Cuentas en juego cuando `traspaso` es `confirmar` (correos leídos de Auth); `null` en cualquier otro estado. */
+  readonly conflictoTraspaso = signal<ConflictoTraspaso | null>(null);
   /**
    * true cuando Auth avisó al entrar que la contraseña no cumple su política (`weakPassword`): la sesión se crea igual
    * y la pantalla sugiere cambiarla en Mi cuenta. Lo apagan `fijarContrasena` y el cierre de sesión.
@@ -234,7 +248,7 @@ export class SesionService {
     });
     if (error || !data.user) throw error ?? new Error('No se pudo iniciar la sesión');
     this.contrasenaDebil.set(Boolean(data.weakPassword));
-    this.usuario.set(data.user);
+    this.fijarUsuario(data.user);
     // La primera lectura de perfiles.rol puede competir con el SIGNED_IN de onAuthStateChange y
     // volver vacía: se reintenta un par de veces antes de dar el rol por ausente.
     for (let intento = 0; intento < 3; intento++) {
@@ -357,9 +371,31 @@ export class SesionService {
   async cerrarSesion(alcance: AlcanceCierre = 'local'): Promise<void> {
     const { error } = await this.supabase.cliente.auth.signOut({ scope: alcance });
     if (error) throw error;
-    this.usuario.set(null);
+    this.fijarUsuario(null);
     this.rol.set(null);
     this.contrasenaDebil.set(false);
+  }
+
+  /**
+   * La persona confirma en `/entrar` que quiere entrar con la cuenta que trae el traspaso aunque el navegador tenga otra
+   * sesión abierta: se aplica el fragmento (que la reemplaza) y se lee la sesión resultante. Solo en `confirmar`.
+   */
+  async confirmarTraspaso(): Promise<void> {
+    if (this.traspaso() !== 'confirmar') return;
+    this.conflictoTraspaso.set(null);
+    this.traspaso.set('aplicando');
+    const resultado = await this.traspasoSesion.aplicar(this.supabase.cliente.auth);
+    const { data } = await this.supabase.cliente.auth.getSession();
+    await this.aplicarUsuario(data.session?.user ?? null);
+    this.traspaso.set(resultado);
+  }
+
+  /** La persona sigue con la sesión que ya tenía: los tokens del traspaso se descartan sin tocar Auth. */
+  rechazarTraspaso(): void {
+    if (this.traspaso() !== 'confirmar') return;
+    this.traspasoSesion.descartarPendiente();
+    this.conflictoTraspaso.set(null);
+    this.traspaso.set('ninguno');
   }
 
   /**
@@ -401,13 +437,21 @@ export class SesionService {
       if (!this.supabase.configurado) return;
       if (this.traspasoSesion.pendiente()) {
         this.traspaso.set('aplicando');
-        this.traspaso.set(await this.traspasoSesion.aplicar(this.supabase.cliente.auth));
+        const conflicto = await this.traspasoSesion.comprobar(this.supabase.cliente.auth);
+        if (conflicto === 'rechazado') {
+          this.traspaso.set('rechazado');
+        } else if (conflicto) {
+          this.conflictoTraspaso.set(conflicto);
+          this.traspaso.set('confirmar');
+        } else {
+          this.traspaso.set(await this.traspasoSesion.aplicar(this.supabase.cliente.auth));
+        }
       }
       const { data } = await this.supabase.cliente.auth.getSession();
       await this.aplicarUsuario(data.session?.user ?? null);
       this.supabase.cliente.auth.onAuthStateChange((evento: AuthChangeEvent, sesion: Session | null) => {
         if (evento === 'SIGNED_OUT') {
-          this.usuario.set(null);
+          this.fijarUsuario(null);
           this.rol.set(null);
           this.contrasenaDebil.set(false);
           return;
@@ -421,9 +465,19 @@ export class SesionService {
     }
   }
 
+  /**
+   * Única escritura de `usuario`: si había un uid y deja de haberlo o cambia, avisa a `CicloSesionService` después de
+   * fijar el nuevo. Crear la primera sesión o actualizar el mismo usuario (conversión de la anónima) no avisa.
+   */
+  private fijarUsuario(usuario: User | null): void {
+    const previo = this.usuario()?.id ?? null;
+    this.usuario.set(usuario);
+    if (previo !== null && previo !== (usuario?.id ?? null)) this.ciclo.notificarCambioDeUsuario();
+  }
+
   private async aplicarUsuario(usuario: User | null): Promise<void> {
     const cambioDeUsuario = usuario?.id !== this.usuario()?.id;
-    this.usuario.set(usuario);
+    this.fijarUsuario(usuario);
     if (!usuario) {
       this.rol.set(null);
       return;

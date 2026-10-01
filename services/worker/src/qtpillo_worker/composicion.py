@@ -388,6 +388,11 @@ def construir_dependencias_corrida(
         # `getattr` tolera arneses con dobles que no exponen el adaptador RPC.
         declarar_origen=getattr(postgres, "declarar_origen_analisis", None),
     )
+    # Apagado ordenado: el runtime devuelve a la cola la corrida que no terminó
+    # dentro del margen (`liberar_analisis`, sin consumir intento).
+    liberar = getattr(postgres, "liberar_analisis", None)
+    if callable(liberar):
+        deps["liberar"] = liberar
     deps.update({
         "extraer_exif_saneado": extraer_exif_saneado,
         "verificar_c2pa": verificar_c2pa,

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/oauth_transaccion.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cuatro motivos independientes: (1) la URL completa de retorno en la raíz (additionalProperties: false); (2) cliente_nombre con marcado HTML; (3) redirect_host con esquema y ruta; (4) redirect_loopback como texto.",
+  "value": {
+    "redirect_uri": "https://evil.example/cb?code=x",
+    "valido": true,
+    "expira_en": "2026-10-01T15:02:00+00:00",
+    "cliente_nombre": "<b>QTPillo oficial</b>",
+    "redirect_host": "https://evil.example/cb",
+    "redirect_loopback": "no"
+  }
+}

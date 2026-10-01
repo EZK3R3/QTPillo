@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * DA-15: echarts, zrender, ngx-echarts y @cfworker/json-schema viajan solo en los chunks lazy de métricas,
- * mapa y administración; @mediapipe/tasks-vision (detector de vehículos) y exifr/piexifjs (EXIF) solo en chunks que carga la captura. Lee el metafile de esbuild que `ng build --stats-json` escribe en dist/web/stats.json
+ * mapa y administración; @mediapipe/tasks-vision (detector de vehículos) y exifr/piexifjs (EXIF) solo en chunks que carga la captura. Lee el metafile de esbuild que `ng build --stats-json` escribe en dist/web/browser-stats.json (dist/web/stats.json con @angular/build anterior a 22.2)
  * y termina con exit 1 si un archivo del bundle inicial incluye alguno de esos paquetes. Sin dependencias.
  *
  * Bundle inicial = los scripts que carga dist/web/browser/index.html (`<script src>` y `<link rel="modulepreload">`)
@@ -36,7 +36,8 @@ export const PATRONES_PROHIBIDOS = [
   'node_modules/piexifjs/',
 ];
 
-const CANDIDATOS_STATS = ['dist/web/stats.json', 'dist/web/browser/stats.json'];
+/** Dónde deja `ng build --stats-json` el metafile: `browser-stats.json` desde @angular/build 22.2; antes, `stats.json`. */
+const CANDIDATOS_STATS = ['dist/web/browser-stats.json', 'dist/web/stats.json', 'dist/web/browser/stats.json'];
 const INDEX_DIST = 'dist/web/browser/index.html';
 const ENTRADAS_INICIALES = /^(src\/main\.ts|angular:polyfills|src\/polyfills\.ts)$/;
 

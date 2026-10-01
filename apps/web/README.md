@@ -33,9 +33,9 @@ datos normativos por verificar): [`docs/arquitectura/web.md`](../../docs/arquite
 | pieza | versión instalada |
 |---|---|
 | Node / pnpm | **^22.22.3 \|\| ^24.15.0 \|\| >=26** (exigido por Angular CLI 22) / 10.29.3. pnpm ejecuta los scripts con el primer `node` del PATH, no con el Node del shim que ejecuta pnpm; cada script de `web` y el `webServer` de Playwright empiezan por `scripts/requerir-node.mjs`, que corta con un mensaje accionable si la versión no cumple. Se eligió esa guarda frente a `use-node-version` (ámbito de todo el workspace y descarga de Node) y `devEngines.runtime` (reescribe el lockfile y obliga a regenerarlo para `--frozen-lockfile` en CI). En Windows, sin tocar el Node por defecto: anteponer `%LOCALAPPDATA%\nvm\v22.23.2` al PATH de la sesión (o `nvm use 22.23.2`); en CI, `actions/setup-node` con 22.23.2 |
-| Angular (core, cli, build, service-worker, cdk) | 22.1.6 / 22.1.8 / 22.1.8 / 22.1.6 / 22.1.6 |
+| Angular (core, cli, build, service-worker, cdk) | 22.2.1 / 22.2.0 / 22.2.0 / 22.2.1 / 22.2.1 |
 | TypeScript / Vitest (`@angular/build:unit-test`) | 6.0 / 4.1 |
-| UI | `@angular/cdk` 22.1.6 (diálogo, overlay, a11y) + componentes propios `qx-*` · Tailwind CSS 4.3 (`@theme inline` sobre `var(--qx-*)`) · `@ng-icons/core` + `@ng-icons/lucide` 36 |
+| UI | `@angular/cdk` 22.2.1 (diálogo, overlay, a11y) + componentes propios `qx-*` · Tailwind CSS 4.3 (`@theme inline` sobre `var(--qx-*)`) · `@ng-icons/core` + `@ng-icons/lucide` 36 |
 | Gráficas | `echarts` **6.1.0** (Apache-2.0; `zrender` 6.1.0 BSD-3-Clause, `tslib` 2.3.0 0BSD) modular con renderizador SVG + `ngx-echarts` **22.0.0** (MIT); solo en los chunks lazy de métricas y mapa (`scripts/verificar-chunks.mjs`) |
 | Contratos en el cliente | `@cfworker/json-schema` **4.1.1** (MIT, draft 2020-12, sin `eval`) para validar contra los JSON Schema de `packages/contracts/schemas/` |
 | Datos | `@supabase/supabase-js` 2.116.0 (`createClient<Database>`, flujo implícito) · `idb` 8.0.3 · `qrcode` 1.5.4 |
@@ -277,7 +277,8 @@ La voz de QTPillo de la lectura en voz alta (DA-74) usa la misma `PUBLIC_API_URL
 ## Reglas
 
 - Solo la clave anon/publishable; la RLS es la barrera real y el front solo oculta (`rolGuard`). La API de custodia recibe el JWT de la sesión, nunca la clave anon.
-- El rol viene de `perfiles.rol`, nunca de los claims. La sesión anónima se crea solo cuando una pantalla la pide; `/mi-cuenta`, `/ingresar`, `/crear-cuenta` y las páginas de credenciales nunca la crean.
+- El rol viene de `perfiles.rol`, nunca de los claims. La sesión anónima se crea solo en `/reportar`; `/mis-reportes`, `/mis-reportes/:id`, `/mi-cuenta`, `/ingresar`, `/crear-cuenta` y las páginas de credenciales nunca la crean. Al salir o cambiar de cuenta, los servicios raíz con datos de la sesión los borran (`CicloSesionService`), y en el backoffice la sesión del personal se cierra tras 30 min sin actividad (`compartido/inactividad`).
+- Toda petición HTTP lleva límite de tiempo (`compartido/clientes/red.ts`: 30 s; 120 s para Storage y formularios con fotos) y todo reintento o sondeo lleva azar; los sondeos no corren con la pestaña oculta (`compartido/clientes/sondeo.ts`).
 - Los mensajes de acceso y de cuenta no revelan si un correo existe. La contraseña y el `token_hash` de los enlaces de correo viven solo en memoria: nunca en el almacenamiento, la URL, los registros, la medición ni el asistente.
 - El ciudadano nunca ve score, señales ni payload de custodia; `descartado` se presenta neutro («No verificable»).
 - El original nunca se pide por Storage desde el front: solo el administrador, con motivo, por la API; las placas se enmascaran fuera del backoffice.

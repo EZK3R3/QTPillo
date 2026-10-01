@@ -1,7 +1,18 @@
 """Conexión `qtpillo_api` con psycopg 3 (puerto `RepositorioServicio`; DA-24, DA-36).
 
-Una conexión por llamada (`autocommit=False`, `prepare_threshold=None` para el pooler), nombres siempre calificados
-(`public.`; el `search_path` no se confía) y parámetros por marcador, nunca interpolados. Solo `registrar_decision`
+Cada llamada es una transacción (`autocommit=False`, `prepare_threshold=None` para el pooler) con nombres siempre
+calificados (`public.`; el `search_path` no se confía) y parámetros por marcador, nunca interpolados.
+
+Conexiones: los servicios componen el repositorio con `RepositorioPostgres.con_pool(dsn, LimitesConexion)`, un
+`psycopg_pool.ConnectionPool` acotado (`maximo` conexiones, `espera_segundos` para obtener una y `max_en_espera`
+llamadas esperando; pasado eso, `base_datos_no_disponible` al instante), con `connect_timeout` corto y la conexión
+comprobada al entregarla (`check_connection`). Cada transacción fija `SET LOCAL statement_timeout` con
+`set_config('statement_timeout', …, true)`: el pooler de Supabase ignora `options`/`PGOPTIONS` y el rol tiene un
+límite mucho más largo, así que el límite tiene que viajar dentro de la transacción. El pool se abre sin esperar (el
+proceso arranca aunque la base no responda) y se cierra con `cerrar()` al apagar. `RepositorioPostgres(dsn,
+conectar=…)` conserva el modo de una conexión por llamada (pruebas y servicios que aún no usan el pool).
+
+Solo `registrar_decision`
 fija `request.jwt.claims` con `set_config(..., true)` y llama a `registrar_decision_api` en la MISMA transacción;
 firma, sello, constancias y auditoría van en transacciones propias sin claims. Los errores se traducen por prefijo del
 mensaje y SQLSTATE (`traduccion.py`); el texto de la base nunca sale de aquí.
@@ -16,14 +27,18 @@ transacción. `auditoria_log.resultado` es el enum `ok | error | denegado`: un `
 from __future__ import annotations
 
 import json
+import os
+import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 import psycopg
+from psycopg_pool import ConnectionPool
 
 from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
@@ -42,6 +57,7 @@ from qtpillo_dominio.modelos import (
     TransaccionOAuth,
 )
 
+from qtpillo_adaptadores.configuracion import ErrorConfiguracion
 from qtpillo_adaptadores.traduccion import (
     LISTA_DECISION,
     LISTA_FIRMA,
@@ -52,6 +68,65 @@ from qtpillo_adaptadores.traduccion import (
 )
 
 Conectar = Callable[..., Any]
+OPCIONES_CONEXION: Mapping[str, object] = {"autocommit": False, "prepare_threshold": None}
+SQL_STATEMENT_TIMEOUT = "select set_config('statement_timeout', %s, true)"
+NOMBRE_POOL = "qtpillo_api"
+# variable → (campo de `LimitesConexion`, mínimo, máximo); el defecto es el del campo.
+VARIABLES_CONEXION: Mapping[str, tuple[str, int, int]] = {
+    "QTPILLO_DB_POOL_MINIMO": ("minimo", 0, 20),
+    "QTPILLO_DB_POOL_MAXIMO": ("maximo", 1, 50),
+    "QTPILLO_DB_POOL_EN_ESPERA": ("max_en_espera", 0, 1000),
+    "QTPILLO_DB_POOL_ESPERA_SEGUNDOS": ("espera_segundos", 1, 60),
+    "QTPILLO_DB_CONNECT_TIMEOUT_SEGUNDOS": ("connect_timeout_segundos", 1, 60),
+    "QTPILLO_DB_STATEMENT_TIMEOUT_MS": ("statement_timeout_ms", 100, 120_000),
+}
+
+
+@dataclass(frozen=True)
+class LimitesConexion:
+    """Topes de las conexiones `qtpillo_api` del proceso.
+
+    El destino es el pooler de sesión de Supabase (puerto 5432), donde cada conexión del pool ocupa una conexión del
+    servidor mientras vive: el pool es pequeño (`maximo` 5) y mantiene `minimo` 1 abierta. `espera_segundos` (5) es lo
+    que una llamada espera por una conexión libre y `max_en_espera` (20) cuántas pueden esperar a la vez; con más, o
+    pasado el plazo, la llamada falla al instante con `base_datos_no_disponible` en lugar de ocupar un hilo del
+    threadpool. `connect_timeout_segundos` (5) acota abrir una conexión (psycopg esperaría 130 s) y
+    `statement_timeout_ms` (10 000) cada sentencia de la transacción. `vida_maxima_segundos` (1800) e
+    `inactiva_maxima_segundos` (300) renuevan las conexiones para que el pooler no las corte por su cuenta.
+    """
+
+    minimo: int = 1
+    maximo: int = 5
+    max_en_espera: int = 20
+    espera_segundos: int = 5
+    connect_timeout_segundos: int = 5
+    statement_timeout_ms: int = 10_000
+    vida_maxima_segundos: float = 1800.0
+    inactiva_maxima_segundos: float = 300.0
+
+    @classmethod
+    def desde_entorno(cls, entorno: Mapping[str, str] | None = None) -> LimitesConexion:
+        """Lee `QTPILLO_DB_POOL_*`, `QTPILLO_DB_CONNECT_TIMEOUT_SEGUNDOS` y `QTPILLO_DB_STATEMENT_TIMEOUT_MS`; vacías,
+        el defecto; fuera de rango, `ErrorConfiguracion` con el nombre de la variable y nunca su valor."""
+        env = os.environ if entorno is None else entorno
+        valores: dict[str, int] = {}
+        for variable, (campo, minimo, maximo) in VARIABLES_CONEXION.items():
+            texto = (env.get(variable) or "").strip()
+            if not texto:
+                continue
+            try:
+                valor = int(texto)
+            except ValueError:
+                raise ErrorConfiguracion(f"{variable}: entero entre {minimo} y {maximo}") from None
+            if not minimo <= valor <= maximo:
+                raise ErrorConfiguracion(f"{variable}: entero entre {minimo} y {maximo}")
+            valores[campo] = valor
+        limites = cls(**valores)
+        if limites.minimo > limites.maximo:
+            raise ErrorConfiguracion("QTPILLO_DB_POOL_MINIMO: no mayor que QTPILLO_DB_POOL_MAXIMO")
+        return limites
+
+
 CLAVES_CLAIMS = ("sub", "role", "aud", "exp", "is_anonymous")
 ROL_AUDITORIA = "api"
 ACCION_CONSTANCIA = "api.original_recibido"
@@ -82,7 +157,7 @@ SQL_REPORTE_POR_NUMERO = "select id from public.reportes where numero_expediente
 # OAuth / confirmaciones del canal OpenCode (lote 95): puertas con solo hashes.
 SQL_OAUTH_REGISTRAR_CLIENTE = "select public.mcp_oauth_registrar_cliente(%s, %s, %s)"
 SQL_OAUTH_CLIENTE = "select client_id, nombre, redirect_uris from public.mcp_oauth_cliente(%s)"
-SQL_OAUTH_CREAR_TRANSACCION = "select public.mcp_oauth_crear_transaccion(%s, %s, %s, %s, %s)"
+SQL_OAUTH_CREAR_TRANSACCION = "select public.mcp_oauth_crear_transaccion(%s, %s, %s, %s, %s, %s)"
 SQL_OAUTH_TRANSACCION = (
     "select client_id, redirect_uri, state, challenge, metodo, estado, expira_en, uid from public.mcp_oauth_transaccion(%s)"
 )
@@ -92,7 +167,17 @@ SQL_OAUTH_CANJEAR = (
     "select uid, grant_id from public.mcp_oauth_canjear_codigo(%s, %s, %s, %s, %s, %s, %s, %s)"
 )
 SQL_OAUTH_RESOLVER = "select uid, client_id, grant_id from public.mcp_oauth_resolver_access(%s)"
-SQL_OAUTH_ROTAR = "select uid, client_id, grant_id, expira_en from public.mcp_oauth_rotar_refresh(%s, %s, %s, %s)"
+# Lote 117: el refresh rota solo para su client_id y la decisión de OpenCode consume la confirmación en su transacción.
+SQL_OAUTH_ROTAR = "select uid, client_id, grant_id, expira_en from public.mcp_oauth_rotar_refresh(%s, %s, %s, %s, %s)"
+SQL_REGISTRAR_DECISION_MCP_CONFIRMADA = (
+    "select decision_id, creado_en, estado_reporte, evento_id, secuencia, hash, repetida "
+    "from public.registrar_decision_mcp_confirmada(%s, %s::jsonb, %s, %s, %s)"
+)
+LISTA_DECISION_CONFIRMADA: ListaBlanca = {
+    **LISTA_DECISION,
+    "confirmacion_requerida": ("confirmacion_requerida", "conflicto"),
+    "confirmacion_rechazada": ("confirmacion_rechazada", "prohibido"),
+}
 SQL_OAUTH_REVOCAR = "select public.mcp_oauth_revocar_grant(%s)"
 SQL_CONF_SOLICITAR = "select id, estado from public.mcp_confirmacion_solicitar(%s, %s, %s, %s, %s, %s)"
 SQL_CONF_RESOLVER = "select id, estado from public.mcp_confirmacion_resolver(%s, %s, %s, %s, %s)"
@@ -238,19 +323,100 @@ def claims_para_base(usuario: Usuario) -> str:
     return _json(claims)
 
 
+def crear_pool(dsn: str, limites: LimitesConexion) -> ConnectionPool:
+    """`ConnectionPool` cerrado (lo abre `RepositorioPostgres.abrir` o la primera llamada) con los topes de `limites`."""
+    return ConnectionPool(
+        dsn,
+        kwargs={**OPCIONES_CONEXION, "connect_timeout": limites.connect_timeout_segundos},
+        min_size=limites.minimo,
+        max_size=limites.maximo,
+        open=False,
+        check=ConnectionPool.check_connection,
+        name=NOMBRE_POOL,
+        timeout=float(limites.espera_segundos),
+        max_waiting=limites.max_en_espera,
+        max_lifetime=limites.vida_maxima_segundos,
+        max_idle=limites.inactiva_maxima_segundos,
+    )
+
+
 class RepositorioPostgres:
-    def __init__(self, dsn: str, *, conectar: Conectar = psycopg.connect) -> None:
+    """`RepositorioServicio` sobre `qtpillo_api`: con pool (`con_pool`, el de los servicios) o con una conexión por
+    llamada (`conectar`, el de las pruebas); la interfaz pública es la misma en los dos modos."""
+
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        conectar: Conectar = psycopg.connect,
+        pool: ConnectionPool | None = None,
+        statement_timeout_ms: int | None = None,
+    ) -> None:
         self._dsn = dsn
         self._conectar = conectar
+        self._pool = pool
+        self._statement_timeout = None if statement_timeout_ms is None else str(int(statement_timeout_ms))
+        self._abierto = False
+        self._lock = threading.Lock()
+
+    @classmethod
+    def con_pool(cls, dsn: str, limites: LimitesConexion | None = None) -> RepositorioPostgres:
+        limites = limites or LimitesConexion()
+        return cls(dsn, pool=crear_pool(dsn, limites), statement_timeout_ms=limites.statement_timeout_ms)
+
+    def abrir(self) -> None:
+        """Abre el pool sin esperar conexiones (idempotente); sin pool no hace nada."""
+        if self._pool is None or self._abierto:
+            return
+        with self._lock:
+            if not self._abierto:
+                self._pool.open(wait=False)
+                self._abierto = True
+
+    def cerrar(self, timeout: float = 5.0) -> None:
+        """Cierra el pool; las llamadas posteriores fallan con `base_datos_no_disponible`."""
+        if self._pool is not None:
+            self._pool.close(timeout=timeout)
+
+    @contextmanager
+    def _conexion(self) -> Iterator[Any]:
+        """Conexión en transacción: del pool (se devuelve al salir) o nueva (se cierra al salir). El `with` de psycopg
+        confirma o deshace según termine el bloque."""
+        if self._pool is None:
+            try:
+                conexion = self._conectar(self._dsn, **OPCIONES_CONEXION)
+            except psycopg.Error as exc:
+                raise ErrorDominio("base_datos_no_disponible", "dependencia") from exc
+            with conexion:
+                yield conexion
+            return
+        try:
+            self.abrir()
+            conexion = self._pool.getconn()
+        except psycopg.Error as exc:  # PoolTimeout, TooManyRequests y PoolClosed heredan de OperationalError
+            raise ErrorDominio("base_datos_no_disponible", "dependencia") from exc
+        try:
+            with conexion:  # una conexión del pool no se cierra al salir del `with`: vuelve con `putconn`
+                yield conexion
+        finally:
+            self._pool.putconn(conexion)
+
+    @contextmanager
+    def conexion(self) -> Iterator[Any]:
+        """Conexión en transacción con el `statement_timeout` de este repositorio, para otro repositorio que comparte
+        el pool (p. ej. `RepositorioAvisosPostgres(dsn, conexiones=servicio.conexion)`); confirma o deshace al salir."""
+        with self._conexion() as conexion:
+            if self._statement_timeout is not None:
+                with conexion.cursor() as cursor:
+                    cursor.execute(SQL_STATEMENT_TIMEOUT, (self._statement_timeout,))
+            yield conexion
 
     @contextmanager
     def _transaccion(self, lista: ListaBlanca, *, code_duplicado: str = "conflicto") -> Iterator[Any]:
         try:
-            conexion = self._conectar(self._dsn, autocommit=False, prepare_threshold=None)
-        except psycopg.Error as exc:
-            raise ErrorDominio("base_datos_no_disponible", "dependencia") from exc
-        try:
-            with conexion, conexion.cursor() as cursor:
+            with self._conexion() as conexion, conexion.cursor() as cursor:
+                if self._statement_timeout is not None:
+                    cursor.execute(SQL_STATEMENT_TIMEOUT, (self._statement_timeout,))
                 yield cursor
         except psycopg.Error as exc:
             diag = getattr(exc, "diag", None)
@@ -282,9 +448,32 @@ class RepositorioPostgres:
     def registrar_decision_mcp(
         self, usuario: Usuario, reporte_id: UUID, solicitud: Mapping[str, object], cliente_id: UUID
     ) -> DecisionIntegracionBase:
-        with self._transaccion(LISTA_DECISION, code_duplicado="decision_duplicada") as cursor:
+        return self._decision_integracion(
+            usuario, SQL_REGISTRAR_DECISION_MCP, (reporte_id, _json(solicitud), cliente_id), LISTA_DECISION
+        )
+
+    def registrar_decision_mcp_confirmada(
+        self,
+        usuario: Usuario,
+        reporte_id: UUID,
+        solicitud: Mapping[str, object],
+        cliente_id: UUID,
+        numero: str,
+        cuerpo_hash: str,
+    ) -> DecisionIntegracionBase:
+        return self._decision_integracion(
+            usuario,
+            SQL_REGISTRAR_DECISION_MCP_CONFIRMADA,
+            (reporte_id, _json(solicitud), cliente_id, numero, cuerpo_hash),
+            LISTA_DECISION_CONFIRMADA,
+        )
+
+    def _decision_integracion(
+        self, usuario: Usuario, sql: str, parametros: tuple[object, ...], lista: ListaBlanca
+    ) -> DecisionIntegracionBase:
+        with self._transaccion(lista, code_duplicado="decision_duplicada") as cursor:
             cursor.execute(SQL_SET_CLAIMS, (claims_para_base(usuario),))
-            cursor.execute(SQL_REGISTRAR_DECISION_MCP, (reporte_id, _json(solicitud), cliente_id))
+            cursor.execute(sql, parametros)
             fila = cursor.fetchone()
         if fila is None or len(fila) != 7 or fila[3] is None or fila[5] is None or not isinstance(fila[6], bool):
             raise ErrorDominio("respuesta_invalida", "dependencia")
@@ -317,10 +506,12 @@ class RepositorioPostgres:
                             redirect_uris=tuple(str(u) for u in (fila[2] or ())))
 
     def oauth_crear_transaccion(
-        self, transaccion_hash: str, client_id: str, redirect_uri: str, challenge: str, expira_en: datetime
+        self, transaccion_hash: str, client_id: str, redirect_uri: str, challenge: str, state: str, expira_en: datetime
     ) -> bool:
         with self._transaccion(LISTA_VACIA) as cursor:
-            cursor.execute(SQL_OAUTH_CREAR_TRANSACCION, (transaccion_hash, client_id, redirect_uri, challenge, expira_en))
+            cursor.execute(
+                SQL_OAUTH_CREAR_TRANSACCION, (transaccion_hash, client_id, redirect_uri, challenge, state, expira_en)
+            )
             fila = cursor.fetchone()
         return bool(fila and fila[0])
 
@@ -384,10 +575,10 @@ class RepositorioPostgres:
         return AccesoOAuth(uid=UUID(str(fila[0])), client_id=str(fila[1]), grant_id=UUID(str(fila[2])))
 
     def oauth_rotar_refresh(
-        self, refresh_hash: str, nuevo_refresh_hash: str, access_hash: str, access_expira: datetime
+        self, refresh_hash: str, client_id: str, nuevo_refresh_hash: str, access_hash: str, access_expira: datetime
     ) -> RotacionOAuth | None:
         with self._transaccion(LISTA_VACIA) as cursor:
-            cursor.execute(SQL_OAUTH_ROTAR, (refresh_hash, nuevo_refresh_hash, access_hash, access_expira))
+            cursor.execute(SQL_OAUTH_ROTAR, (refresh_hash, client_id, nuevo_refresh_hash, access_hash, access_expira))
             fila = cursor.fetchone()
         if fila is None:
             return None
@@ -395,9 +586,9 @@ class RepositorioPostgres:
             uid=UUID(str(fila[0])), client_id=str(fila[1]), grant_id=UUID(str(fila[2])), expira_en=fila[3]
         )
 
-    def oauth_revocar_grant(self, refresh_hash: str) -> bool:
+    def oauth_revocar_grant(self, token_hash: str) -> bool:
         with self._transaccion(LISTA_VACIA) as cursor:
-            cursor.execute(SQL_OAUTH_REVOCAR, (refresh_hash,))
+            cursor.execute(SQL_OAUTH_REVOCAR, (token_hash,))
             fila = cursor.fetchone()
         return bool(fila and fila[0])
 
@@ -657,6 +848,12 @@ class RepositorioPostgres:
 __all__ = [
     "ACCION_CONSTANCIA",
     "CLAVES_CLAIMS",
+    "NOMBRE_POOL",
+    "OPCIONES_CONEXION",
+    "SQL_STATEMENT_TIMEOUT",
+    "VARIABLES_CONEXION",
+    "LimitesConexion",
+    "crear_pool",
     "ROL_AUDITORIA",
     "RESULTADOS_AUDITORIA",
     "RESULTADOS_DENEGADOS",

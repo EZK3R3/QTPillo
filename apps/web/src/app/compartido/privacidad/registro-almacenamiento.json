@@ -26,8 +26,8 @@
       "patron": false,
       "almacen": "localStorage",
       "categoria": "necesaria",
-      "finalidad": "Recordar qué aviso de privacidad aceptaste y cuándo, para no pedírtelo en cada reporte.",
-      "conservacion": "Hasta que borres los datos de QTPillo en este dispositivo. Si publicamos un aviso nuevo, te pedimos aceptarlo y se reemplaza.",
+      "finalidad": "Recordar qué aviso de privacidad aceptaste, cuándo y con qué sesión, para no pedírtelo en cada reporte. Si otra persona usa este dispositivo con su propia sesión, le pedimos aceptarlo a ella.",
+      "conservacion": "Hasta que cierres la sesión, entres con otra cuenta o borres los datos de QTPillo en este dispositivo. Si publicamos un aviso nuevo, te pedimos aceptarlo y se reemplaza.",
       "superficie": ["portal"],
       "valor_visible": true
     },
@@ -79,6 +79,16 @@
       "finalidad": "Avisar a las otras pestañas abiertas que la lista de reportes pendientes cambió.",
       "conservacion": "No guarda nada: el aviso llega a las pestañas abiertas y desaparece.",
       "superficie": ["portal", "backoffice"],
+      "valor_visible": false
+    },
+    {
+      "clave": "qtpillo-actividad-personal",
+      "patron": false,
+      "almacen": "broadcastChannel",
+      "categoria": "coordinacion",
+      "finalidad": "En el backoffice, contar como actividad lo que haces en cualquiera de sus pestañas, para cerrar la sesión del personal solo tras 30 minutos sin usarlo en ninguna, y cerrarla en todas a la vez.",
+      "conservacion": "No guarda nada: el aviso llega a las pestañas abiertas y desaparece.",
+      "superficie": ["backoffice"],
       "valor_visible": false
     },
     {

@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 
 import fixtureValido from '@contratos/examples/ingesta_reporte.v1.valido.json';
 import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { ALEATORIO_RED } from '../../../compartido/clientes/sondeo';
 import { PUERTO_MEDICION, type EventoPantalla } from '../../../compartido/medicion/puerto-medicion';
 import { ESPERA_LIMITE_RESPALDO_MS, ErrorIngesta, PUERTO_INGESTA, mensajeErrorIngesta, type PuertoIngesta } from '../ingesta/puerto-ingesta';
 import { ALMACEN_COLA, AlmacenColaMemoria, type EntradaCola } from './almacen-cola';
@@ -17,9 +18,11 @@ import {
   RELOJ_COLA,
   calcularEspera,
   esperaPorLimite,
+  esperaTrasFallo,
+  marcarParaResubir,
   type EjecutorExclusivo,
 } from './cola-offline.service';
-import { SubidaEvidenciasService } from './subida-evidencias.service';
+import { SubidaEvidenciasService, clasificarErrorStorage } from './subida-evidencias.service';
 
 const UID = '5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b';
 const base = fixtureValido.value as IngestaReporteV1;
@@ -73,6 +76,8 @@ function configurar(op: Opciones = {}) {
       { provide: SesionService, useValue: { uid, listo: async () => undefined } },
       { provide: FABRICA_CANAL_COLA, useValue: null },
       { provide: RELOJ_COLA, useValue: () => reloj },
+      // Azar al máximo: cada espera es exactamente su techo (`calcularEspera`).
+      { provide: ALEATORIO_RED, useValue: () => 1 },
       ...(op.ejecutor ? [{ provide: EJECUTOR_EXCLUSIVO, useValue: op.ejecutor }] : [{ provide: EJECUTOR_EXCLUSIVO, useValue: (async (_n, t) => (await t(), true)) as EjecutorExclusivo }]),
     ],
   });
@@ -172,6 +177,18 @@ describe('ColaOfflineService', () => {
   it('el backoff es exponencial y acotado', () => {
     expect([1, 2, 3, 4].map(calcularEspera)).toEqual([2000, 4000, 8000, 16000]);
     expect(calcularEspera(30)).toBe(5 * 60_000);
+  });
+
+  it('la espera tras un fallo es «full jitter»: un azar uniforme entre 0 y el techo del backoff', () => {
+    expect(esperaTrasFallo(3, () => 0)).toBe(0);
+    expect(esperaTrasFallo(3, () => 0.5)).toBe(4000);
+    expect(esperaTrasFallo(3, () => 0.999999)).toBeLessThan(8000);
+    expect(esperaTrasFallo(30, () => 1)).toBe(5 * 60_000);
+    for (let i = 0; i < 50; i++) {
+      const espera = esperaTrasFallo(4);
+      expect(espera).toBeGreaterThanOrEqual(0);
+      expect(espera).toBeLessThanOrEqual(16_000);
+    }
   });
 
   it('dos procesar() a la vez no suben ni ingieren dos veces (misma instancia)', async () => {
@@ -434,3 +451,75 @@ describe('ColaOfflineService — límite de ingesta (DA-08)', () => {
     expect(await f.almacen.listar()).toHaveLength(1);
   });
 });
+
+describe('ColaOfflineService — cupo de subidas de Storage (403 de la RLS)', () => {
+  it('queda pendiente una hora con el mensaje de límite; ni Reintentar ni online la adelantan (sin tormenta de reintentos)', async () => {
+    const f = configurar({
+      subir: async () => {
+        throw clasificarErrorStorage({ status: 403, message: 'new row violates row-level security policy' });
+      },
+    });
+    await f.cola.encolar(entradaNueva());
+    await f.cola.procesar();
+    const [entrada] = await f.almacen.listar();
+    expect(entrada).toMatchObject({ estado: 'pendiente', ultimo_tipo: 'limite', ultimo_codigo: 'ING-LIM-STO403', intentos: 1, proximo_intento_en: 1_000_000 + 60 * 60_000 });
+    expect(entrada?.ultimo_mensaje).toContain('Enviaste muchos reportes');
+    expect(f.subir).toHaveBeenCalledTimes(1);
+
+    await f.cola.procesar({ ignorarEspera: true });
+    await f.cola.procesar({ ignorarEspera: true });
+    expect(f.subir).toHaveBeenCalledTimes(1);
+    expect(f.ingerir).not.toHaveBeenCalled();
+    expect(f.cola.conError()).toEqual([]);
+  });
+});
+
+describe('ColaOfflineService — evidencia_no_subida (la base no encuentra un original en Storage)', () => {
+  const rechazo = () => new ErrorIngesta('validacion', 'EVIDENCIA', { code: 'P0001', message: 'evidencia_no_subida: u/r/e.jpg no esta en Storage' });
+
+  it('marcarParaResubir: todas las fotos sin subir, sin recibos, con los mismos nombres y marcada', () => {
+    const entrada = { ...entradaNueva(), nombres_objeto: ['a.jpg'], recibos: [{ orden: 1, nombre: 'a.jpg', recibo: 'r' }] } as unknown as EntradaCola;
+    const marcada = marcarParaResubir({ ...entrada, blobs: entrada.blobs.map((b) => ({ ...b, subido: true })) });
+    expect(marcada.blobs.every((b) => !b.subido)).toBe(true);
+    expect(marcada.recibos).toEqual([]);
+    expect(marcada.evidencias_resubidas).toBe(true);
+    expect(marcada.reporte_id).toBe(entrada.reporte_id);
+  });
+
+  it('vuelve a subir todas las fotos una vez y, si la base las encuentra, confirma el reporte', async () => {
+    let rechazos = 1;
+    const f = configurar({
+      ingerir: async (p) => {
+        if (rechazos-- > 0) throw rechazo();
+        return { reporte_id: p.reporte_id, estado: 'recibido' as const, recibido_en: '2026-09-14T13:42:09Z', ya_recibido: false };
+      },
+    });
+    const nueva = entradaNueva();
+    await f.cola.encolar(nueva);
+    const r = await f.cola.procesar();
+    expect(r.enviados).toHaveLength(1);
+    expect(f.ingerir).toHaveBeenCalledTimes(2);
+    expect(f.subir).toHaveBeenCalledTimes(nueva.blobs.length * 2);
+    expect(await f.almacen.listar()).toEqual([]);
+  });
+
+  it('si después de volver a subir la base sigue sin encontrarla, error visible sin más reintentos', async () => {
+    const f = configurar({
+      ingerir: async () => {
+        throw rechazo();
+      },
+    });
+    const nueva = entradaNueva();
+    await f.cola.encolar(nueva);
+    await f.cola.procesar();
+    const [entrada] = await f.almacen.listar();
+    expect(entrada).toMatchObject({ estado: 'error', ultimo_codigo: 'ING-VAL-EVIDENCIA', evidencias_resubidas: true });
+    expect(f.cola.conError()).toHaveLength(1);
+    expect(f.ingerir).toHaveBeenCalledTimes(2);
+    expect(f.subir).toHaveBeenCalledTimes(nueva.blobs.length * 2);
+
+    await f.cola.procesar({ ignorarEspera: true });
+    expect(f.ingerir).toHaveBeenCalledTimes(2);
+  });
+});
+

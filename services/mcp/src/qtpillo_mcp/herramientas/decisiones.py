@@ -74,8 +74,9 @@ _COMUN_OPENCODE = (
     "Scope: expedientes:decidir. Un agente no decide: la persona identificada por la conexión OAuth de QTPillo "
     "decide en su nombre; NO se pasa `validador_jwt`. Antes de registrar nada se exige una confirmación humana "
     "por operación: si devuelve `confirmacion_requerida`, la persona abre /confirmar-decision, confirma el "
-    "expediente y la acción mostrados, y el agente reintenta LA MISMA llamada. Cancelar devuelve "
-    "`confirmacion_rechazada`. Idempotente: la misma persona repitiendo la misma decisión recibe repetida=true. "
+    "expediente y la acción mostrados, y el agente reintenta LA MISMA llamada dentro de la vigencia de la "
+    "confirmación (que se consume con la decisión). Cancelar devuelve `confirmacion_rechazada`. Idempotente: la "
+    "misma persona repitiendo la misma decisión recibe repetida=true. "
     "Devuelve decision_integracion.v1 (decisión, estado del reporte y evento de custodia; sin motivo ni validador). "
     + AVISO_DATO
 )
@@ -108,12 +109,15 @@ def _registrar_legacy(servidor: FastMCP, dependencias: Dependencias) -> None:
     adaptadores = dependencias.adaptadores
 
     def validador(token: str) -> Usuario | None:
-        """`Usuario` verificado o `None` (el dominio audita `validador_invalido`); el token no sale de aquí."""
+        """`Usuario` verificado o `None` (el dominio audita `validador_invalido`); el token no sale de aquí. Si el JWKS no
+        responde (`autenticacion_no_disponible`) no es un validador inválido: se propaga como `error_interno`."""
         if not token or len(token) > LONGITUD_MAXIMA_JWT:
             return None
         try:
             return adaptadores.verificador_jwt.verificar(token)
-        except ErrorDominio:
+        except ErrorDominio as exc:
+            if exc.tipo == "dependencia":
+                raise
             return None
 
     def decidir(numero: str, cuerpo: dict[str, object], token: str, validador_ref: str | None) -> DecisionIntegracionV1:
@@ -196,7 +200,7 @@ def _registrar_opencode(servidor: FastMCP, dependencias: Dependencias) -> None:
         usuario = dependencias.usuario()
         cliente = dependencias.cliente()
         try:
-            exigir_confirmacion(
+            confirmacion = exigir_confirmacion(
                 usuario,
                 cliente,
                 numero,
@@ -218,6 +222,7 @@ def _registrar_opencode(servidor: FastMCP, dependencias: Dependencias) -> None:
                 reloj=adaptadores.reloj,
                 auditor=dependencias.auditor(),
                 huella=adaptadores.huella,
+                confirmacion=confirmacion,
             )
         except ErrorDominio as exc:
             raise desde_error_dominio(exc) from exc

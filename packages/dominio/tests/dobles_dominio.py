@@ -265,6 +265,14 @@ class RepositorioServicioFalso:
         self.consultas.append(("registrar_decision_mcp", usuario, reporte_id, solicitud, cliente_id))
         return self._resultado(self.decision_mcp)
 
+    def registrar_decision_mcp_confirmada(self, usuario: Usuario, reporte_id: UUID, solicitud: dict, cliente_id: UUID,
+                                          numero: str, cuerpo_hash: str):
+        self.llamadas.append("registrar_decision_mcp_confirmada")
+        self.consultas.append(
+            ("registrar_decision_mcp_confirmada", usuario, reporte_id, solicitud, cliente_id, numero, cuerpo_hash)
+        )
+        return self._resultado(self.decision_mcp)
+
     # ------------------------------------------------------------ OAuth / confirmaciones
 
     def oauth_registrar_cliente(self, client_id: str, nombre: str | None, redirect_uris: tuple[str, ...]) -> bool:
@@ -275,7 +283,7 @@ class RepositorioServicioFalso:
         self.llamadas.append("oauth_cliente")
         return self._resultado(self.oauth_cliente_dato)
 
-    def oauth_crear_transaccion(self, transaccion_hash, client_id, redirect_uri, challenge, expira_en) -> bool:
+    def oauth_crear_transaccion(self, transaccion_hash, client_id, redirect_uri, challenge, state, expira_en) -> bool:
         self.llamadas.append("oauth_crear_transaccion")
         return True
 
@@ -303,7 +311,7 @@ class RepositorioServicioFalso:
         self.llamadas.append("oauth_rotar_refresh")
         return self._resultado(self.oauth_rotacion)
 
-    def oauth_revocar_grant(self, refresh_hash: str) -> bool:
+    def oauth_revocar_grant(self, token_hash: str) -> bool:
         self.llamadas.append("oauth_revocar_grant")
         return self.oauth_revocar
 

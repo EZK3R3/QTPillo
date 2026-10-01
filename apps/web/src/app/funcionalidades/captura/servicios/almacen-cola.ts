@@ -49,6 +49,11 @@ export interface EntradaCola {
    * no dejan más de un original sin constancia por foto (DA-20).
    */
   readonly renombradas?: readonly number[];
+  /**
+   * true cuando la base ya respondió `evidencia_no_subida` una vez y la cola volvió a subir todas las fotos: un segundo
+   * rechazo igual es un error visible, no otra re-subida.
+   */
+  readonly evidencias_resubidas?: boolean;
   readonly estado: EstadoEntradaCola;
   readonly intentos: number;
   readonly ultimo_codigo: string | null;

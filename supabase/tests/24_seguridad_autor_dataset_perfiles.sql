@@ -178,8 +178,8 @@ reset role;
 
 select policies_are('public', 'custodia_eventos',
   array['custodia_eventos_select_propio','custodia_eventos_select_backoffice',
-        'custodia_eventos_select_worker','custodia_eventos_select_api','custodia_eventos_insert_worker'],
-  'custodia_eventos conserva sus cinco politicas');
+        'custodia_eventos_select_worker','custodia_eventos_select_api'],
+  'custodia_eventos conserva sus cuatro politicas de lectura');
 
 -- =============================================================================
 -- 2. A-07 · configuracion anti-fraude: validacion, administracion y worker

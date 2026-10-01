@@ -15,7 +15,6 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from io import BytesIO
 from typing import Any
 from uuid import uuid4
 
@@ -23,6 +22,13 @@ from qtpillo_clasificador.contratos import ContratoInvalido, cargar_esquema, val
 from qtpillo_clasificador.percepcion import extraer_hechos
 
 from .innti_http import destino_innti_aprobado, post_json_acotado
+from .resiliencia import (
+    Circuito,
+    circuito_del_adaptador,
+    espera_reintento,
+    retry_after_s,
+    timeout_acotado_s,
+)
 from ...config import ConfiguracionNeuroCNTVLM
 
 CLAVE_MODELO_NEUROCNT_VLM = "neurocnt-vlm-innti-dev"
@@ -124,6 +130,8 @@ class NeuroCNTVLMInntiDev:
         monotonic: Callable[[], float] = time.monotonic,
         generador_traza: Callable[[], str] = lambda: str(uuid4()),
         observador: Callable[[Mapping[str, Any]], None] | None = None,
+        dormir: Callable[[float], None] = time.sleep,
+        circuito: Circuito | None = None,
     ) -> None:
         self.configuracion = configuracion
         self._resolver_derivada = resolver_derivada
@@ -131,6 +139,8 @@ class NeuroCNTVLMInntiDev:
         self._monotonic = monotonic
         self._generador_traza = generador_traza
         self._observador = observador
+        self._dormir = dormir
+        self._circuito = circuito or circuito_del_adaptador(configuracion.base_url, transporte)
 
     def __repr__(self) -> str:
         return (
@@ -172,17 +182,44 @@ class NeuroCNTVLMInntiDev:
             evento["etapa"] = "transporte"
             for intento in range(self.configuracion.max_intentos):
                 intentos = intento + 1
+                # Sin presupuesto de corrida o con el circuito abierto: falla sin red.
+                if timeout_acotado_s(self.configuracion.timeout_s) <= 0:
+                    raise _error("neurocnt_vlm_timeout", "transporte", True)
+                if not self._circuito.permitir():
+                    raise _error("neurocnt_vlm_no_disponible", "transporte", True)
                 marca = self._monotonic()
+                # La prueba del circuito se cierra siempre: con éxito si el proveedor
+                # respondió algo no transitorio (incluido un rechazo 4xx), con fallo si
+                # fue transitorio y liberada si el pedido no llegó a la red.
+                respondio = juzgado = False
                 try:
                     respuesta = self._request(body, trace_id)
+                    respondio = True
                     latencias.append(round(max(0.0, (self._monotonic() - marca) * 1000), 3))
                     resultado = self._clasificar_http(respuesta)
-                    if resultado is not None:
-                        if resultado.reintentable and intento + 1 < self.configuracion.max_intentos:
+                    if resultado is None or not resultado.reintentable:
+                        self._circuito.exito()
+                        juzgado = True
+                    if resultado is None:
+                        break
+                    if resultado.reintentable:
+                        self._circuito.fallo()
+                        juzgado = True
+                        espera = espera_reintento(
+                            intentos, retry_after=retry_after_s(getattr(respuesta, "headers", None)))
+                        if espera is not None and intento + 1 < self.configuracion.max_intentos:
+                            self._dormir(espera)
                             continue
-                        raise resultado
-                    break
-                except ErrorNeuroCNTVLM:
+                    raise resultado
+                except ErrorNeuroCNTVLM as exc:
+                    if not juzgado:
+                        if respondio and not exc.reintentable:
+                            self._circuito.exito()
+                        elif respondio:
+                            self._circuito.fallo()
+                        else:
+                            # Error propio antes de la red (p. ej. destino no aprobado).
+                            self._circuito.liberar()
                     raise
                 except Exception as exc:  # noqa: BLE001
                     import httpx
@@ -190,12 +227,13 @@ class NeuroCNTVLMInntiDev:
                     latencias.append(round(max(0.0, (self._monotonic() - marca) * 1000), 3))
                     if isinstance(exc, httpx.TimeoutException):
                         error = _error("neurocnt_vlm_timeout", "transporte", True)
-                    elif isinstance(exc, httpx.TransportError):
-                        error = _error("neurocnt_vlm_no_disponible", "transporte", True)
                     else:
                         error = _error("neurocnt_vlm_no_disponible", "transporte", True)
-                    if intento + 1 >= self.configuracion.max_intentos:
+                    self._circuito.fallo()
+                    espera = espera_reintento(intentos)
+                    if espera is None or intento + 1 >= self.configuracion.max_intentos:
                         raise error
+                    self._dormir(espera)
             else:
                 raise _error("neurocnt_vlm_no_disponible", "transporte", True)
             evento["etapa"] = "salida"
@@ -259,11 +297,13 @@ class NeuroCNTVLMInntiDev:
                 if len(datos) != evidencia["bytes"] or len(datos) > 20971520:
                     raise _error("neurocnt_vlm_evidencia_invalida", "preflight")
                 try:
-                    from PIL import Image
+                    from neuralmask.imagen_segura import abrir_imagen, formatos_para_mime
 
-                    with Image.open(BytesIO(datos)) as imagen:
+                    # Solo el formato del MIME declarado y dentro del techo de píxeles.
+                    formatos = formatos_para_mime(evidencia["mime_type"])
+                    with abrir_imagen(datos, formatos=formatos) as imagen:
                         imagen.verify()
-                    with Image.open(BytesIO(datos)) as imagen:
+                    with abrir_imagen(datos, formatos=formatos) as imagen:
                         formato = imagen.format
                         ancho, alto = imagen.size
                 except Exception as exc:  # noqa: BLE001
@@ -298,7 +338,8 @@ class NeuroCNTVLMInntiDev:
     def _cliente(self, trace_id: str) -> Any:
         import httpx
 
-        return httpx.Client(transport=self._transporte, follow_redirects=False, timeout=self.configuracion.timeout_s)
+        return httpx.Client(transport=self._transporte, follow_redirects=False,
+                            timeout=timeout_acotado_s(self.configuracion.timeout_s))
 
     def _request(self, body: Mapping[str, Any], trace_id: str) -> Any:
         # La API key solo viaja a un host aprobado, aunque la configuración se

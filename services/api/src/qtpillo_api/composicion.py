@@ -1,6 +1,7 @@
 """Composición de la aplicación: `crear_app(config, adaptadores)` para pruebas y exportación, `crear_app_desde_entorno()` para uvicorn.
 
-CORS solo para los orígenes configurados (`GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept,
+Por fuera de todo va `CabecerasSeguridad` (`seguridad/cabeceras.py`): HSTS, `nosniff`, `Referrer-Policy`,
+`X-Frame-Options` y CSP en toda respuesta, también en las de CORS y del tope. CORS solo para los orígenes configurados (`GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept,
 Qtpillo-Recibos, Qtpillo-Validador, Qtpillo-Validador-Ref`; expone `Retry-After`; sin credenciales; `max_age` 600). Por dentro de CORS va `LimiteCuerpo`
 (`seguridad/cuerpo.py`), que responde 413 antes de leer un cuerpo que supere el tope de la ruta. Arranque local:
 `python -m uv run --frozen uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory`.
@@ -14,6 +15,12 @@ aparte, así que la API atiende de inmediato y `GET /v1/voz` dice `disponible: f
 disco, o si la carga falla, la API sigue arrancando: la voz es un complemento. `ColaVoz` le da a la voz un ejecutor
 propio y una cola acotada, fuera del threadpool que atiende las demás rutas; `ciclo_de_vida` (el `lifespan` de la app)
 lo abre al arrancar y lo cierra al apagar.
+
+La base: `RepositorioPostgres.con_pool` con `config.postgres` (`QTPILLO_DB_*`); el `lifespan` abre el pool sin esperar
+(`GET /v1/salud` no depende de la base y la API arranca aunque no responda) y al apagar vuelca las cuentas pendientes de
+rechazos (`VolcadoRechazos`) y cierra el pool. En `app.state` quedan además los límites de originales y de la
+verificación, la caché de la verificación y `RegistroRechazos` (`config.proteccion`); el hilo de poda los recorre cada
+minuto y, al hacerlo, vuelca los rechazos pendientes.
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ from qtpillo_adaptadores.innti import ConfiguracionInnti, MotorInnti
 from qtpillo_adaptadores.huella import HuellaSha256
 from qtpillo_adaptadores.jwt import VerificadorJwt
 from qtpillo_adaptadores.postgres import RepositorioPostgres
+from qtpillo_adaptadores.rechazos import RegistroRechazos
 from qtpillo_adaptadores.reloj import RelojSistema
 from qtpillo_adaptadores.sellos import TIMEOUT_SEGUNDOS, CalendarioOts
 from qtpillo_adaptadores.webhook_destino import FirmadorAvisoEd25519, PublicadorEnrutado, PublicadorHttp, PublicadorMock
@@ -46,8 +54,17 @@ from qtpillo_api.dependencias import Adaptadores, CacheRoles
 from qtpillo_api.documentacion import DESCRIPCION, esquema_openapi
 from qtpillo_api.rutas import enrutador
 from qtpillo_api.rutas.errores import registrar_manejadores
+from qtpillo_api.seguridad.cabeceras import CabecerasSeguridad
+from qtpillo_api.seguridad.cache import CacheCorta
 from qtpillo_api.seguridad.cuerpo import LimiteCuerpo
-from qtpillo_api.seguridad.limites import LimitadorAsistente, LimitadorVoz, iniciar_poda
+from qtpillo_api.seguridad.limites import (
+    LimitadorAsistente,
+    LimitadorOriginales,
+    LimitadorVerificacion,
+    LimitadorVoz,
+    iniciar_poda,
+)
+from qtpillo_api.seguridad.rechazos import VolcadoRechazos
 from qtpillo_api.voz.cola import ColaVoz
 from qtpillo_api.voz.motor import MotorVoz
 
@@ -63,19 +80,33 @@ CABECERAS_CORS = (
 )
 CABECERAS_EXPUESTAS = ("Retry-After",)
 MAX_AGE_CORS = 600
+HORA_SEGUNDOS = 3600.0
+MINUTO_SEGUNDOS = 60.0
+MAX_CACHE_VERIFICACION = 1000
 _log = logging.getLogger("qtpillo_api")
 
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI) -> AsyncIterator[None]:
-    """Arranque y apagado del proceso: abre el ejecutor de la voz y, al apagar, lo cierra (lo que espera se descarta y
-    lo que corre termina)."""
+    """Arranque y apagado del proceso: abre el ejecutor de la voz y el pool de la base (sin esperar conexiones) y, al
+    apagar, cierra el ejecutor (lo que espera se descarta y lo que corre termina), vuelca los rechazos pendientes y
+    cierra el pool."""
     cola: ColaVoz = app.state.cola_voz
+    servicio = app.state.adaptadores.servicio
     cola.abrir()
+    abrir = getattr(servicio, "abrir", None)
+    if callable(abrir):
+        abrir()
     try:
         yield
     finally:
         cola.cerrar()
+        try:
+            VolcadoRechazos(app.state.rechazos, servicio).volcar(todo=True)
+        finally:
+            cerrar = getattr(servicio, "cerrar", None)
+            if callable(cerrar):
+                cerrar()
 
 
 def crear_app(
@@ -124,8 +155,32 @@ def crear_app(
         caracteres_por_minuto=voz.caracteres_por_minuto,
     )
     app.state.conocimiento_asistente = conocimiento_asistente
+    proteccion = config.proteccion
+    app.state.limitador_originales = LimitadorOriginales(
+        por_ventana=proteccion.originales_por_hora,
+        ventana_segundos=HORA_SEGUNDOS,
+        global_por_minuto=proteccion.originales_global_por_minuto,
+    )
+    app.state.limitador_originales_ip = LimitadorOriginales(
+        por_ventana=proteccion.originales_por_hora_ip,
+        ventana_segundos=HORA_SEGUNDOS,
+        global_por_minuto=proteccion.originales_global_por_minuto,
+    )
+    app.state.limitador_verificacion = LimitadorVerificacion(
+        por_ventana=proteccion.verificacion_por_minuto,
+        ventana_segundos=MINUTO_SEGUNDOS,
+        global_por_minuto=proteccion.verificacion_global_por_minuto,
+    )
+    app.state.cache_verificacion = CacheCorta(
+        ttl_segundos=proteccion.verificacion_cache_segundos, maximo=MAX_CACHE_VERIFICACION
+    )
+    app.state.rechazos = RegistroRechazos(
+        maximo_por_ventana=proteccion.rechazos_por_ventana,
+        ventana_segundos=proteccion.rechazos_ventana_segundos,
+        auditadas_por_minuto=proteccion.rechazos_auditados_por_minuto,
+    )
     # `add_middleware` inserta por fuera del anterior: el tope va primero para que CORS quede por fuera y sus 413 lleven
-    # las cabeceras que el navegador exige para leerlos.
+    # las cabeceras que el navegador exige para leerlos; las cabeceras de seguridad, por fuera de todo.
     app.add_middleware(LimiteCuerpo)
     app.add_middleware(
         CORSMiddleware,
@@ -136,6 +191,7 @@ def crear_app(
         expose_headers=list(CABECERAS_EXPUESTAS),
         max_age=MAX_AGE_CORS,
     )
+    app.add_middleware(CabecerasSeguridad)
     registrar_manejadores(app)
     app.include_router(enrutador())
     app.openapi = lambda: esquema_openapi(app)  # type: ignore[method-assign]
@@ -171,9 +227,10 @@ def crear_adaptadores(config: Configuracion) -> Adaptadores:
     else:
         _log.info("asistente en modo guia: sin QTPILLO_ASISTENTE_HABILITADO=1 e INNTI_DEV_API_KEY")
     postgrest = RepositorioPostgrest(config.supabase_url, config.supabase_anon_key, cliente)
+    servicio = RepositorioPostgres.con_pool(config.supabase_api_db_url, config.postgres)
     return Adaptadores(
         repo_usuario=postgrest,
-        servicio=RepositorioPostgres(config.supabase_api_db_url),
+        servicio=servicio,
         almacen=AlmacenStorage(config.supabase_url, config.supabase_anon_key, cliente),
         firmador_urls=FirmadorUrlsStorage(config.supabase_url, config.supabase_service_role_key, cliente),
         reloj=RelojSistema(),
@@ -184,7 +241,7 @@ def crear_adaptadores(config: Configuracion) -> Adaptadores:
         calendario=calendario,
         motor_asistente=motor,
         roles=postgrest,
-        avisos=RepositorioAvisosPostgres(config.supabase_api_db_url),
+        avisos=RepositorioAvisosPostgres(config.supabase_api_db_url, conexiones=servicio.conexion),
         publicador=PublicadorEnrutado(
             real=PublicadorHttp(cliente=httpx.Client(timeout=5.0)),
             mock=PublicadorMock(),
@@ -201,8 +258,18 @@ def crear_app_desde_entorno() -> FastAPI:
     conocimiento = cargar_conocimiento()
     _log.info("conocimiento del asistente version=%s fichas=%d rutas=%d", conocimiento.version, len(conocimiento.fichas), len(conocimiento.rutas))
     app = crear_app(config, crear_adaptadores(config), conocimiento_asistente=conocimiento)
+    estado = app.state
     app.state.poda_asistente = iniciar_poda(
-        (app.state.limitador_asistente, app.state.roles_asistente, app.state.limitador_voz)
+        (
+            estado.limitador_asistente,
+            estado.roles_asistente,
+            estado.limitador_voz,
+            estado.limitador_originales,
+            estado.limitador_originales_ip,
+            estado.limitador_verificacion,
+            estado.cache_verificacion,
+            VolcadoRechazos(estado.rechazos, estado.adaptadores.servicio),
+        )
     )
     app.state.carga_voz = app.state.motor_voz.cargar_en_segundo_plano()
     return app

@@ -1,6 +1,8 @@
 """Repositorio de avisos salientes como `qtpillo_api` (psycopg 3): RPCs del lote 116.
 
-Una conexión por llamada, nombres calificados y parámetros por marcador. La firma detached se guarda en base64;
+Cada llamada es una transacción con nombres calificados y parámetros por marcador. En la API las conexiones salen del
+pool de `RepositorioPostgres` (`conexiones=servicio.conexion`: `connect_timeout`, espera acotada y
+`statement_timeout` por transacción); sin `conexiones`, una conexión por llamada (el worker y las pruebas). La firma detached se guarda en base64;
 el cuerpo y el hash vienen del dominio. Ninguna consulta usa la clave de servicio.
 """
 
@@ -9,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -130,11 +133,20 @@ def _a_aviso(fila: Mapping[str, object]) -> AvisoSaliente:
 class RepositorioAvisosPostgres:
     """Implementa el puerto `RepositorioAvisos` y las consultas de auditoría del worker."""
 
-    def __init__(self, dsn: str, *, conectar: Conectar = psycopg.connect) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        conectar: Conectar = psycopg.connect,
+        conexiones: Callable[[], AbstractContextManager[Any]] | None = None,
+    ) -> None:
         self._dsn = dsn
         self._conectar = conectar
+        self._conexiones = conexiones
 
     def _conexion(self) -> Any:
+        if self._conexiones is not None:
+            return self._conexiones()
         return self._conectar(self._dsn, autocommit=False, prepare_threshold=None)
 
     def numero_por_reporte(self, reporte_id: UUID) -> str | None:

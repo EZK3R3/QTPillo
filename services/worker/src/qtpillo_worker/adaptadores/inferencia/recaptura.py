@@ -129,7 +129,13 @@ class RecapturaDetectorCPU:
         _torch, image_modules = self._dependencias()
         image_cls, image_ops = image_modules
         try:
-            image = image_cls.open(BytesIO(original))
+            if getattr(image_cls, "__name__", "") == "PIL.Image":
+                # Pillow real: solo JPEG/PNG/WebP dentro del techo de píxeles.
+                from neuralmask.imagen_segura import abrir_imagen
+
+                image = abrir_imagen(original)
+            else:
+                image = image_cls.open(BytesIO(original))
             image = image_ops.exif_transpose(image).convert("RGB")
         except Exception as exc:  # noqa: BLE001
             raise RecapturaError("original_ilegible") from exc

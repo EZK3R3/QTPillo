@@ -32,6 +32,10 @@ import time
 MAX_LADO_PX = 1024
 CORTE_LOCALIZACION = 0.5
 CONTRATO_SHIM = "catnet_shim.v1"
+# Techo de pixeles del worker (lado maximo 4096 de la base, al cuadrado) y firma
+# JPEG: el child solo decodifica JPEG dentro de ese techo, con Pillow 8.4.
+LIMITE_PIXELES = 4096 * 4096
+FIRMA_JPEG = b"\xff\xd8\xff"
 
 
 def _salir(payload):
@@ -75,6 +79,27 @@ def _cargar_modulo():
     if not hasattr(catnet_shim, "cargar_modelo") or not hasattr(catnet_shim, "mapa_manipulacion"):
         return None
     return catnet_shim
+
+
+def _limitar_decodificacion(image_mod):
+    """Techo de pixeles y bomba de descompresion como error en este proceso."""
+    import warnings
+
+    image_mod.MAX_IMAGE_PIXELS = LIMITE_PIXELES
+    warnings.simplefilter("error", image_mod.DecompressionBombWarning)
+
+
+def _abrir_jpeg(image_mod, ruta):
+    """Abre solo con el decodificador JPEG; ningun otro plugin lee los bytes."""
+    try:
+        return image_mod.open(ruta, formats=["JPEG"])
+    except TypeError:
+        # Pillow sin `formats`: la firma JPEG ya se verifico antes de escribir.
+        imagen = image_mod.open(ruta)
+        if imagen.format != "JPEG":
+            imagen.close()
+            raise ValueError("formato_no_soportado_catnet")
+        return imagen
 
 
 def _leer_pedido():
@@ -128,14 +153,21 @@ def main():
         crudo = base64.b64decode(imagen_b64, validate=True)
     except Exception:
         _fallo("salida_invalida")
+    if not crudo.startswith(FIRMA_JPEG):
+        _fallo("formato_no_soportado_catnet")
+    _limitar_decodificacion(Image)
 
     temporal = None
     try:
         # Copia efimera byte-for-byte: no se reencoda (eso fabricaria la huella).
+        # Va al directorio temporal que el padre crea, pasa por TMPDIR y borra al
+        # terminar, aunque este proceso muera por timeout.
         with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as fh:
             fh.write(crudo)
             temporal = fh.name
-        with Image.open(temporal) as imagen:
+        with _abrir_jpeg(Image, temporal) as imagen:
+            if imagen.size[0] * imagen.size[1] > LIMITE_PIXELES:
+                _fallo("formato_no_soportado_catnet")
             imagen.verify()
         # El shim recibe la copia efimera JPEG byte-for-byte: la huella DCT se
         # mide sobre el original y jamás se reencoda.

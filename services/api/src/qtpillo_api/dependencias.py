@@ -40,6 +40,7 @@ from qtpillo_adaptadores.webhook_destino import FirmadorAvisoEd25519, Publicador
 
 from qtpillo_api.adaptadores.auditoria import ServicioConContexto, contexto_de_peticion
 from qtpillo_api.seguridad.api_key import api_key_invalida, extraer_api_key
+from qtpillo_api.seguridad.rechazos import comprobar_bloqueo, rechazar
 
 
 class ConsultorRoles(Protocol):
@@ -198,17 +199,23 @@ def cliente_actual(
 ) -> ClienteIntegracion:
     """Cliente de integración autenticado; una clave rechazada también deja rastro (`api_key_invalida`).
 
-    La acción auditada la fija la ruta (`rutas/integracion.py` la deja en `request.state.accion_integracion`); el
-    cliente queda en `request.state.cliente_integracion` para auditar las entradas que FastAPI rechace después.
+    Antes de mirar la credencial, una dirección que agotó sus rechazos recibe 429 `limite_llamadas` sin tocar la base;
+    cada rechazo se cuenta y solo se audita cuando `RegistroRechazos` lo decide (`seguridad/rechazos.py`). La acción
+    auditada la fija la ruta (`rutas/integracion.py` la deja en `request.state.accion_integracion`); el cliente queda en
+    `request.state.cliente_integracion` para auditar las entradas que FastAPI rechace después.
     """
     accion = getattr(request.state, "accion_integracion", ACCION_INTEGRIDAD)
+    comprobar_bloqueo(request, accion)
     try:
         if credenciales is None:
             raise api_key_invalida()
         api_key = extraer_api_key(f"{credenciales.scheme} {credenciales.credentials}")
         cliente = autenticar_cliente(api_key, servicio=servicio)
     except ErrorDominio as exc:
-        servicio.auditar(RegistroAuditoria(accion=accion, actor_tipo="integracion", resultado=exc.code))
+        if exc.code == "api_key_invalida":
+            rechazar(request, servicio, RegistroAuditoria(accion=accion, actor_tipo="integracion", resultado=exc.code))
+        else:
+            servicio.auditar(RegistroAuditoria(accion=accion, actor_tipo="integracion", resultado=exc.code))
         raise
     request.state.cliente_integracion = cliente
     return cliente
@@ -227,11 +234,18 @@ def validador_opcional(
         ),
     ] = None,
 ) -> Usuario | None:
-    """Validador humano de `Qtpillo-Validador`; ausente o inválido → `None` y el dominio responde `validador_invalido`."""
+    """Validador humano de `Qtpillo-Validador`; ausente o inválido → `None` y el dominio responde `validador_invalido`.
+
+    Si el JWKS no responde, el JWT no es inválido: `error_interno` (502), el código de dependencia del catálogo
+    cerrado de integración, en lugar de culpar al validador."""
     if not cabecera:
         return None
     try:
         return verificador.verificar(extraer_bearer(cabecera))
+    except ErrorDominio as exc:
+        if exc.tipo == "dependencia":
+            raise ErrorDominio("error_interno", "dependencia") from exc
+        return None
     except Exception:  # noqa: BLE001 — cualquier fallo del JWT es la misma respuesta del catálogo, auditada por el dominio
         return None
 

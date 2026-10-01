@@ -22,7 +22,7 @@ router = APIRouter(prefix="/evidencias", tags=["evidencias"])
     response_model=UrlEvidenciaV1,
     summary="URL firmada de una evidencia tras registrar el acceso",
     operation_id="obtenerUrlEvidencia",
-    responses=respuestas_problema(401, 403, 404, 422, 502),
+    responses=respuestas_problema(401, 403, 404, 422, 502, 503),
 )
 def obtener_url_evidencia(
     evidencia_id: UUID,

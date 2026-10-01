@@ -10386,6 +10386,66 @@ _TEXTOS = {
   "title": "voz_estado.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.oauth_transaccion_v1.OauthTransaccionV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/oauth_transaccion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Respuesta de GET /oauth/transaccion/{transaccion} del servidor MCP (canal OpenCode): lo que la persona ve en /autorizar-mcp antes de conectar su cuenta. valido es true solo si la transacción está pendiente, vigente y su redirección cumple la regla vigente (loopback u origen https permitido). cliente_nombre es el nombre que el propio cliente declaró al registrarse (no verificado; saneado o null) y redirect_host el host al que volverá el código de autorización (null si la redirección ya no se admite). Sin client_id, state, challenge, URL completa ni datos de la persona.",
+  "properties": {
+    "cliente_nombre": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[\\w .:()/-]{1,120}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Nombre declarado por el cliente OAuth al registrarse; no está verificado. null si no declaró uno válido."
+    },
+    "expira_en": {
+      "description": "Vencimiento de la transacción (ISO 8601 con zona).",
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "redirect_host": {
+      "anyOf": [
+        {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[a-z0-9.:-]{1,253}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Host (sin esquema, puerto ni ruta) al que volverá el código; null si la redirección no se admite."
+    },
+    "redirect_loopback": {
+      "description": "true si el código vuelve a este mismo equipo (127.0.0.1, localhost o ::1), como hace OpenCode.",
+      "type": "boolean"
+    },
+    "valido": {
+      "description": "true solo si la transacción puede aprobarse ahora.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "valido",
+    "expira_en",
+    "cliente_nombre",
+    "redirect_host",
+    "redirect_loopback"
+  ],
+  "title": "oauth_transaccion.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

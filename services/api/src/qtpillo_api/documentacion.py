@@ -27,7 +27,10 @@ ESQUEMAS_FASTAPI = ("HTTPValidationError", "ValidationError")
 DESCRIPCION = (
     "API de custodia de QTPillo: recepcion de originales con recibo, ingesta write-first por crear_reporte(), URLs "
     "firmadas tras registrar el acceso, decisiones humanas firmadas (Ed25519) y selladas (OpenTimestamps), verificacion "
-    "publica sin datos personales y espejo REST de integracion. Errores en application/problem+json (problema.v1)."
+    "publica sin datos personales y espejo REST de integracion. Errores en application/problem+json (problema.v1). "
+    "Toda respuesta lleva Strict-Transport-Security, X-Content-Type-Options: nosniff, Referrer-Policy: no-referrer, "
+    "X-Frame-Options: DENY y Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; los 429 y los 503 "
+    "de una dependencia llevan Retry-After en segundos."
 )
 
 

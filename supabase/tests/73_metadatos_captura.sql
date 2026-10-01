@@ -57,6 +57,12 @@ create function pg_temp.crear(p_id uuid, p_origen public.origen_captura, p_meta 
 language plpgsql as $f$
 declare v text;
 begin
+  -- El original ya esta subido por el autor con el tamano declarado (crear_reporte lo comprueba).
+  insert into storage.objects (bucket_id, name, owner, metadata)
+  select 'evidencias-originales', '72000000-0000-4000-8000-000000000001/' || p_id || '/' || p_id || '.jpg', '72000000-0000-4000-8000-000000000001', '{"size": 1000}'
+   where not exists (select 1 from storage.objects o
+                      where o.bucket_id = 'evidencias-originales'
+                        and o.name = '72000000-0000-4000-8000-000000000001/' || p_id || '/' || p_id || '.jpg');
   perform set_config('request.jwt.claims',
     '{"sub":"72000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
   set local role authenticated;
@@ -86,6 +92,12 @@ declare
   v      text;
   v_meta jsonb := pg_temp.meta_camara();  -- antes de cambiar de rol: pg_temp no concede EXECUTE
 begin
+  -- El original ya esta subido por el autor con el tamano declarado (crear_reporte lo comprueba).
+  insert into storage.objects (bucket_id, name, owner, metadata)
+  select 'evidencias-originales', '72000000-0000-4000-8000-000000000005/' || p_id || '/' || p_id || '.jpg', '72000000-0000-4000-8000-000000000005', '{"size": 1000}'
+   where not exists (select 1 from storage.objects o
+                      where o.bucket_id = 'evidencias-originales'
+                        and o.name = '72000000-0000-4000-8000-000000000005/' || p_id || '/' || p_id || '.jpg');
   perform set_config('request.jwt.claims',
     '{"sub":"72000000-0000-4000-8000-000000000005","role":"authenticated","is_anonymous":true}', true);
   set local role authenticated;

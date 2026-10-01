@@ -1,8 +1,10 @@
-"""Límites en memoria del proceso para las rutas públicas costosas: el asistente (AS-R15, DD-04, DD-09) y la voz (DA-74).
+"""Límites en memoria del proceso para las rutas costosas: el asistente (AS-R15, DD-04, DD-09), la voz (DA-74), la
+subida de originales y la verificación pública.
 
 `LimitadorVentana` suma el costo de las peticiones de cada identidad en una ventana deslizante y el de todo el proceso
-por minuto; `LimitadorAsistente` cuenta 1 por mensaje y `LimitadorVoz` cobra los caracteres que de verdad se leen (el
-texto ya normalizado, más un costo fijo por petición), cada uno con su propio `code` de 429.
+por minuto; `LimitadorAsistente` cuenta 1 por mensaje, `LimitadorVoz` cobra los caracteres que de verdad se leen (el
+texto ya normalizado, más un costo fijo por petición) y `LimitadorOriginales` y `LimitadorVerificacion` cuentan 1 por
+petición, cada uno con su propio `code` de 429.
 
 | límite | eje | defecto | al superarse |
 |---|---|---|---|
@@ -12,14 +14,22 @@ texto ya normalizado, más un costo fijo por petición), cada uno con su propio 
 | asistente | respuestas con IA por día (hora de Bogotá) | 1500 | la guía sin IA hasta la medianoche de Bogotá |
 | voz | caracteres leídos por identidad en una ventana deslizante | 15 000 en 10 min | 429 `limite_voz` + `Retry-After` |
 | voz | caracteres leídos por todo el proceso por minuto | 6 000 | 429 `limite_voz` + `Retry-After` |
+| originales | subidas por `sub` del JWT (también anónimo) en una hora | 30 | 429 `limite_originales` + `Retry-After` |
+| originales | subidas por dirección en una hora | 120 | 429 `limite_originales` + `Retry-After` |
+| originales | subidas de todo el proceso por minuto | 300 | 429 `limite_originales` + `Retry-After` |
+| verificación pública | consultas por dirección por minuto | 30 | 429 `limite_verificacion` + `Retry-After` |
+| verificación pública | consultas de todo el proceso por minuto | 600 | 429 `limite_verificacion` + `Retry-After` |
 
 La concurrencia de la voz no vive aquí: la acota `ColaVoz` (`qtpillo_api.voz.cola`), con su ejecutor propio, una
-espera acotada y un máximo de peticiones en curso por identidad (503 `voz_ocupada`).
+espera acotada y un máximo de peticiones en curso por identidad (503 `voz_ocupada`). Los rechazos de api key de
+`/v1/integracion/*` tampoco: los frena `qtpillo_adaptadores.rechazos.RegistroRechazos` antes de tocar la base.
 
-La identidad es `sub:<uuid>` para quien llega con un JWT verificado y no anónimo, o `ip:<dirección>` para el resto. La
-dirección es la última entrada de `X-Forwarded-For` (la que agrega Traefik, único proxy delante de la API) o, sin
-cabecera, el par TCP; nunca la primera, que el cliente puede inventar. Una IPv6 cuenta por su /64 (un hogar o un
-teléfono suelen tener un /64 entero y rotar dentro de él); una IPv4 mapeada en IPv6 cuenta como la IPv4.
+La identidad es `sub:<uuid>` para quien llega con un JWT verificado y no anónimo (en originales, también el anónimo:
+la subida exige sesión), o `ip:<dirección>` para el resto. La dirección sale de `qtpillo_api.seguridad.red.ip_de`,
+la misma regla que usa la auditoría: la última entrada de `X-Forwarded-For` (la que agrega Traefik, único proxy
+delante de la API) o, sin cabecera, el par TCP; nunca la primera, que el cliente puede inventar. Una IPv6 cuenta por
+su /64 (un hogar o un teléfono suelen tener un /64 entero y rotar dentro de él); una IPv4 mapeada en IPv6 cuenta como
+la IPv4.
 
 Cada cupo de transmisión del asistente es un arrendamiento que se libera al terminar (en el `finally` del stream) y
 vence solo a los `arrendamiento_segundos` si una desconexión dejó el stream sin cerrar. El cupo diario protege el costo
@@ -33,7 +43,6 @@ el threadpool.
 
 from __future__ import annotations
 
-import ipaddress
 import math
 import threading
 import time
@@ -44,48 +53,16 @@ from datetime import date, datetime
 from itertools import count
 from typing import Protocol
 
-from starlette.requests import Request
-
 from qtpillo_dominio.asistente.instrucciones import BOGOTA
 
 from qtpillo_api.rutas.errores import DETALLES_FIJOS, ProblemaHttp
+from qtpillo_api.seguridad.red import PREFIJO_IPV6, ip_de, normalizar_ip
 
 ARRENDAMIENTO_SEGUNDOS = 60.0
 VENTANA_GLOBAL_SEGUNDOS = 60.0
 PERIODO_PODA_SEGUNDOS = 60.0
 MAX_IDENTIDADES = 10_000
 COSTO_FIJO_VOZ = 20
-LONGITUD_IP = 64
-PREFIJO_IPV6 = 64
-
-
-def normalizar_ip(valor: str) -> str:
-    """IPv4 tal cual; IPv6 como su red /64 (IPv4 mapeada → IPv4); sin corchetes, zona ni puerto; otra cosa, recortada."""
-    texto = valor.strip()
-    if texto.startswith("[") and "]" in texto:
-        texto = texto[1 : texto.index("]")]
-    elif texto.count(":") == 1:
-        texto = texto.split(":", 1)[0]
-    texto = texto.split("%", 1)[0]
-    try:
-        ip = ipaddress.ip_address(texto)
-    except ValueError:
-        return valor.strip()[:LONGITUD_IP]
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None:
-            return str(ip.ipv4_mapped)
-        return str(ipaddress.IPv6Network((ip, PREFIJO_IPV6), strict=False))
-    return str(ip)
-
-
-def ip_de(request: Request) -> str:
-    """Identidad de red: última entrada de `X-Forwarded-For` o el par TCP, normalizada con `normalizar_ip`."""
-    reenviada = request.headers.get("x-forwarded-for")
-    if reenviada:
-        ultima = reenviada.split(",")[-1].strip()
-        if ultima:
-            return normalizar_ip(ultima)
-    return normalizar_ip(request.client.host if request.client is not None else "desconocida")
 
 
 @dataclass
@@ -302,6 +279,33 @@ class LimitadorVoz(LimitadorVentana):
         return caracteres_leidos + COSTO_FIJO_VOZ
 
 
+class LimitadorOriginales(LimitadorVentana):
+    """Subidas de originales por identidad en una ventana deslizante y por todo el proceso por minuto.
+
+    La ruta usa dos instancias, una por `sub` del JWT y otra por dirección, y solo cuenta la subida si ambas la admiten
+    (`admitir_todas`). La cuota de ingesta de `crear_reporte()` corre después y no protege Storage, y una sesión
+    anónima se obtiene gratis: este límite es el que acota lo que se sube por persona y por dirección."""
+
+    CODE_LIMITE = "limite_originales"
+
+
+class LimitadorVerificacion(LimitadorVentana):
+    """Consultas de `GET /v1/verificar/{numero}` por dirección por minuto y de todo el proceso por minuto: cada consulta
+    que no está en la caché abre una transacción y recorre la cadena del expediente."""
+
+    CODE_LIMITE = "limite_verificacion"
+
+
+def admitir_todas(limites: Iterable[tuple[LimitadorVentana, str]]) -> None:
+    """Comprueba cada `(limitador, identidad)` sin anotar y, si todas caben, cuenta la petición en todas; el primer
+    429 sale sin haber consumido cupo de ninguna."""
+    pares = list(limites)
+    for limitador, identidad in pares:
+        limitador.admitir(identidad, registrar=False)
+    for limitador, identidad in pares:
+        limitador.admitir(identidad)
+
+
 class Podable(Protocol):
     def podar(self) -> None: ...
 
@@ -330,10 +334,13 @@ __all__ = [
     "PREFIJO_IPV6",
     "Cupo",
     "LimitadorAsistente",
+    "LimitadorOriginales",
     "LimitadorVentana",
+    "LimitadorVerificacion",
     "LimitadorVoz",
     "Marcas",
     "Podable",
+    "admitir_todas",
     "iniciar_poda",
     "ip_de",
     "normalizar_ip",

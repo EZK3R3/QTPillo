@@ -1,0 +1,95 @@
+name: Seguridad de dependencias
+
+# Vulnerabilidades conocidas en el lock de Python (pip-audit) y en las dependencias de producción de Node
+# (pnpm audit), y secretos en el árbol versionado (gitleaks). Corre en cada push y PR y cada lunes, porque un aviso
+# nuevo puede aparecer sin que cambie el código. Acciones, binarios y paquetes fijados por SHA o por hash.
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 11 * * 1' # lunes 06:17 en Bogotá
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  seguridad-dependencias:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+
+      # uv 0.12.12, rueda manylinux x86_64 verificada contra el SHA-256 publicado en PyPI.
+      - name: Instalar uv
+        run: |
+          printf '%s\n' 'uv==0.12.12 --hash=sha256:fa5df02fc619a3cc7a58810d6ffeb80ca1e01404b8ef7239bd1cf2103c02cacf' > "$RUNNER_TEMP/uv.txt"
+          python -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/uv.txt"
+
+      # Lock completo (todos los miembros y extras) sin los paquetes del propio workspace, con hashes: pip-audit
+      # lo audita sin instalar nada (--disable-pip exige el lock con hashes).
+      - name: pip-audit sobre uv.lock
+        run: |
+          python -m venv "$RUNNER_TEMP/auditoria"
+          "$RUNNER_TEMP/auditoria/bin/python" -m pip install --require-hashes --only-binary :all: -r .github/auditoria/requirements.txt
+          python -m uv export --frozen --all-packages --all-extras --no-emit-workspace --format requirements-txt \
+            -o "$RUNNER_TEMP/requisitos.txt"
+          # Exclusiones (motivo · revisión). Todas son de torch 2.8.0, el torch del worker (DINOv2 y recaptura en
+          # proceso; EgoBlur y CAT-Net corren en runtimes aislados con su propio torch). Se ignora un aviso solo si
+          # la API afectada no se alcanza con datos no confiables; si cambia el código que usa torch, se revisa.
+          # PYSEC-2026-139 (pt2 Loading Handler): no alcanzable: no se cargan archivos pt2 (torch.export.load no se
+          #   usa); sin versión corregida publicada · revisar 2026-10-31.
+          # PYSEC-2025-206 (torch.nan_to_num + .long()): no alcanzable: torch.nan_to_num no se usa · revisar 2026-10-31.
+          # PYSEC-2025-204 (torch.rot90 con torch.randn_like): no alcanzable: ninguna de las dos se usa · revisar 2026-10-31.
+          # PYSEC-2025-203 (torch.linalg.lu): no alcanzable: torch.linalg.lu no se usa · revisar 2026-10-31.
+          # PYSEC-2025-193 (torch.nn.utils.rnn.unpack_sequence): no alcanzable: no se usa ninguna RNN · revisar 2026-10-31.
+          # PYSEC-2025-194 (torch.jit.script): no alcanzable: torch.jit.script no se usa; el único torch.jit.load en
+          #   proceso (neuralmask/egoblur_homologacion.py) es de los scripts de homologación del operador, sobre
+          #   pesos verificados por SHA-256 · revisar 2026-10-31.
+          # PYSEC-2025-195 (torch.lstm_cell): no alcanzable: no se usa ninguna LSTM · revisar 2026-10-31.
+          # PYSEC-2026-2286 (unpickler de torch.load con weights_only): no alcanzable: el worker no llama a
+          #   torch.load; DINOv2 se carga con from_pretrained desde model.safetensors (sin pickle) de una revisión
+          #   fijada, con cada archivo verificado por SHA-256 antes de cargar; el torch.load de CAT-Net corre en su
+          #   runtime aislado (torch 1.1.0), no con este torch · revisar 2026-10-31.
+          "$RUNNER_TEMP/auditoria/bin/pip-audit" -r "$RUNNER_TEMP/requisitos.txt" --require-hashes --disable-pip \
+            --progress-spinner off --desc on \
+            --ignore-vuln PYSEC-2026-139 \
+            --ignore-vuln PYSEC-2025-206 \
+            --ignore-vuln PYSEC-2025-204 \
+            --ignore-vuln PYSEC-2025-203 \
+            --ignore-vuln PYSEC-2025-193 \
+            --ignore-vuln PYSEC-2025-194 \
+            --ignore-vuln PYSEC-2025-195 \
+            --ignore-vuln PYSEC-2026-2286
+
+      # Solo dependencias de producción y avisos altos o críticos; lee pnpm-lock.yaml, sin instalar.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.2
+      - name: pnpm audit (producción)
+        run: pnpm audit --prod --audit-level=high
+
+      # gitleaks sobre el árbol versionado del checkout (no el historial), con la configuración de .github/gitleaks.toml.
+      - name: gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" dir . --config .github/gitleaks.toml --redact --no-banner --exit-code 1

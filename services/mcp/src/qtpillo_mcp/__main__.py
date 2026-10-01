@@ -2,7 +2,9 @@
 
 - `stdio` (defecto): protocolo por stdin/stdout, logs por stderr; la identidad es `QTPILLO_MCP_API_KEY`.
 - `http`: uvicorn en `QTPILLO_MCP_HOST:QTPILLO_MCP_PORT`, `POST QTPILLO_MCP_PATH` y `GET /salud`; publicar solo detrás
-  de un proxy TLS 1.2+.
+  de un proxy TLS 1.2+. `X-Forwarded-For` solo se acepta de los proxies de `FORWARDED_ALLOW_IPS` (por defecto la red
+  overlay de Traefik en Dokploy, `10.0.1.0/24`): así la IP de auditoría y del límite por IP es la del cliente y no
+  la del proxy, y nadie fuera de esa red puede falsearla.
 
 Salida 2 = configuración inválida (el mensaje nombra la variable); 3 = la api key de stdio no autentica.
 """
@@ -27,7 +29,12 @@ def main() -> int:
         print(f"QTPILLO_MCP_API_KEY: {exc.code}", file=sys.stderr)
         return 3
     if config.transporte == "stdio":
-        servidor.run(transport="stdio", show_banner=False)
+        try:
+            servidor.run(transport="stdio", show_banner=False)
+        finally:
+            cerrar = getattr(adaptadores.servicio, "cerrar", None)
+            if callable(cerrar):
+                cerrar()
         return 0
     import uvicorn
 
@@ -37,6 +44,7 @@ def main() -> int:
         port=config.port,
         log_level=config.log_level.lower(),
         proxy_headers=True,
+        forwarded_allow_ips=list(config.proxies_confiables),
         server_header=False,
     )
     return 0

@@ -1,0 +1,65 @@
+# Actualizaciones de dependencias: semanales, agrupadas y con pocos PR abiertos a la vez. Los PR apuntan a
+# development y pasan por los mismos checks que cualquier cambio (base.yml, seguridad.yml) antes del autodeploy.
+version: 2
+updates:
+  # uv.lock del workspace de Python (API, MCP, worker y paquetes)
+  - package-ecosystem: uv
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      python:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  # Entorno de pip-audit del workflow de seguridad (requirements con hashes)
+  - package-ecosystem: pip
+    directory: /.github/auditoria
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    groups:
+      auditoria:
+        patterns: ['*']
+
+  # pnpm-lock.yaml (apps/web y herramientas del monorepo)
+  - package-ecosystem: npm
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      angular:
+        patterns: ['@angular/*', '@angular-devkit/*', '@schematics/angular']
+      node:
+        patterns: ['*']
+        exclude-patterns: ['@angular/*', '@angular-devkit/*', '@schematics/angular']
+        update-types: [minor, patch]
+
+  # Acciones de GitHub fijadas por SHA: Dependabot actualiza el SHA y el comentario de versión
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      acciones:
+        patterns: ['*']
+
+  # Imágenes base de infra/contenedores (*.Dockerfile)
+  - package-ecosystem: docker
+    directory: /infra/contenedores
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2

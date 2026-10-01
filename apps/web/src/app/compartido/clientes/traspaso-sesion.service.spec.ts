@@ -34,6 +34,10 @@ interface Montaje {
   personal?: boolean;
   anonimo?: boolean;
   sesion?: { access_token: string; refresh_token: string; expires_at?: number } | null;
+  /** Usuario de la sesión que ya tiene el navegador (`getSession().data.session.user`). */
+  usuarioActual?: { id: string; email?: string } | null;
+  /** Lo que Auth responde a `getUser(access_token del fragmento)`: un usuario o un error. */
+  usuarioToken?: { id: string; email?: string } | 'error';
 }
 
 function montar(m: Montaje = {}) {
@@ -43,12 +47,19 @@ function montar(m: Montaje = {}) {
     reemplazar: vi.fn((url: string) => orden.push(`reemplazar ${url}`)),
   };
   const almacen = { removeItem: vi.fn((k: string) => orden.push(`removeItem ${k}`)) };
-  const sesionPortal = m.sesion === undefined ? { access_token: ACCESO, refresh_token: 'r-portal', expires_at: AHORA_S + 1800 } : m.sesion;
+  const sesionBase = m.sesion === undefined ? { access_token: ACCESO, refresh_token: 'r-portal', expires_at: AHORA_S + 1800 } : m.sesion;
+  const sesionPortal = m.usuarioActual === undefined ? sesionBase : m.usuarioActual ? { ...sesionBase, user: m.usuarioActual } : null;
   let rotaciones = 0;
   const auth = {
     getSession: vi.fn(async () => {
       orden.push('getSession');
       return { data: { session: sesionPortal }, error: null };
+    }),
+    getUser: vi.fn(async (_jwt?: string) => {
+      orden.push('getUser');
+      return m.usuarioToken === 'error' || !m.usuarioToken
+        ? { data: { user: null }, error: { message: 'invalid JWT', status: 401 } }
+        : { data: { user: m.usuarioToken }, error: null };
     }),
     stopAutoRefresh: vi.fn(async () => {
       orden.push('stopAutoRefresh');
@@ -213,6 +224,57 @@ describe('TraspasoSesionService — backoffice (captura y aplicación)', () => {
     expect(ubicacion.reemplazar).toHaveBeenCalledTimes(1);
     await expect(servicio.aplicar(auth)).resolves.toBe('ninguno');
     expect(auth.setSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('TraspasoSesionService — sesión ya abierta en el navegador (login CSRF)', () => {
+  const PERSONA = { id: '0e2e0000-0000-4000-8000-0000000000a1', email: 'validadora@qtpillo.test' };
+  const OTRA = { id: '0e2e0000-0000-4000-8000-0000000000b2', email: 'otra@qtpillo.test' };
+
+  it('sin sesión en el navegador no pregunta a Auth: el traspaso se aplica como siempre', async () => {
+    const { servicio, auth } = montar({ hash: fragmento(), usuarioActual: null, usuarioToken: PERSONA });
+    await expect(servicio.comprobar(auth)).resolves.toBeNull();
+    expect(auth.getUser).not.toHaveBeenCalled();
+    await expect(servicio.aplicar(auth)).resolves.toBe('ok');
+  });
+
+  it('con una sesión de la misma cuenta tampoco pide confirmación', async () => {
+    const { servicio, auth } = montar({ hash: fragmento(), usuarioActual: PERSONA, usuarioToken: PERSONA });
+    await expect(servicio.comprobar(auth)).resolves.toBeNull();
+    expect(auth.getUser).toHaveBeenCalledWith(ACCESO);
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it('con una sesión de otra cuenta devuelve las dos cuentas sin tocar la sesión; al descartar, el fragmento se olvida', async () => {
+    const { servicio, auth } = montar({ hash: fragmento(), usuarioActual: PERSONA, usuarioToken: OTRA });
+    await expect(servicio.comprobar(auth)).resolves.toEqual({ actual: PERSONA.email, entrante: OTRA.email });
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(auth.refreshSession).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+    servicio.descartarPendiente();
+    await expect(servicio.aplicar(auth)).resolves.toBe('ninguno');
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it('con una sesión de otra cuenta y confirmación, aplicar reemplaza la sesión', async () => {
+    const { servicio, auth } = montar({ hash: fragmento(), usuarioActual: PERSONA, usuarioToken: OTRA });
+    expect(await servicio.comprobar(auth)).not.toBeNull();
+    await expect(servicio.aplicar(auth)).resolves.toBe('ok');
+    expect(auth.setSession).toHaveBeenCalledWith({ access_token: ACCESO, refresh_token: 'r-portal' });
+  });
+
+  it('un token que Auth no reconoce se rechaza sin cerrar la sesión abierta', async () => {
+    const { servicio, auth } = montar({ hash: fragmento(), usuarioActual: PERSONA, usuarioToken: 'error' });
+    await expect(servicio.comprobar(auth)).resolves.toBe('rechazado');
+    expect(servicio.motivoRechazo).toBe('auth');
+    expect(auth.signOut).not.toHaveBeenCalled();
+    await expect(servicio.aplicar(auth)).resolves.toBe('rechazado');
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it('sin correo en alguna cuenta muestra «otra cuenta»', async () => {
+    const { servicio, auth } = montar({ hash: fragmento(), usuarioActual: { id: PERSONA.id }, usuarioToken: { id: OTRA.id } });
+    await expect(servicio.comprobar(auth)).resolves.toEqual({ actual: 'otra cuenta', entrante: 'otra cuenta' });
   });
 });
 

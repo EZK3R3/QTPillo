@@ -34,6 +34,8 @@ import socket
 import uuid
 from urllib.parse import urlparse
 
+from .imagen_segura import decodificar_rgb
+
 from .handoff import (
     LADO_MAX_RECORTE,
     MAX_REINTENTOS,
@@ -126,19 +128,36 @@ def _adjuntar_diagnostico(exc: NeuralMaskError, etapa: str, http_status=None) ->
     return exc
 
 
+#: Hosts a los que puede viajar `NEURALMASK_PLATE_RECOGNIZER_TOKEN` junto con el
+#: recorte de la placa: la API Cloud de Plate Recognizer. Cualquier otro host
+#: (aunque sea HTTPS) apaga la lectura sin abrir red.
+HOSTS_APROBADOS_PLATE_RECOGNIZER = frozenset({"api.platerecognizer.com"})
+
+
+def endpoint_cloud_aprobado(url: str) -> bool:
+    """HTTPS, sin credenciales ni puerto, y host en ``HOSTS_APROBADOS_PLATE_RECOGNIZER``."""
+    texto = (url or "").strip()
+    try:
+        partes = urlparse(texto)
+        puerto = partes.port
+    except Exception:
+        return False
+    return (
+        partes.scheme == "https"
+        and (partes.hostname or "").lower() in HOSTS_APROBADOS_PLATE_RECOGNIZER
+        and partes.username is None
+        and partes.password is None
+        and puerto is None
+    )
+
+
 def _validar_endpoint_cloud(url: str) -> str:
-    """Valida endpoint Cloud: https + host non-empty, sin eco del valor."""
+    """Valida endpoint Cloud: https + host en la allowlist, sin eco del valor."""
     from .redaccion import NeuralMaskError as _Err
 
     ref = str(uuid.uuid4())
     texto = (url or "").strip()
-    if not texto.startswith("https://"):
-        raise _adjuntar_diagnostico(_Err("SALIDA_INVALIDA", False, ref), "configuracion", None)
-    try:
-        host = urlparse(texto).hostname
-    except Exception:
-        host = None
-    if not host:
+    if not endpoint_cloud_aprobado(texto):
         raise _adjuntar_diagnostico(_Err("SALIDA_INVALIDA", False, ref), "configuracion", None)
     return texto
 
@@ -304,7 +323,8 @@ def _decodificar_derivada(derivada_bytes: bytes):
         import io
 
         try:
-            img = Image.open(io.BytesIO(derivada_bytes)).convert("RGB")
+            # Solo JPEG/PNG/WebP dentro del techo de píxeles del worker.
+            img = decodificar_rgb(derivada_bytes)
         except Exception:
             # Fallback a fixture si el bytes es formato crudo.
             try:
@@ -472,6 +492,23 @@ def leer_placa_objetivo(crop_bytes: bytes, transport, timeout_ms=None, umbral=No
         raise
 
 
+def _abrir_sin_redirecciones(peticion, timeout=None):
+    """POST al proveedor sin seguir redirecciones (allowlist: urllib solo en este modulo).
+
+    urllib reenvia la cabecera `Authorization` al destino de una redireccion: el
+    token saldria del host aprobado. Una redireccion es un HTTPError (30x) que el
+    transporte mapea a SALIDA_INVALIDA permanente.
+    """
+    import urllib.error
+    import urllib.request  # allowlist: unico uso autorizado de urllib/URL Cloud (audit #5303)
+
+    class _SinRedirecciones(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise urllib.error.HTTPError(req.full_url, code, "redireccion_no_permitida", headers, fp)
+
+    return urllib.request.build_opener(_SinRedirecciones).open(peticion, timeout=timeout)
+
+
 def transport_cloud_default(crop_bytes: bytes, timeout_ms=None) -> dict:
     """Transporte Cloud autorizado (allowlist: unico uso autorizado de urllib/URL Cloud (audit #5303)).
 
@@ -529,7 +566,7 @@ def transport_cloud_default(crop_bytes: bytes, timeout_ms=None) -> dict:
     )
     try:
         # allowlist: unico uso autorizado de urllib/URL Cloud (audit #5303)
-        with urllib.request.urlopen(peticion, timeout=limite) as respuesta:
+        with _abrir_sin_redirecciones(peticion, timeout=limite) as respuesta:
             import json
 
             datos = json.loads(respuesta.read().decode("utf-8", "replace"))

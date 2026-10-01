@@ -44,7 +44,12 @@ const AVISO: AvisoLegal = {
   sha256: 'e'.repeat(64),
 };
 
-const ACEPTADO: ConsentimientoGuardado = { aviso_legal_id: AVISO.id, sha256: AVISO.sha256, version: AVISO.version, aceptado_en: '2026-09-14T14:58:00Z' };
+const ACEPTADO: ConsentimientoGuardado = { aviso_legal_id: AVISO.id, sha256: AVISO.sha256, version: AVISO.version, aceptado_en: '2026-09-14T14:58:00Z', uid: UID_PREVIO };
+
+/** El consentimiento aceptado por la sesión vigente del montaje (el consentimiento es de quien lo aceptó). */
+function aceptadoDe(): ConsentimientoGuardado {
+  return { ...ACEPTADO, uid: TestBed.inject(SesionService).uid() ?? UID_PREVIO };
+}
 
 const FOTO: FotoCapturada = {
   imagen: { blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }), ancho: 1280, alto: 960, calidad: 0.85 },
@@ -173,9 +178,9 @@ function consentimientoSimulado(opciones: { aceptado?: boolean; guardado?: Conse
       if (opciones.falla) throw opciones.falla;
       return AVISO;
     }),
-    estaAceptado: vi.fn(() => opciones.aceptado ?? false),
-    guardado: vi.fn(() => opciones.guardado ?? null),
-    aceptar: vi.fn(() => ACEPTADO),
+    estaAceptado: vi.fn((_aviso: AvisoLegal, _uid: string | null) => opciones.aceptado ?? false),
+    guardado: vi.fn((uid: string | null) => (opciones.guardado && uid ? { ...opciones.guardado, uid } : null)),
+    aceptar: vi.fn((_aviso: AvisoLegal, uid: string) => ({ ...ACEPTADO, uid })),
   };
 }
 
@@ -232,7 +237,7 @@ async function esperarPaso(fixture: ComponentFixture<ReportarComponent>, paso: s
 
 async function enviarSinVisor(fixture: ComponentFixture<ReportarComponent>): Promise<void> {
   const i = interno(fixture);
-  i.consentimiento.set(ACEPTADO);
+  i.consentimiento.set(aceptadoDe());
   i.fotos.set([FOTO]);
   await i.enviar(REVISION);
   await esperarPaso(fixture, 'recibo');
@@ -426,9 +431,32 @@ describe('ReportarComponent', () => {
       await esperarPaso(fixture, 'consentimiento');
       interno(fixture).aceptarConsentimiento();
       await esperarPaso(fixture, 'captura');
-      expect(consentimientos.aceptar).toHaveBeenCalledWith(AVISO);
+      expect(consentimientos.aceptar).toHaveBeenCalledWith(AVISO, UID_PREVIO);
       expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
       await vi.waitFor(() => expect(cola.procesar).toHaveBeenCalledWith({ ignorarEspera: true }));
+    });
+
+    it('el consentimiento se consulta con el uid de la sesión: el de otra persona en el dispositivo no cuenta', async () => {
+      const sesion = sesionSimulada(UID_NUEVO);
+      const consentimientos = consentimientoSimulado({ aceptado: false, guardado: ACEPTADO });
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos });
+      await esperarPaso(fixture, 'consentimiento');
+      expect(consentimientos.estaAceptado).toHaveBeenCalledWith(AVISO, UID_NUEVO);
+    });
+
+    it('si la sesión cambió entre la aceptación y el envío, vuelve a pedir el aviso y no encola nada', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const cola = colaSimulada();
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesion }, cola, consentimientos });
+      await esperarPaso(fixture, 'captura');
+      const i = interno(fixture);
+      i.fotos.set([FOTO]);
+      sesion.uid.set(UID_NUEVO);
+      consentimientos.estaAceptado.mockReturnValue(false);
+      await i.enviar(REVISION);
+      await esperarPaso(fixture, 'consentimiento');
+      expect(cola.encolar).not.toHaveBeenCalled();
     });
   });
 
@@ -678,7 +706,7 @@ describe('ReportarComponent', () => {
       const cola = colaSimulada({ fallaEncolar: true });
       const { fixture } = await abrirEnCaptura(cola, false);
       const i = interno(fixture);
-      i.consentimiento.set(ACEPTADO);
+      i.consentimiento.set(aceptadoDe());
       i.fotos.set([FOTO]);
       await i.enviar(REVISION);
       fixture.detectChanges();
@@ -690,7 +718,7 @@ describe('ReportarComponent', () => {
     it('sin fotos no encola nada', async () => {
       const { fixture, cola } = await abrirEnCaptura(colaSimulada(), false);
       const i = interno(fixture);
-      i.consentimiento.set(ACEPTADO);
+      i.consentimiento.set(aceptadoDe());
       i.fotos.set([]);
       await i.enviar(REVISION);
       expect(cola.encolar).not.toHaveBeenCalled();

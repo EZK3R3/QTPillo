@@ -48,6 +48,10 @@ USER qtpillo
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/v1/salud', timeout=4).status == 200 else 1)"
-# Detrás del proxy TLS de Dokploy (Traefik): confía en X-Forwarded-* del proxy de la red interna.
+# Detrás del proxy TLS de Dokploy (Traefik, en la red overlay dokploy-network = 10.0.1.0/24): uvicorn solo confía en
+# X-Forwarded-* cuando el par TCP está en FORWARDED_ALLOW_IPS (variable estándar de uvicorn; se sobrescribe en el
+# despliegue si la red cambia). Con "*" tomaría la primera entrada de X-Forwarded-For, que escribe el cliente; con la
+# red del proxy toma la que agrega Traefik, la misma que usan los límites y la auditoría (qtpillo_api.seguridad.red).
+ENV FORWARDED_ALLOW_IPS=10.0.1.0/24
 CMD ["uvicorn", "--app-dir", "services/api/src", "qtpillo_api.composicion:crear_app_desde_entorno", "--factory", \
-     "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
+     "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-server-header"]

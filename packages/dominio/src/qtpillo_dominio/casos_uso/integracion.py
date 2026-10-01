@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import TypeVar
 from uuid import UUID
@@ -426,6 +427,14 @@ def hash_solicitud(solicitud: DecisionSolicitudV1, *, huella: Huella) -> str:
     return huella.sha256_hex(solicitud.model_dump_json(exclude_none=True).encode("utf-8"))
 
 
+@dataclass(frozen=True)
+class ConfirmacionOperacion:
+    """Intento exacto ya confirmado por la persona: `decidir_integracion` lo consume en la transacción de la decisión."""
+
+    cuerpo_hash: str
+    vigencia: timedelta
+
+
 def exigir_confirmacion(
     usuario: Usuario | None,
     cliente: ClienteIntegracion,
@@ -436,22 +445,23 @@ def exigir_confirmacion(
     huella: Huella,
     reloj: Reloj,
     vigencia: timedelta,
-) -> None:
+) -> ConfirmacionOperacion | None:
     """Guarda previa a `decidir_integracion` en el canal OpenCode (confirmación humana por operación).
 
-    - Sin identidad o anónima no se pide confirmación: la decisión fallará con `validador_invalido`.
-    - `aplicada` (misma triple uid+cliente+hash ya consumida) deja continuar: la idempotencia la resuelve la base.
+    - Sin identidad o anónima no se pide confirmación (`None`): la decisión fallará con `validador_invalido`.
+    - `confirmada` (vigente) o `aplicada` dejan continuar con la `ConfirmacionOperacion` del intento exacto; la base la
+      consume (o comprueba que cubre la repetición idempotente) en la misma transacción que la decisión.
     - `cancelada` → `confirmacion_rechazada` (403).
     - Pendiente/vencida/inexistente → crea la pendiente y devuelve `confirmacion_requerida` (409).
-    Nunca escribe `decisiones` ni custodia: solo autoriza el reintento exacto.
+    Nunca escribe `decisiones` ni custodia y nunca consume la confirmación.
     """
     if usuario is None or usuario.anonimo:
-        return
+        return None
     accion = solicitud.accion
     cuerpo_hash = hash_solicitud(solicitud, huella=huella)
     estado = servicio.confirmacion_resolver(usuario.uid, cliente.id, numero, accion, cuerpo_hash)
-    if estado == "aplicada":
-        return
+    if estado in ("confirmada", "aplicada"):
+        return ConfirmacionOperacion(cuerpo_hash=cuerpo_hash, vigencia=vigencia)
     if estado == "cancelada":
         raise error_catalogo("confirmacion_rechazada")
     servicio.confirmacion_solicitar(
@@ -483,12 +493,17 @@ def decidir_integracion(
     reloj: Reloj,
     auditor: Auditor,
     huella: Huella,
+    confirmacion: ConfirmacionOperacion | None = None,
 ) -> DecisionIntegracionV1:
     """Tools `aprobar`/`rechazar` y `POST /v1/integracion/expedientes/{numero}/decisiones`.
 
     `usuario` es el validador humano ya verificado por la fachada (JWKS); `None` = JWT ausente o inválido →
     `validador_invalido`. La base inserta con `via = 'mcp'` y `validador_id = auth.uid()`; firma y sello solo con
     `repetida = false` y nunca deshacen la decisión.
+
+    Con `confirmacion` (canal OpenCode) la decisión y la confirmación van en la misma transacción
+    (`registrar_decision_mcp_confirmada`). Si la base responde `confirmacion_requerida` (la confirmación venció o ya
+    cubrió otra decisión), se deja una pendiente nueva para que la persona confirme y el código se propaga.
     """
     invocacion = _Invocacion(cliente, ACCION_DECISION, auditor=auditor, reloj=reloj)
     if usuario is not None and not usuario.anonimo:
@@ -518,9 +533,21 @@ def decidir_integracion(
         if reporte_id is None:
             raise error_catalogo("expediente_inexistente")
         invocacion.reporte_id = reporte_id
-        base = servicio.registrar_decision_mcp(
-            usuario, reporte_id, solicitud.model_dump(mode="json", exclude_none=True), cliente.id
-        )
+        datos = solicitud.model_dump(mode="json", exclude_none=True)
+        if confirmacion is None:
+            base = servicio.registrar_decision_mcp(usuario, reporte_id, datos, cliente.id)
+        else:
+            try:
+                base = servicio.registrar_decision_mcp_confirmada(
+                    usuario, reporte_id, datos, cliente.id, valido, confirmacion.cuerpo_hash
+                )
+            except ErrorDominio as exc:
+                if exc.code == "confirmacion_requerida":
+                    servicio.confirmacion_solicitar(
+                        usuario.uid, cliente.id, valido, solicitud.accion, confirmacion.cuerpo_hash,
+                        reloj.ahora() + confirmacion.vigencia,
+                    )
+                raise
         # La única fila de la invocación (E10) resume la decisión, su evento firmado y el sello solicitado.
         if isinstance(base.decision_id, UUID):
             invocacion.objeto = (OBJETO_DECISION, base.decision_id)
@@ -575,6 +602,7 @@ __all__ = [
     "SCOPE_ESTADISTICAS",
     "SCOPE_INTEGRIDAD",
     "SCOPE_LEER",
+    "ConfirmacionOperacion",
     "Cursor",
     "FiltrosListado",
     "al_catalogo",

@@ -22,7 +22,7 @@ begin
   end if;
 end
 $$;
-select plan(110);
+select plan(111);
 
 -- q() y q_como() devuelven el resultado como texto o 'ERROR <sqlstate>: <mensaje>'; q_como()
 -- ejecuta con el rol indicado y devuelve 'ERROR rol_inexistente' si el rol no existe.
@@ -142,9 +142,11 @@ select is(pg_temp.puede('qtpillo_simulador', f), true, 'qtpillo_simulador ejecut
                ('public.marcar_analisis_incompleto_simulado(uuid,text,text)'),
                ('antifraude.perfil_por_id(uuid)')) as v(f);
 select is(pg_temp.puede('qtpillo_simulador', f), false, 'qtpillo_simulador no ejecuta ' || f)
-  from (values ('public.tomar_analisis(text)'), ('public.latir_analisis(uuid)'),
-               ('public.completar_analisis(uuid)'), ('public.reintentar_analisis(uuid,text,text,boolean)'),
-               ('public.marcar_analisis_incompleto(uuid,text,text)'), ('public.cancelar_analisis(uuid)'),
+  from (values ('public.tomar_analisis(text)'), ('public.latir_analisis(uuid,text,integer)'),
+               ('public.completar_analisis(uuid,text,integer)'),
+               ('public.reintentar_analisis(uuid,text,text,boolean,text,integer)'),
+               ('public.marcar_analisis_incompleto(uuid,text,text,text,integer)'),
+               ('public.liberar_analisis(uuid,text,integer)'), ('public.cancelar_analisis(uuid)'),
                ('public.registrar_acceso_evidencia(uuid,text)'),
                ('public.neuralmask_derivada_valida(uuid,uuid)'),
                ('public.reservar_analisis_simulacion(uuid)')) as v(f);

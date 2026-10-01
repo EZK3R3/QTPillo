@@ -11,7 +11,8 @@ Ningún desenlace queda sin rastro: una tool que no existe se audita como `mcp.d
 `on_read_resource`. Una llamada, una fila.
 
 Sobre HTTP la fila lleva además el origen de red en sus columnas propias (`ip`, `user_agent`), como el espejo REST:
-la IP del par TCP —nunca `X-Forwarded-For`, que el cliente controla— y el user agent recortado a
+la IP del par TCP —nunca `X-Forwarded-For` de un origen que no sea un proxy de `FORWARDED_ALLOW_IPS`, porque el
+cliente la controla— y el user agent recortado a
 `LONGITUD_USER_AGENT`. Ninguna otra cabecera se registra y nada de esto entra en `detalle`; la retención anula ambas
 columnas a los 90 días. En stdio no hay origen de red que registrar y las columnas quedan nulas.
 
@@ -36,6 +37,8 @@ from fastmcp.exceptions import ValidationError as ErrorValidacionFastmcp
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from pydantic import ValidationError
+from starlette.datastructures import Headers
+from starlette.types import Scope
 from qtpillo_dominio.casos_uso.comun import auditar_sin_fallar
 from qtpillo_dominio.casos_uso.integracion import CATALOGO, al_catalogo
 from qtpillo_dominio.casos_uso.verificacion import PATRON_EXPEDIENTE
@@ -90,6 +93,18 @@ def contexto_red(transporte: str) -> ContextoRed:
         return SIN_RED
     ip = peticion.client.host if peticion.client is not None else None
     user_agent = peticion.headers.get("user-agent")
+    return ContextoRed(ip=ip or None, user_agent=user_agent[:LONGITUD_USER_AGENT] if user_agent else None)
+
+
+def red_de_scope(scope: Scope) -> ContextoRed:
+    """Origen de red del scope ASGI: IP del par TCP y user agent recortado; ninguna otra cabecera se registra.
+
+    Detrás de Traefik, uvicorn reescribe `scope["client"]` con `X-Forwarded-For` solo si el par TCP es un proxy de
+    `FORWARDED_ALLOW_IPS`; es la misma IP que usan el límite por IP y la auditoría.
+    """
+    par = scope.get("client")
+    ip = par[0] if isinstance(par, (tuple, list)) and par else None
+    user_agent = Headers(scope=scope).get("user-agent")
     return ContextoRed(ip=ip or None, user_agent=user_agent[:LONGITUD_USER_AGENT] if user_agent else None)
 
 
@@ -312,5 +327,6 @@ __all__ = [
     "escribir_auditoria",
     "llamada_actual",
     "numero_si_valido",
+    "red_de_scope",
     "resultado_catalogo",
 ]

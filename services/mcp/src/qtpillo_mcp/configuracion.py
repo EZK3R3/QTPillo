@@ -8,12 +8,26 @@
   suya en `Authorization: Bearer`.
 - `QTPILLO_MCP_ORIGENES_PERMITIDOS` es la lista cerrada de orígenes CORS (coma); `https://` salvo loopback; `*` nunca;
   vacía = sin CORS.
+- `QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS` (coma) son los orígenes `https://` exactos a los que el registro dinámico de
+  OAuth admite redirigir; además de ellos solo se admite `http` de loopback (`127.0.0.1`, `localhost`, `[::1]`, con
+  cualquier puerto), que es lo que usa OpenCode. Vacía = solo loopback.
+- `QTPILLO_MCP_HOSTS_PERMITIDOS` (coma) son los valores de `Host` que aceptan las rutas MCP (protección contra DNS
+  rebinding); `host:*` admite cualquier puerto. Vacía = el host de `QTPILLO_MCP_PUBLIC_URL` más loopback.
+- `QTPILLO_MCP_MAX_CUERPO_BYTES` acota el cuerpo de una petición MCP (64 KiB por defecto); las rutas OAuth tienen su
+  propio tope fijo.
+- `FORWARDED_ALLOW_IPS` (la variable estándar de uvicorn; IPs o redes, coma) son los proxies de los que se acepta
+  `X-Forwarded-For`; por defecto `10.0.1.0/24`, la red overlay de Traefik en Dokploy. `*` nunca.
+- `QTPILLO_MCP_RECHAZOS_POR_VENTANA` (20), `QTPILLO_MCP_RECHAZOS_VENTANA_SEGUNDOS` (60) y
+  `QTPILLO_MCP_RECHAZOS_AUDITADOS_POR_MINUTO` (600) acotan los rechazos de credenciales por dirección antes del 429.
+- `QTPILLO_MCP_OAUTH_ANONIMAS_POR_MINUTO` (30) acota por dirección `POST /oauth/register` y `GET /oauth/authorize`.
+- `QTPILLO_DB_*` (pool `qtpillo_api`, compartidas con la API) se leen con `LimitesConexion.desde_entorno`.
 
 Un fallo aborta el arranque con `ErrorConfiguracion` nombrando la variable, nunca su valor; `repr` no lleva secretos.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from collections.abc import Mapping
@@ -37,7 +51,10 @@ from qtpillo_adaptadores.configuracion import (
     validar_refs,
     validar_url_supabase,
 )
+from qtpillo_adaptadores.postgres import LimitesConexion
 from qtpillo_dominio.casos_uso.integracion import PATRON_API_KEY
+
+from qtpillo_mcp.rechazos import LimitesRechazos
 
 Transporte = Literal["stdio", "http"]
 TRANSPORTES: tuple[str, ...] = ("stdio", "http")
@@ -54,6 +71,13 @@ OAUTH_ACCESS_TTL_POR_DEFECTO = 300
 OAUTH_REFRESH_TTL_POR_DEFECTO = 28800
 OAUTH_CODIGO_TTL_POR_DEFECTO = 120
 CONFIRMACION_TTL_POR_DEFECTO = 600
+VARIABLE_REDIRECTS = "QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS"
+VARIABLE_HOSTS = "QTPILLO_MCP_HOSTS_PERMITIDOS"
+VARIABLE_PROXIES = "FORWARDED_ALLOW_IPS"
+MAX_CUERPO_POR_DEFECTO = 64 * 1024
+PROXIES_POR_DEFECTO = ("10.0.1.0/24",)
+HOSTS_LOOPBACK_MCP = ("127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*", "[::1]", "[::1]:*")
+PATRON_HOST = re.compile(r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]{1,253})(:([0-9]{1,5}|\*))?$")
 
 
 def _url_publica(texto: str | None, *, variable: str, con_ruta: bool) -> str | None:
@@ -85,6 +109,58 @@ def _origenes(texto: str | None) -> tuple[str, ...]:
     return origenes
 
 
+def _redirects_permitidos(texto: str | None) -> tuple[str, ...]:
+    """Orígenes `https://host[:puerto]` exactos (sin ruta, query ni fragment); vacía = solo loopback."""
+    origenes: list[str] = []
+    for crudo in (texto or "").split(","):
+        valor = crudo.strip().rstrip("/")
+        if not valor:
+            continue
+        partes = urlsplit(valor)
+        if (
+            partes.scheme != "https"
+            or not partes.hostname
+            or "*" in valor
+            or partes.path
+            or partes.query
+            or partes.fragment
+            or partes.username
+            or partes.password
+        ):
+            raise ErrorConfiguracion(f"{VARIABLE_REDIRECTS}: cada valor es un origen https:// exacto, sin ruta")
+        origenes.append(f"{partes.scheme}://{partes.netloc.lower()}")
+    return tuple(dict.fromkeys(origenes))
+
+
+def _hosts_permitidos(texto: str | None, public_url: str | None) -> tuple[str, ...]:
+    """Valores de `Host` admitidos en las rutas MCP; por defecto el host público y loopback."""
+    if (texto or "").strip():
+        hosts = [h.strip().lower() for h in (texto or "").split(",") if h.strip()]
+        if not hosts or any(h == "*" or not PATRON_HOST.fullmatch(h) for h in hosts):
+            raise ErrorConfiguracion(f"{VARIABLE_HOSTS}: host o host:puerto (o host:*), sin comodines de host")
+        return tuple(dict.fromkeys(hosts))
+    propios = [urlsplit(public_url).netloc.lower()] if public_url else []
+    return tuple(dict.fromkeys([*propios, *HOSTS_LOOPBACK_MCP]))
+
+
+def _proxies(texto: str | None) -> tuple[str, ...]:
+    """IPs o redes de confianza para `X-Forwarded-For`; `*` nunca (cualquiera podría falsear su IP)."""
+    if not (texto or "").strip():
+        return PROXIES_POR_DEFECTO
+    redes: list[str] = []
+    for crudo in (texto or "").split(","):
+        valor = crudo.strip()
+        if not valor:
+            continue
+        try:
+            redes.append(str(ipaddress.ip_network(valor, strict=False)))
+        except ValueError as exc:
+            raise ErrorConfiguracion(f"{VARIABLE_PROXIES}: IPs o redes CIDR separadas por coma, sin *") from exc
+    if not redes:
+        raise ErrorConfiguracion(f"{VARIABLE_PROXIES}: IPs o redes CIDR separadas por coma, sin *")
+    return tuple(dict.fromkeys(redes))
+
+
 @dataclass(frozen=True, repr=False)
 class ConfiguracionMcp:
     """Valores ya validados. `supabase_api_db_url` y `api_key_stdio` son secretos y no aparecen en `repr`."""
@@ -110,6 +186,13 @@ class ConfiguracionMcp:
     oauth_refresh_ttl: int = OAUTH_REFRESH_TTL_POR_DEFECTO
     oauth_codigo_ttl: int = OAUTH_CODIGO_TTL_POR_DEFECTO
     confirmacion_ttl: int = CONFIRMACION_TTL_POR_DEFECTO
+    redirects_permitidos: tuple[str, ...] = ()
+    hosts_permitidos: tuple[str, ...] = HOSTS_LOOPBACK_MCP
+    max_cuerpo_bytes: int = MAX_CUERPO_POR_DEFECTO
+    proxies_confiables: tuple[str, ...] = PROXIES_POR_DEFECTO
+    rechazos: LimitesRechazos = field(default_factory=LimitesRechazos)
+    postgres: LimitesConexion = field(default_factory=LimitesConexion)
+    oauth_anonimas_por_minuto: int = 30
 
     @property
     def ruta_opencode(self) -> str:
@@ -137,7 +220,10 @@ class ConfiguracionMcp:
             f"jwt_algoritmos={self.jwt_algoritmos!r}, public_url={self.public_url!r}, "
             f"backoffice_url={self.backoffice_url!r}, oauth_access_ttl={self.oauth_access_ttl}, "
             f"oauth_refresh_ttl={self.oauth_refresh_ttl}, oauth_codigo_ttl={self.oauth_codigo_ttl}, "
-            f"confirmacion_ttl={self.confirmacion_ttl})"
+            f"confirmacion_ttl={self.confirmacion_ttl}, redirects_permitidos={self.redirects_permitidos!r}, "
+            f"hosts_permitidos={self.hosts_permitidos!r}, max_cuerpo_bytes={self.max_cuerpo_bytes}, "
+            f"proxies_confiables={self.proxies_confiables!r}, rechazos={self.rechazos!r}, postgres={self.postgres!r}, "
+            f"oauth_anonimas_por_minuto={self.oauth_anonimas_por_minuto})"
         )
 
     __str__ = __repr__
@@ -187,6 +273,7 @@ class ConfiguracionMcp:
         if nivel not in NIVELES_LOG:
             raise ErrorConfiguracion("QTPILLO_MCP_LOG_LEVEL: DEBUG, INFO, WARNING o ERROR")
         ruta_firma = texto("QTPILLO_FIRMA_PRIVADA_PATH")
+        public_url = _url_publica(texto(VARIABLE_PUBLIC_URL), variable=VARIABLE_PUBLIC_URL, con_ruta=True)
 
         return cls(
             supabase_url=validar_url_supabase(requerido("SUPABASE_URL"), refs),
@@ -204,17 +291,31 @@ class ConfiguracionMcp:
             log_level=nivel,
             refs_permitidos=refs,
             jwt_algoritmos=validar_algoritmos(env.get("QTPILLO_JWT_ALGORITMOS")),
-            public_url=_url_publica(texto(VARIABLE_PUBLIC_URL), variable=VARIABLE_PUBLIC_URL, con_ruta=True),
+            public_url=public_url,
             backoffice_url=_url_publica(texto(VARIABLE_BACKOFFICE_URL), variable=VARIABLE_BACKOFFICE_URL, con_ruta=False),
             oauth_access_ttl=int(numero("QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS", OAUTH_ACCESS_TTL_POR_DEFECTO, 60, 900, entero=True)),
             oauth_refresh_ttl=int(numero("QTPILLO_MCP_OAUTH_REFRESH_TTL_SEGUNDOS", OAUTH_REFRESH_TTL_POR_DEFECTO, 900, 86400, entero=True)),
             oauth_codigo_ttl=int(numero("QTPILLO_MCP_OAUTH_CODIGO_TTL_SEGUNDOS", OAUTH_CODIGO_TTL_POR_DEFECTO, 30, 300, entero=True)),
             confirmacion_ttl=int(numero("QTPILLO_MCP_CONFIRMACION_TTL_SEGUNDOS", CONFIRMACION_TTL_POR_DEFECTO, 60, 1800, entero=True)),
+            redirects_permitidos=_redirects_permitidos(env.get(VARIABLE_REDIRECTS)),
+            hosts_permitidos=_hosts_permitidos(env.get(VARIABLE_HOSTS), public_url),
+            max_cuerpo_bytes=int(numero("QTPILLO_MCP_MAX_CUERPO_BYTES", MAX_CUERPO_POR_DEFECTO, 1024, 1048576, entero=True)),
+            proxies_confiables=_proxies(env.get(VARIABLE_PROXIES)),
+            rechazos=LimitesRechazos(
+                por_ventana=int(numero("QTPILLO_MCP_RECHAZOS_POR_VENTANA", 20, 1, 10_000, entero=True)),
+                ventana_segundos=int(numero("QTPILLO_MCP_RECHAZOS_VENTANA_SEGUNDOS", 60, 10, 3_600, entero=True)),
+                auditados_por_minuto=int(numero("QTPILLO_MCP_RECHAZOS_AUDITADOS_POR_MINUTO", 600, 1, 100_000, entero=True)),
+            ),
+            postgres=LimitesConexion.desde_entorno(env),
+            oauth_anonimas_por_minuto=int(numero("QTPILLO_MCP_OAUTH_ANONIMAS_POR_MINUTO", 30, 1, 10_000, entero=True)),
         )
 
 
 __all__ = [
     "CONFIRMACION_TTL_POR_DEFECTO",
+    "HOSTS_LOOPBACK_MCP",
+    "MAX_CUERPO_POR_DEFECTO",
+    "PROXIES_POR_DEFECTO",
     "OAUTH_ACCESS_TTL_POR_DEFECTO",
     "OAUTH_CODIGO_TTL_POR_DEFECTO",
     "OAUTH_REFRESH_TTL_POR_DEFECTO",

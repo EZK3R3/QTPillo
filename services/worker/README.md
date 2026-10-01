@@ -41,8 +41,10 @@ Variables requeridas: `QTPILLO_WORKER_ID`, `QTPILLO_DATABASE_URL` y
 usa solo en Storage. `DINOV2_MODELO_DIR` es obligatoria en producción y debe
 apuntar al snapshot local validado por `scripts/descargar_dinov2.py`.
 `QTPILLO_ENTORNO` puede ser `desarrollo` o `produccion`; `WORKER_CONCURRENCY` vale `1` por defecto (máximo `8`),
-`WORKER_POLL_INTERVAL_S` vale `5`, `WORKER_HEARTBEAT_INTERVAL_S` vale `30` y
-`WORKER_MAX_RUN_SECONDS` vale `540`. No se imprimen secretos al cargar la
+`WORKER_POLL_INTERVAL_S` vale `5`, `WORKER_HEARTBEAT_INTERVAL_S` vale `30`,
+`WORKER_MAX_RUN_SECONDS` vale `540`, `WORKER_SHUTDOWN_GRACE_S` vale `5` y
+`WORKER_HEALTH_FILE` (vacío fuera del contenedor; `/tmp/qtpillo-worker.latido` en la
+imagen) es el archivo que mira el HEALTHCHECK. No se imprimen secretos al cargar la
 configuración.
 
 Arranque: `uv run --directory services/worker python -m qtpillo_worker`
@@ -51,9 +53,29 @@ Readiness es falso hasta que Postgres, Storage, PixelGuard, NeuralMask (runtime
 aislado resuelto, par JIT presente y manifiesto operativo apto) y el snapshot
 DINOv2 (manifiesto, revisión, checksums y carga offline) estén disponibles; una
 cola vacía es saludable. Sin readiness el worker no toma corridas: sin redacción
-toda corrida se reintentaría hasta `fallido` sin producir nada. SIGTERM/SIGINT
-detiene nuevas adquisiciones y deja la corrida activa recuperable por
-`recuperar_analisis_colgados`.
+toda corrida se reintentaría hasta `fallido` sin producir nada.
+
+Posesión, plazo y apagado (`runtime.py`):
+
+- **Posesión.** Cada llamada a la cola lleva `worker_id` e `intento` de la corrida
+  tomada. Si `latir_analisis` devuelve `false` o un cierre responde
+  `analisis_posesion_perdida`, otro worker tiene la corrida: se abandona sin
+  persistir nada más ni cerrar (decisión `abandonar`).
+- **Plazo.** Al superar `WORKER_MAX_RUN_SECONDS` el latido deja de renovarse y el
+  próximo puerto de la corrida aborta; se cierra con `reintentar_analisis`
+  (`analisis_tiempo_agotado`). Las llamadas a proveedores acotan su timeout al
+  tiempo que le queda a la corrida. Si la corrida está colgada en código nativo, el
+  lease vence (`recuperar_analisis_colgados`) y el archivo de latido deja de
+  tocarse a los 60 s del plazo: el HEALTHCHECK reinicia el contenedor.
+- **Apagado.** SIGTERM/SIGINT dejan de tomar trabajo y conceden
+  `WORKER_SHUTDOWN_GRACE_S` a la corrida en curso; si no termina, se devuelve a
+  `pendiente` con `liberar_analisis` (sin consumir intento). Una escritura en curso
+  se espera hasta 2 s antes de liberar. Margen + 2 s debe quedar por debajo del
+  `stop_grace_period` del servicio: el default de 5 s cabe en los 10 s por defecto de
+  Swarm; con `StopGracePeriod` ≥ 45 s en Dokploy puede subirse (p. ej. 30 s).
+- **Conexiones.** Toda conexión Postgres abre con `connect_timeout=10`; el rol
+  `qtpillo_worker` tiene `statement_timeout` e `idle_in_transaction_session_timeout`
+  de 60 s. Las llamadas de red nunca ocurren dentro de una transacción.
 
 Los errores temporales se delegan a `reintentar_analisis` (backoff 60/120/240,
 máximo tres intentos). Una dimensión, revisión o conflicto de embedding
@@ -262,14 +284,16 @@ que el worker puede ejecutar. Con la configuración local sin claves remotas:
 | 1 | `select * from public.tomar_analisis(:worker_id)` | Toma UNA fila `pendiente` con `for update skip locked`; la pasa a `en_proceso`; devuelve `analisis_id`, `reporte_id`, `version`, `intento`, `perfil_ejecucion_id` |
 | 2 | `select * from antifraude.perfil_por_id(perfil_ejecucion_id)` | Pipeline, pesos, umbrales, bandas, regla de agregación y modelos por etapa. Se lee una vez por corrida (el perfil de la fila manda si difiere) |
 | 3 | `registrar_acceso_evidencia(id, 'analisis')` y Storage con `service_role` | Registra el acceso y luego descarga los originales |
-| 4 | `public.latir_analisis(:analisis_id)` | Cada pocos segundos mientras corre; sin latido 10 min, la base reencola |
+| 4 | `public.latir_analisis(:analisis_id, :worker_id, :intento)` | Cada `WORKER_HEARTBEAT_INTERVAL_S` mientras corre y dentro del plazo; `false` = posesión perdida (la corrida se abandona); sin latido 10 min, la base reencola |
 | 5 | `obtener_embedding_ca5` → DINOv2 local → `fijar_embedding_ca5` | Genera solo faltantes, valida revisión/768/L2 y confirma cada checkpoint antes de consultar |
 | 6 | `buscar_near_duplicates_ca5(evidencia, modelo, perfil, revision, 5)` | Búsqueda aislada por revisión y propietario; timeout de `busqueda_timeout_ms` por evidencia |
 | 7 | PixelGuard | Reutiliza los embeddings confirmados y evalúa `embedding_near_dup` desde `near_duplicates` |
 | 8 | Persistir por etapa | `analisis_etapas` (abrir/cerrar cada etapa con `orden`, `iniciado_en`, `finalizado_en`, `motivo_omision`, `senales_omitidas`), `contexto_reporte`, evidencias derivadas (`redactada`, `miniatura`, `mapa_forense`) en el bucket de derivadas, `antifraude.evidencia_embeddings`, `antifraude.senales_antifraude` (una fila por evidencia y señal), `antifraude.scores_evidencia`, y por último `antifraude.scores` (con `score_card.v3`) |
-| 9 | `public.completar_analisis(:analisis_id)` | El cierre ocurre solo después del score PixelGuard y las fases confirmadas |
-| error | `public.reintentar_analisis(id, codigo, mensaje)` | Crash o error: backoff en la base |
-| fallo determinístico | `public.marcar_analisis_incompleto_definitivo(id, codigo, mensaje)` | Estado `incompleto` definitivo, sin reintento |
+| 9 | `public.completar_analisis(:analisis_id, :worker_id, :intento)` | El cierre ocurre solo después del score PixelGuard y las fases confirmadas |
+| error | `public.reintentar_analisis(id, codigo, mensaje, worker_id, intento)` | Crash, error o plazo agotado: backoff en la base |
+| fallo determinístico | `public.marcar_analisis_incompleto_definitivo(id, codigo, mensaje, worker_id, intento)` | Estado `incompleto` definitivo, sin reintento |
+| apagado | `public.liberar_analisis(id, worker_id, intento)` | La corrida que no terminó en el margen vuelve a `pendiente` sin consumir intento |
+| posesión perdida | — | `latir` devolvió `false` o un cierre respondió `analisis_posesion_perdida`: sin escrituras ni cierre |
 
 La generación de las huellas usa `generacion_timeout_ms` (30 s en desarrollo,
 10 s en producción) mediante una fase pura con deadline; un resultado tardío se
@@ -283,6 +307,36 @@ Sellos de tiempo: el worker consulta `sellos_tiempo` en estado `pendiente` y los
 ## Identidad
 
 Conexión Postgres directa como `qtpillo_worker` (sin `BYPASSRLS`; políticas explícitas). `service_role` **solo** para leer originales y escribir derivadas en Storage, y para el borrado por retención si `pg_net` no estuviera disponible. Nunca `service_role` contra tablas.
+
+## Imágenes, procesos hijos y proveedores
+
+- **Decodificación.** Toda apertura de bytes del ciudadano pasa por
+  `neuralmask/imagen_segura.py`: solo JPEG, PNG y WebP (`Image.open(..., formats=...)`;
+  un PSD o J2K declarado como JPEG se rechaza en la identificación, sin decodificar),
+  techo de 4096 × 4096 píxeles (`Image.MAX_IMAGE_PIXELS`, `DecompressionBombWarning`
+  como error y comprobación explícita) y `CV_IO_MAX_IMAGE_PIXELS` con el mismo valor
+  para OpenCV. Los runtimes aislados comprueban la firma y el techo antes de decodificar.
+- **Procesos hijos.** EgoBlur y CAT-Net reciben un entorno mínimo explícito
+  (`neuralmask/entorno_subproceso.py`): PATH, HOME, temporal, idioma, hilos, las
+  variables `EGOBLUR_*`/`CATNET_*` sin nombre de secreto y el techo de OpenCV; nunca
+  `SUPABASE_SERVICE_ROLE_KEY`, la URL de la base ni claves de proveedores. CAT-Net
+  escribe su copia efímera en un directorio que el padre crea y borra siempre.
+- **IA generada.** Al proveedor viajan los píxeles sin metadatos (JPEG APP1/APP13/COM,
+  MPF y lo que sigue al EOI; PNG eXIf/tEXt/iTXt/zTXt; WebP EXIF/XMP) y con el MIME
+  real, sin reencodificar.
+- **Guardrails del VLM.** `clasificaciones.guardrails` registra `inyeccion_sospechosa`
+  y `texto_en_imagen` (según el razonamiento), `salida_truncada` (`finish_reason`) y
+  `fuera_de_catalogo` (catálogo vigente, misma transacción; la propuesta queda sin
+  código). El razonamiento se sanea antes de persistir.
+- **Derivadas.** La ruta es determinista y `x-upsert: false`; un objeto ya presente
+  (huérfano de un intento que murió antes de registrarlo) se adopta si su sha256
+  coincide y se reemplaza si no. Un 4xx de Storage es definitivo; red, 408, 429 y 5xx
+  son transitorios.
+- **Proveedores remotos.** Reintento con `Retry-After` (hasta 30 s) o backoff
+  exponencial con jitter (0,5 s a 8 s), circuito por host (se abre tras 5 fallos
+  transitorios seguidos, prueba de nuevo a los 60 s) y timeouts acotados al plazo de
+  la corrida (`adaptadores/inferencia/resiliencia.py`). El token de Plate Recognizer
+  solo viaja a `api.platerecognizer.com`.
 
 ## Lo que el worker no hace
 

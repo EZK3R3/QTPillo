@@ -9,13 +9,13 @@ import { SesionService } from '../../compartido/clientes/sesion.service';
 import { ColaOfflineService } from '../captura/servicios/cola-offline.service';
 import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
 import { MisReportesComponent } from './mis-reportes.component';
-import { ReportesService, type FilaMisReportes } from './reportes.service';
+import { ReportesService, TAMANO_LOTE_MIS_REPORTES, type FilaMisReportes, type LoteMisReportes } from './reportes.service';
 
 /**
- * E2 / E7 — `/mis-reportes` crea la sesión anónima al abrirse (una vez), lista `v_mis_reportes` sin score, invita a
- * crear una cuenta (AC-10 E10.4, DA-76) y enlaza a «Mi cuenta»; con el CAPTCHA activo pide el token `anonimo` solo sin
- * sesión (E8.2). E7.2 — si la conversión se confirma en otra pestaña, la invitación desaparece con la sesión anónima y
- * la pantalla muestra el aviso.
+ * E2 / E7 — `/mis-reportes` es de solo lectura: nunca crea una sesión (sin sesión, estado vacío sin lectura ni
+ * CAPTCHA), lista `v_mis_reportes` sin score en lotes con «Ver más reportes», sigue al uid vigente si la sesión aparece
+ * o cambia, invita a crear una cuenta (AC-10 E10.4, DA-76) y enlaza a «Mi cuenta». E7.2 — si la conversión se confirma
+ * en otra pestaña, la invitación desaparece con la sesión anónima y la pantalla muestra el aviso.
  */
 
 const UID_PREVIO = '0e2e0000-0000-4000-8000-000000000011';
@@ -57,10 +57,12 @@ interface Opciones {
   puerto?: PuertoCaptcha;
 }
 
+const lote = (filas: FilaMisReportes[], hayMas = false): LoteMisReportes => ({ filas, hayMas });
+
 function montar(op: Opciones) {
-  const reportes = { listar: vi.fn(async (_busqueda?: string): Promise<FilaMisReportes[]> => op.filas ?? []) };
+  const reportes = { listar: vi.fn(async (_busqueda?: string, _limite?: number): Promise<LoteMisReportes> => lote(op.filas ?? [])) };
   const suscripcion: Suscripcion = { modo: signal('polling' as const).asReadonly(), detener: vi.fn() };
-  const realtime = { observarMisReportes: vi.fn(() => suscripcion) };
+  const realtime = { observarMisReportes: vi.fn((_uid: string, _recargar: () => void) => suscripcion) };
   const cola = {
     iniciar: vi.fn(),
     ultimoEnvio: signal<string[]>([]),
@@ -84,7 +86,7 @@ function montar(op: Opciones) {
   });
   const fixture = TestBed.createComponent(MisReportesComponent);
   const raiz = fixture.nativeElement as HTMLElement;
-  return { fixture, raiz, reportes, realtime, cola, porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
+  return { fixture, raiz, reportes, realtime, suscripcion, cola, porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
 }
 
 async function esperarEstado(fixture: ComponentFixture<MisReportesComponent>, listo: (raiz: HTMLElement) => boolean): Promise<void> {
@@ -102,23 +104,68 @@ const FILAS_HISTORIAL = [
 ] as unknown as FilaMisReportes[];
 
 describe('MisReportesComponent', () => {
-  it('sin sesión crea la anónima una vez, lista los reportes propios, se suscribe con ese uid e invita a crear la cuenta', async () => {
+  it('sin sesión no crea ninguna: muestra el estado vacío con «Reportar», sin leer, sin suscribirse ni pedir CAPTCHA', async () => {
+    const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async () => 'token'), reiniciar: vi.fn() };
     const sesion = sesionSimulada(null);
-    const { fixture, porTestid, reportes, realtime, cola } = montar({ sesion, filas: [FILA] });
-    await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+    const { fixture, porTestid, reportes, realtime, cola } = montar({ sesion, filas: [FILA], puerto });
+    await esperarEstado(fixture, (r) => r.querySelector('[data-testid="btn-reportar-vacio"]') !== null);
     expect(cola.iniciar).toHaveBeenCalledTimes(1);
-    expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
-    expect(sesion.tokens).toEqual([null]);
+    expect(sesion.asegurarSesion).not.toHaveBeenCalled();
+    expect(puerto.obtenerToken).not.toHaveBeenCalled();
+    expect(reportes.listar).not.toHaveBeenCalled();
+    expect(realtime.observarMisReportes).not.toHaveBeenCalled();
+    expect(porTestid('mis-reportes-vacio')?.getAttribute('data-sin-sesion')).toBe('true');
+    expect(porTestid('mis-reportes-vacio')?.textContent).toContain('Si tienes cuenta, ingresa');
+    expect(porTestid('modo-actualizacion')).toBeNull();
+    expect(porTestid('captcha')).toBeNull();
+    expect(porTestid('invitacion-cuenta')).toBeNull();
+  });
+
+  it('con sesión lista los reportes propios, se suscribe con ese uid e invita a crear la cuenta', async () => {
+    const sesion = sesionSimulada(UID_PREVIO);
+    const { fixture, porTestid, reportes, realtime } = montar({ sesion, filas: [FILA] });
+    await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+    expect(sesion.asegurarSesion).not.toHaveBeenCalled();
     expect(reportes.listar).toHaveBeenCalledTimes(1);
-    expect(realtime.observarMisReportes).toHaveBeenCalledWith(UID_NUEVO, expect.any(Function));
+    expect(reportes.listar).toHaveBeenCalledWith('', TAMANO_LOTE_MIS_REPORTES);
+    expect(realtime.observarMisReportes).toHaveBeenCalledWith(UID_PREVIO, expect.any(Function));
     expect(porTestid('item-reporte')?.getAttribute('data-reporte-id')).toBe(FILA.reporte_id);
     expect(porTestid('modo-actualizacion')?.getAttribute('data-modo')).toBe('polling');
     expect(porTestid('nav-mi-cuenta')?.getAttribute('href')).toBe('/mi-cuenta');
     expect(porTestid('invitacion-cuenta')?.textContent).toContain('Crea tu cuenta para conservar tu reporte');
     expect(porTestid('lnk-crear-cuenta-invitacion')?.getAttribute('href')).toBe('/crear-cuenta?volver=%2Fmis-reportes');
     expect(porTestid('lnk-ingresar-invitacion')?.getAttribute('href')).toBe('/ingresar?volver=%2Fmis-reportes');
-    expect(porTestid('captcha')?.getAttribute('data-activo')).toBe('false');
     expect((fixture.nativeElement as HTMLElement).textContent).not.toMatch(/score|señal|payload/i);
+  });
+
+  it('si la sesión aparece después (otra pestaña o el ingreso), lista y se suscribe; al salir vuelve al vacío y deja de escuchar', async () => {
+    const sesion = sesionSimulada(null);
+    const { fixture, reportes, realtime, suscripcion } = montar({ sesion, filas: [FILA] });
+    await esperarEstado(fixture, (r) => r.querySelector('[data-testid="btn-reportar-vacio"]') !== null);
+    sesion.uid.set(UID_NUEVO);
+    await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+    expect(realtime.observarMisReportes).toHaveBeenCalledWith(UID_NUEVO, expect.any(Function));
+    expect(reportes.listar).toHaveBeenCalledTimes(1);
+
+    sesion.uid.set(null);
+    await esperarEstado(fixture, (r) => r.querySelector('[data-testid="btn-reportar-vacio"]') !== null);
+    expect(suscripcion.detener).toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('[data-testid="lista-reportes"]')).toBeNull();
+    expect(sesion.asegurarSesion).not.toHaveBeenCalled();
+  });
+
+  it('con más reportes que el lote ofrece «Ver más reportes», que pide el lote siguiente', async () => {
+    const sesion = sesionSimulada(UID_PREVIO);
+    const { fixture, porTestid, reportes } = montar({ sesion });
+    reportes.listar.mockImplementation(async (_busqueda?: string, limite?: number) =>
+      limite === TAMANO_LOTE_MIS_REPORTES ? lote([FILAS_HISTORIAL[0]!], true) : lote(FILAS_HISTORIAL, false),
+    );
+    await esperarEstado(fixture, (r) => r.querySelector('[data-testid="btn-ver-mas-reportes"]') !== null);
+    expect(porTestid('conteo-historial')?.textContent).toContain('Mostrando tus 1 reportes más recientes');
+    porTestid('btn-ver-mas-reportes')?.click();
+    await esperarEstado(fixture, (r) => r.querySelectorAll('[data-testid="item-reporte"]').length === 3);
+    expect(reportes.listar).toHaveBeenLastCalledWith('', TAMANO_LOTE_MIS_REPORTES * 2);
+    expect(porTestid('btn-ver-mas-reportes')).toBeNull();
   });
 
   it('sin reportes muestra el estado vacío con el acceso a «Reportar»', async () => {
@@ -129,11 +176,11 @@ describe('MisReportesComponent', () => {
     expect(porTestid('lista-reportes')).toBeNull();
   });
 
-  it('si no se puede crear la sesión muestra el error SES-INI', async () => {
-    const sesion = sesionSimulada(null, true);
+  it('si la lectura falla muestra el error con su código', async () => {
+    const sesion = sesionSimulada(UID_PREVIO);
     const { fixture, raiz, reportes } = montar({ sesion });
-    await esperarEstado(fixture, (r) => (r.textContent ?? '').includes('Código SES-INI'));
-    expect(reportes.listar).not.toHaveBeenCalled();
+    reportes.listar.mockRejectedValue(new Error('sin red (sintético)'));
+    await esperarEstado(fixture, (r) => (r.textContent ?? '').includes('Código LEC-RED'));
     expect(raiz.textContent).toContain('No pudimos cargar tus reportes');
   });
 
@@ -160,7 +207,7 @@ describe('MisReportesComponent', () => {
       expect(porTestid('invitacion-cuenta')).toBeNull();
       expect(porTestid('aviso-correo-confirmado')?.textContent).toContain(MENSAJE_CORREO_CONFIRMADO);
       expect(porTestid('lista-reportes')).not.toBeNull();
-      expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
+      expect(sesion.asegurarSesion).not.toHaveBeenCalled();
     });
 
     it('abrir con una cuenta no invita ni muestra el aviso', async () => {
@@ -179,36 +226,6 @@ describe('MisReportesComponent', () => {
       sesion.anonimo.set(false);
       await esperarEstado(fixture, (r) => r.querySelector('[data-testid="invitacion-cuenta"]') === null);
       expect(porTestid('aviso-correo-confirmado')).toBeNull();
-    });
-  });
-
-  describe('CAPTCHA (E8.2)', () => {
-    const puertoActivo = (): PuertoCaptcha => ({ activo: true, obtenerToken: vi.fn(async (accion: string) => `token-${accion}`), reiniciar: vi.fn() });
-
-    it('sin sesión persistida pide el token «anonimo» y lo pasa a asegurarSesion', async () => {
-      const puerto = puertoActivo();
-      const sesion = sesionSimulada(null);
-      const { fixture, porTestid } = montar({ sesion, puerto });
-      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="btn-reportar-vacio"]') !== null);
-      expect(puerto.obtenerToken).toHaveBeenCalledWith('anonimo', porTestid('captcha'));
-      expect(sesion.tokens).toEqual(['token-anonimo']);
-    });
-
-    it('con sesión persistida no pide token', async () => {
-      const puerto = puertoActivo();
-      const sesion = sesionSimulada(UID_PREVIO);
-      const { fixture } = montar({ sesion, puerto });
-      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="btn-reportar-vacio"]') !== null);
-      expect(puerto.obtenerToken).not.toHaveBeenCalled();
-      expect(sesion.tokens).toEqual([null]);
-    });
-
-    it('si el CAPTCHA falla, el error muestra su código CAP-*', async () => {
-      const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async () => Promise.reject({ codigo: 'CAP-FALLO', mensaje: 'x' })), reiniciar: vi.fn() };
-      const sesion = sesionSimulada(null);
-      const { fixture } = montar({ sesion, puerto });
-      await esperarEstado(fixture, (r) => (r.textContent ?? '').includes('Código CAP-FALLO'));
-      expect(sesion.asegurarSesion).not.toHaveBeenCalled();
     });
   });
 
@@ -254,24 +271,24 @@ describe('MisReportesComponent', () => {
       const sesion = sesionSimulada(UID_PREVIO);
       const { fixture, raiz, reportes, porTestid } = montar({ sesion, filas: FILAS_HISTORIAL });
       reportes.listar.mockImplementation(async (busqueda?: string) => {
-        if (!busqueda) return FILAS_HISTORIAL;
-        return FILAS_HISTORIAL.filter((f) => f.numero_expediente?.endsWith(busqueda));
+        if (!busqueda) return lote(FILAS_HISTORIAL);
+        return lote(FILAS_HISTORIAL.filter((f) => f.numero_expediente?.endsWith(busqueda)));
       });
       await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
       const entrada = porTestid('input-buscar-mis-reportes') as HTMLInputElement;
       entrada.value = ' 102 ';
       entrada.dispatchEvent(new Event('input'));
       await esperarEstado(fixture, (r) => ids(r).length === 1);
-      expect(reportes.listar).toHaveBeenLastCalledWith('102');
+      expect(reportes.listar).toHaveBeenLastCalledWith('102', TAMANO_LOTE_MIS_REPORTES);
       expect(ids(raiz)).toEqual([FILAS_HISTORIAL[1]!.reporte_id]);
 
       entrada.value = 'qtp-2026-999999';
       entrada.dispatchEvent(new Event('input'));
       await esperarEstado(fixture, (r) => r.querySelector('[data-testid="busqueda-sin-resultados"]') !== null);
-      expect(reportes.listar).toHaveBeenLastCalledWith('QTP-2026-999999');
+      expect(reportes.listar).toHaveBeenLastCalledWith('QTP-2026-999999', TAMANO_LOTE_MIS_REPORTES);
       porTestid('btn-limpiar-busqueda')?.click();
       await esperarEstado(fixture, (r) => ids(r).length === 3);
-      expect(reportes.listar).toHaveBeenLastCalledWith('');
+      expect(reportes.listar).toHaveBeenLastCalledWith('', TAMANO_LOTE_MIS_REPORTES);
     });
 
     it('un chip cambia la lista y la URL (?estado=), y «Siempre» con «Quitar filtros» la limpian', async () => {

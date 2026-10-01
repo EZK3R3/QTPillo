@@ -1,5 +1,12 @@
 """Reportes: original con recibo (ruta 2), ingesta write-first (ruta 3) y decisión humana (ruta 5).
 
+La ruta de originales es `async` para leer el multipart sin bloquear; todo lo demás (Storage con httpx síncrono y la
+constancia en la base) corre en el threadpool con `run_in_threadpool`, porque una llamada síncrona dentro del event
+loop retiene todas las rutas del proceso, también `GET /v1/salud`. Antes de leer el archivo cuenta la subida en
+`LimitadorOriginales` por `sub` del JWT (también anónimo) y por dirección (429 `limite_originales`): la cuota de
+`crear_reporte()` llega después y no protege Storage. Las demás rutas son `def` y FastAPI ya las corre en el
+threadpool.
+
 Tras una decisión humana final notificable y FUERA de la transacción de decisión, dispara el aviso saliente
 (CA-webhook-saliente-ssdd): crea el aviso una sola vez por `(reporte_id, evento_id)` e intenta la primera entrega.
 El resultado de entrega nunca revierte la decisión; si no puede firmarse, el aviso queda no enviado y no se transmite.
@@ -12,8 +19,9 @@ from collections.abc import Mapping
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, Header, UploadFile, status
+from fastapi import APIRouter, File, Form, Header, Request, UploadFile, status
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from qtpillo_contratos import DecisionRegistradaV1, DecisionSolicitudV1, IngestaReporteV1, ReciboOriginalV1, ReporteCreadoV1
 from qtpillo_dominio.casos_uso.decisiones import registrar_decision
@@ -30,6 +38,8 @@ from qtpillo_dominio.modelos import instante
 from qtpillo_api.dependencias import Adaptadores, AdaptadoresApp, ServicioPeticion, UsuarioActual
 from qtpillo_api.rutas.comun import json_contrato, respuestas_problema
 from qtpillo_api.rutas.errores import desde_error_dominio
+from qtpillo_api.seguridad.limites import admitir_todas
+from qtpillo_api.seguridad.red import ip_de
 
 _log = logging.getLogger("qtpillo_api.reportes")
 
@@ -158,22 +168,28 @@ def separar_recibos(cabecera: str | None) -> list[str]:
     operation_id="recibirOriginal",
     responses={
         200: {"model": ReciboOriginalV1, "description": "Mismo contenido ya subido por la API: recibo nuevo."},
-        **respuestas_problema(400, 401, 403, 409, 413, 415, 422, 502),
+        **respuestas_problema(400, 401, 403, 409, 413, 415, 422, 429, 502, 503),
     },
 )
 async def recibir_original_http(
     reporte_id: UUID,
+    request: Request,
     usuario: UsuarioActual,
     adaptadores: AdaptadoresApp,
     servicio: ServicioPeticion,
     archivo: Annotated[UploadFile, File(description="Bytes de la foto (jpeg, png, webp o heic), maximo 1572864 bytes.")],
     nombre: Annotated[str | None, Form(description="<uuid>.<jpg|png|webp|heic>; si falta, la API genera uno.")] = None,
 ) -> JSONResponse:
+    estado = request.app.state
+    admitir_todas(
+        ((estado.limitador_originales, f"sub:{usuario.uid}"), (estado.limitador_originales_ip, f"ip:{ip_de(request)}"))
+    )
     # Segunda barrera: el tope de `seguridad/cuerpo.py` ya rechazó por Content-Length o cortó el stream antes de llegar aquí.
     contenido = await archivo.read(TAMANO_MAXIMO_ORIGINAL + 1)
     await archivo.close()
     try:
-        recibo, creado = recibir_original(
+        recibo, creado = await run_in_threadpool(
+            recibir_original,
             usuario,
             reporte_id,
             contenido,
@@ -198,7 +214,7 @@ async def recibir_original_http(
     response_model_exclude_none=True,
     summary="Ingesta write-first del reporte",
     operation_id="crearReporte",
-    responses=respuestas_problema(401, 409, 413, 422, 429, 502),
+    responses=respuestas_problema(401, 409, 413, 422, 429, 502, 503),
 )
 def crear_reporte_http(
     cuerpo: IngestaReporteV1,
@@ -227,7 +243,7 @@ def crear_reporte_http(
     response_model=DecisionRegistradaV1,
     summary="Registra la decision humana, la firma y solicita el sello",
     operation_id="registrarDecision",
-    responses=respuestas_problema(401, 403, 404, 409, 413, 422, 502),
+    responses=respuestas_problema(401, 403, 404, 409, 413, 422, 502, 503),
 )
 def registrar_decision_http(
     reporte_id: UUID,

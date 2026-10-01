@@ -151,11 +151,19 @@ export async function consentimientoGuardado(page: Page): Promise<Record<string,
 
 /**
  * Deja en el dispositivo el registro de aceptación de `aviso` con la forma que escribe la PWA al aceptarlo (id,
- * huella, versión y fecha): el estado de un dispositivo en el que la persona ya aceptó ese aviso.
+ * huella, versión, fecha y la sesión que aceptó): el estado de un dispositivo en el que la persona de la sesión abierta
+ * ya aceptó ese aviso. El uid sale de la sesión persistida (`sb-<ref>-auth-token`); sin sesión no cuenta como aceptado.
  */
 export async function registrarAceptacion(page: Page, aviso: AvisoSintetico): Promise<void> {
-  const registro = JSON.stringify({ aviso_legal_id: aviso.id, sha256: aviso.sha256, version: aviso.version, aceptado_en: new Date().toISOString() });
-  await page.evaluate(([clave, valor]) => localStorage.setItem(clave, valor), [CLAVE_CONSENTIMIENTO, registro] as const);
+  await page.evaluate(
+    ([clave, avisoId, sha256, version]) => {
+      const claveSesion = Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k));
+      const sesion = claveSesion ? (JSON.parse(localStorage.getItem(claveSesion) ?? 'null') as { user?: { id?: string } } | null) : null;
+      const registro = { aviso_legal_id: avisoId, sha256, version, aceptado_en: new Date().toISOString(), uid: sesion?.user?.id ?? '' };
+      localStorage.setItem(clave, JSON.stringify(registro));
+    },
+    [CLAVE_CONSENTIMIENTO, aviso.id, aviso.sha256, aviso.version] as const,
+  );
 }
 
 /** Paso 1: el aviso vigente se muestra con su versión; «Acepto y continúo» guarda su id y su huella y abre el visor. */

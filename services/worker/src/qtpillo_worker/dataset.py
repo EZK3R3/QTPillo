@@ -114,7 +114,9 @@ def calcular_identidad(ruta_binario: str) -> tuple[str, dict[str, Any]]:
     metadatos: dict[str, Any] = {"tamano_bytes": tamano}
     try:
         from PIL import Image  # type: ignore[import-not-found]
-        with Image.open(ruta_binario) as img:
+
+        from neuralmask.imagen_segura import FORMATOS_ADMITIDOS
+        with Image.open(ruta_binario, formats=list(FORMATOS_ADMITIDOS)) as img:
             metadatos["ancho_px"] = int(img.width)
             metadatos["alto_px"] = int(img.height)
             metadatos["mime"] = str(img.format).lower()

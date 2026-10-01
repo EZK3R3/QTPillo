@@ -4,15 +4,12 @@ from __future__ import annotations
 
 import apoyo_mcp as a
 import dobles_dominio as d
-import fastmcp
-
-from qtpillo_mcp import __version__
 
 
 def test_salud_sin_autenticacion_ni_secretos(servicio) -> None:
     (respuesta,) = a.http(a.app_http(servicio), [("GET", "/salud", {})])
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"estado": "ok", "version": __version__, "transporte": "http", "fastmcp": fastmcp.__version__}
+    assert respuesta.json() == {"estado": "ok"}  # sin versiones ni transporte: no se publica la huella del software
     assert respuesta.headers["cache-control"] == "no-store"
     assert servicio.llamadas == []
 

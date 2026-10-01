@@ -376,7 +376,7 @@ select ok(not has_function_privilege('authenticated',
   'antifraude.buscar_near_duplicates_ca5(uuid,uuid,uuid,text,integer)', 'EXECUTE'),
   'authenticated no puede consultar near-duplicates CA5');
 select ok(not has_function_privilege('service_role',
-  'public.marcar_analisis_incompleto_definitivo(uuid,text,text)', 'EXECUTE'),
+  'public.marcar_analisis_incompleto_definitivo(uuid,text,text,text,integer)', 'EXECUTE'),
   'service_role no puede cerrar fallos determinísticos');
 select ok(not has_function_privilege('public',
   'antifraude._ca5_validar_contexto(uuid,uuid,uuid,text)', 'EXECUTE'),

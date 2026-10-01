@@ -139,6 +139,23 @@ class RepositorioServicio(Protocol):
         """
         ...
 
+    def registrar_decision_mcp_confirmada(
+        self,
+        usuario: Usuario,
+        reporte_id: UUID,
+        solicitud: Mapping[str, object],
+        cliente_id: UUID,
+        numero: str,
+        cuerpo_hash: str,
+    ) -> DecisionIntegracionBase:
+        """`registrar_decision_mcp_confirmada` (lote 126): la decisión del canal OpenCode y la confirmación del intento
+        exacto en UNA transacción. La confirmación queda `aplicada` con su `decision_id` solo si la decisión se
+        registra; una `aplicada` solo cubre la repetición idempotente de esa decisión. Errores de
+        `registrar_decision_mcp` más `confirmacion_requerida` (pendiente, vencida, inexistente o aplicada a otra
+        decisión) y `confirmacion_rechazada` (cancelada).
+        """
+        ...
+
     # ------------------------------------------------------------ OAuth del canal OpenCode (lote 95)
 
     def oauth_registrar_cliente(self, client_id: str, nombre: str | None, redirect_uris: tuple[str, ...]) -> bool:
@@ -150,7 +167,7 @@ class RepositorioServicio(Protocol):
         ...
 
     def oauth_crear_transaccion(
-        self, transaccion_hash: str, client_id: str, redirect_uri: str, challenge: str, expira_en: datetime
+        self, transaccion_hash: str, client_id: str, redirect_uri: str, challenge: str, state: str, expira_en: datetime
     ) -> bool:
         """`mcp_oauth_crear_transaccion`: crea la transacción de autorización pendiente (solo hashes)."""
         ...
@@ -188,13 +205,14 @@ class RepositorioServicio(Protocol):
         ...
 
     def oauth_rotar_refresh(
-        self, refresh_hash: str, nuevo_refresh_hash: str, access_hash: str, access_expira: datetime
+        self, refresh_hash: str, client_id: str, nuevo_refresh_hash: str, access_hash: str, access_expira: datetime
     ) -> RotacionOAuth | None:
-        """`mcp_oauth_rotar_refresh`: rota el refresh sin extender el grant; `None` si no aplica."""
+        """`mcp_oauth_rotar_refresh`: rota el refresh del grant de ese `client_id` sin extender el grant; `None` si no
+        aplica. Un refresh ya rotado revoca el grant completo (detección de reutilización)."""
         ...
 
-    def oauth_revocar_grant(self, refresh_hash: str) -> bool:
-        """`mcp_oauth_revocar_grant`: revoca grant y tokens; idempotente."""
+    def oauth_revocar_grant(self, token_hash: str) -> bool:
+        """`mcp_oauth_revocar_grant`: revoca grant y tokens a partir del hash de un refresh o de un access; idempotente."""
         ...
 
     def confirmacion_solicitar(
@@ -206,7 +224,8 @@ class RepositorioServicio(Protocol):
     def confirmacion_resolver(
         self, uid: UUID, cliente_id: UUID, numero: str, accion: str, cuerpo_hash: str
     ) -> str:
-        """`mcp_confirmacion_resolver`: `aplicada` (consumida), `pendiente`, `cancelada` o `ninguna`."""
+        """`mcp_confirmacion_resolver` (no consume): `confirmada` (vigente), `aplicada`, `cancelada`, `pendiente`
+        (incluye vencida) o `ninguna`."""
         ...
 
     def confirmacion_confirmar(self, confirmacion_id: UUID, uid: UUID, expira_en: datetime) -> bool:

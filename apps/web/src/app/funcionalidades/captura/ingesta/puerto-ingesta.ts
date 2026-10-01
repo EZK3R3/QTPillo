@@ -62,7 +62,19 @@ const MENSAJES: Readonly<Record<TipoErrorIngesta, string>> = {
 const MENSAJES_DETALLE: Readonly<Record<string, string>> = {
   METADATOS: 'Los datos de la cámara no coinciden con la forma en que se tomó la foto. Toma las fotos de nuevo con la cámara de la app.',
   CONTRATO: 'Tu app envió el reporte en un formato que ya no aceptamos. Recarga la página para actualizarla y toma las fotos de nuevo.',
+  EVIDENCIA: 'Una de las fotos no llegó completa al servidor y no pudimos volver a enviarla. Descarta esta captura y toma las fotos de nuevo.',
 };
+
+/** Código de `evidencia_no_subida`: la base no encuentra en Storage una foto citada por el reporte. */
+export const CODIGO_EVIDENCIA_NO_SUBIDA = 'ING-VAL-EVIDENCIA';
+
+/**
+ * true si la ingesta se rechazó porque una evidencia citada no está en Storage (`evidencia_no_subida`: P0001 de
+ * `crear_reporte` o 409 de `POST /v1/reportes`). La cola vuelve a subir las fotos una vez antes de darlo por error.
+ */
+export function esEvidenciaNoSubida(error: unknown): boolean {
+  return error instanceof ErrorIngesta && error.codigo === CODIGO_EVIDENCIA_NO_SUBIDA;
+}
 
 const PREFIJO_CODIGO: Readonly<Record<TipoErrorIngesta, string>> = {
   red: 'RED',
@@ -163,7 +175,8 @@ export function leerVentanaMinutos(details: unknown): DetalleLimite {
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? { ventana_minutos: n } : {};
 }
 
-const RED = /failed to fetch|networkerror|network request failed|load failed|fetch failed|err_internet_disconnected|typeerror/i;
+/** Fallas de transporte, incluida la petición que venció su límite (`TimeoutError`/`AbortError` de `fetchConLimite`). */
+const RED = /failed to fetch|networkerror|network request failed|load failed|fetch failed|err_internet_disconnected|typeerror|timeouterror|aborterror|timed out|aborted/i;
 
 function sinConexion(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -195,6 +208,7 @@ export function clasificarErrorIngesta(error: unknown): ErrorIngesta {
     return new ErrorIngesta('consentimiento', mensaje.startsWith('aviso') ? 'AVISO' : 'HASH', error);
   }
   if (/^metadatos_incoherentes\b/.test(mensaje)) return new ErrorIngesta('validacion', 'METADATOS', error);
+  if (/^evidencia_no_subida\b/.test(mensaje)) return new ErrorIngesta('validacion', 'EVIDENCIA', error);
   if (codigo === '23514' && /metadatos_captura/.test(`${mensaje} ${e.details ?? ''}`)) return new ErrorIngesta('validacion', 'CONTRATO', error);
   if (/^(sesion_requerida|autor_desconocido)/.test(mensaje) || codigo === 'PGRST301' || codigo === '42501' || e.status === 401 || e.status === 403) {
     return new ErrorIngesta('sesion', codigo || String(e.status ?? ''), error);

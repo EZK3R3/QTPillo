@@ -4,7 +4,10 @@ Mapa `tipo` → estado: invalido 422, no_autenticado 401, prohibido 403, no_enco
 (+ `Retry-After` = `ventana_minutos × 60`), dependencia 502. Excepciones por `code`: `original_demasiado_grande` y
 `cuerpo_demasiado_grande` 413 (este último solo lo emite el tope de `seguridad/cuerpo.py`), `mime_no_permitido` 415.
 El asistente responde `limite_asistente` 429 (+ `Retry-After`) y `asistente_ocupado` 503 con `ProblemaHttp` directo;
-la voz, `limite_voz` 429 y `voz_ocupada` 503 (ambos + `Retry-After`) y `voz_no_disponible` 503.
+la voz, `limite_voz` 429 y `voz_ocupada` 503 (ambos + `Retry-After`) y `voz_no_disponible` 503; la subida de
+originales, `limite_originales` 429, y la verificación pública, `limite_verificacion` 429 (ambos + `Retry-After`).
+`autenticacion_no_disponible` (el JWKS del proyecto no respondió) es 503 con `Retry-After`: el token no es inválido.
+`evidencia_no_subida` (la base no encuentra en Storage la evidencia citada) es 409.
 Cada ruta puede ajustar un `code` concreto (p. ej. `contrato_invalido` → 400 en originales,
 `respuesta_invalida` → 500 `contrato_salida_invalido` en `/verificar`). Los `ValidationError` de los modelos generados
 se traducen a 422 `contrato_invalido` con `errores[{ruta, mensaje}]`, partiendo el mensaje por `; ` y `: `.
@@ -47,6 +50,7 @@ ESTADO_POR_CODE: Mapping[str, int] = {
     "original_demasiado_grande": 413,
     "cuerpo_demasiado_grande": 413,
     "mime_no_permitido": 415,
+    "autenticacion_no_disponible": 503,
 }
 TITULOS: Mapping[str, str] = {
     "contrato_invalido": "La solicitud no cumple el contrato",
@@ -93,6 +97,11 @@ TITULOS: Mapping[str, str] = {
     "limite_voz": "Se alcanzo el maximo de lecturas en voz",
     "voz_ocupada": "La voz de QTPillo esta atendiendo muchas lecturas",
     "voz_no_disponible": "La voz de QTPillo no esta disponible",
+    "autenticacion_no_disponible": "No fue posible verificar la credencial en este momento",
+    "limite_originales": "Se alcanzo el maximo de originales en la ventana",
+    "limite_verificacion": "Se alcanzo el maximo de verificaciones por minuto",
+    "limite_llamadas": "Demasiados intentos rechazados desde la misma direccion",
+    "evidencia_no_subida": "La evidencia citada no esta en el almacenamiento",
 }
 CODE_POR_ESTADO_HTTP: Mapping[int, str] = {
     400: "contrato_invalido",
@@ -116,7 +125,14 @@ DETALLES_FIJOS: Mapping[str, str] = {
     "limite_voz": "Reintenta cuando termine la espera indicada en Retry-After.",
     "voz_ocupada": "Reintenta en unos segundos.",
     "voz_no_disponible": "Usa la voz del dispositivo; GET /v1/voz indica cuando vuelve a estar lista.",
+    "autenticacion_no_disponible": "Reintenta en unos segundos; la sesion sigue siendo valida.",
+    "limite_originales": "Reintenta cuando termine la espera indicada en Retry-After.",
+    "limite_verificacion": "Reintenta cuando termine la espera indicada en Retry-After.",
+    "limite_llamadas": "Reintenta cuando termine la espera indicada en Retry-After.",
+    "evidencia_no_subida": "Sube el original con POST /v1/reportes/{reporte_id}/originales antes de crear el reporte.",
 }
+# Segundos de `Retry-After` de los 503 de una dependencia que se recupera sola.
+RETRY_AFTER_DEPENDENCIA = {"autenticacion_no_disponible": "30"}
 
 
 class ProblemaHttp(StarletteHTTPException):
@@ -171,6 +187,8 @@ def desde_error_dominio(
             cabeceras["Retry-After"] = str(ventana * 60)
     if status == 401:
         cabeceras["WWW-Authenticate"] = "Bearer"
+    if code in RETRY_AFTER_DEPENDENCIA:
+        cabeceras["Retry-After"] = RETRY_AFTER_DEPENDENCIA[code]
     if exc.code == "recibo_original_invalido" and isinstance(exc.detalle.get("motivo"), str):
         detail = f"motivo: {exc.detalle['motivo']}"[:300]
     if exc.code in {"contrato_invalido", "metadatos_incoherentes"} and isinstance(exc.detalle.get("campo"), str):
@@ -286,6 +304,7 @@ __all__ = [
     "ESTADO_POR_CODE",
     "ESTADO_POR_TIPO",
     "MEDIA_TYPE",
+    "RETRY_AFTER_DEPENDENCIA",
     "ProblemaHttp",
     "desde_error_dominio",
     "errores_desde_mensaje",

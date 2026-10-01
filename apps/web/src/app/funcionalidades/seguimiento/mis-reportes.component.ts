@@ -1,12 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronRight, lucideFileText, lucideSearchX, lucideUserRound } from '@ng-icons/lucide';
 import { map } from 'rxjs';
 
-import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
-import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { RealtimeService, type Suscripcion } from '../../compartido/clientes/realtime.service';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
@@ -33,7 +31,7 @@ import {
   resumirHistorial,
   type FiltrosHistorial,
 } from './historial.logica';
-import { ErrorLectura, ReportesService, type FilaMisReportes } from './reportes.service';
+import { ErrorLectura, ReportesService, TAMANO_LOTE_MIS_REPORTES, type FilaMisReportes } from './reportes.service';
 import { ResumenReportesComponent } from './resumen-reportes.component';
 
 const REFRESCO_MIN_MS = 5_000;
@@ -45,7 +43,11 @@ const REFRESCO_MIN_MS = 5_000;
  * de cada reporte con expediente. Cada fila muestra su número de expediente (asignado al recibir) y la búsqueda por número
  * filtra en el servidor sobre mis filas (número completo, últimos dígitos o año, saneado). Nunca score, señales, motivo
  * ni validador.
- * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
+ * Es de solo lectura: nunca crea una sesión (el cupo de sesiones anónimas por IP de Auth queda para quien reporta). Sin
+ * sesión muestra el estado vacío con «Reportar»; si la sesión aparece o cambia (otra pestaña, ingreso, salida), relee
+ * la lista y vuelve a suscribirse con el uid nuevo.
+ * Trae los `TAMANO_LOTE_MIS_REPORTES` más recientes y «Ver más reportes» pide el lote siguiente; el resumen, los filtros
+ * y el conteo cuentan los reportes cargados. Los eventos de Realtime se agrupan en `RealtimeService`.
  * Con la sesión anónima invita a crear una cuenta (`qx-invitacion-cuenta`, DA-76) con el número de reportes de la lista;
  * si la conversión se confirma en otra pestaña, la invitación desaparece con la sesión anónima y la pantalla muestra
  * «Correo confirmado» (`alTransitarCuenta`).
@@ -58,7 +60,6 @@ const REFRESCO_MIN_MS = 5_000;
     NgIcon,
     AvisoComponent,
     BotonComponent,
-    CaptchaComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
     StateBadgeComponent,
@@ -72,15 +73,16 @@ const REFRESCO_MIN_MS = 5_000;
     <section class="qx-container-narrow" data-testid="pantalla-mis-reportes">
       <header class="cabeza">
         <h1>Mis reportes</h1>
-        <span class="modo" data-testid="modo-actualizacion" [attr.data-modo]="modo()">
-          <span class="punto" aria-hidden="true"></span>{{ textoModo() }}
-        </span>
+        @if (sesion.tieneSesion()) {
+          <span class="modo" data-testid="modo-actualizacion" [attr.data-modo]="modo()">
+            <span class="punto" aria-hidden="true"></span>{{ textoModo() }}
+          </span>
+        }
         <a routerLink="/mi-cuenta" class="cuenta" data-testid="nav-mi-cuenta">
           <ng-icon name="lucideUserRound" size="20" strokeWidth="1.5" aria-hidden="true" />Mi cuenta
         </a>
       </header>
       <qx-cola-pendientes />
-      <qx-captcha />
 
       @switch (estado()) {
         @case ('cargando') {
@@ -96,7 +98,7 @@ const REFRESCO_MIN_MS = 5_000;
         }
         @default {
           @if (filas().length === 0 && !busqueda()) {
-            <qx-estado-vacio titulo="Aún no tienes reportes" frase="Cuando envíes uno, aquí verás en qué va.">
+            <qx-estado-vacio titulo="Aún no tienes reportes" [frase]="fraseSinReportes()" [attr.data-sin-sesion]="!sesion.tieneSesion()" data-testid="mis-reportes-vacio">
               <a accion routerLink="/reportar" class="cta" data-testid="btn-reportar-vacio">Reportar</a>
             </qx-estado-vacio>
           } @else {
@@ -157,6 +159,11 @@ const REFRESCO_MIN_MS = 5_000;
                     </li>
                   }
                 </ul>
+                @if (hayMas()) {
+                  <button type="button" class="ver-mas" data-testid="btn-ver-mas-reportes" [attr.aria-busy]="cargandoMas()" [disabled]="cargandoMas()" (click)="verMas()">
+                    Ver más reportes
+                  </button>
+                }
               }
             }
           }
@@ -203,6 +210,8 @@ const REFRESCO_MIN_MS = 5_000;
     .cta { display: inline-flex; align-items: center; gap: var(--qx-space-2); border: 0; cursor: pointer; font-size: var(--qx-size-body); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .error-accion { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
     .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .ver-mas { display: block; margin: var(--qx-space-4) auto 0; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-link); font-size: var(--qx-size-body); font-weight: var(--qx-weight-bold); cursor: pointer; }
+    .ver-mas:disabled { cursor: progress; }
     .aviso-confirmado, .invitacion { margin-top: var(--qx-space-6); }
     .invitacion:empty { display: none; }
   `,
@@ -215,8 +224,6 @@ export class MisReportesComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
-  private readonly captcha = viewChild(CaptchaComponent);
-  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
   protected readonly estado = signal<'cargando' | 'listo' | 'error'>('cargando');
   protected readonly filas = signal<readonly FilaMisReportes[]>([]);
@@ -224,6 +231,14 @@ export class MisReportesComponent {
   protected readonly correoConfirmado = signal(false);
   protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
   private readonly suscripcion = signal<Suscripcion | null>(null);
+  /** Lote pedido (crece con «Ver más reportes») y si quedan reportes después de él. */
+  private readonly limite = signal(TAMANO_LOTE_MIS_REPORTES);
+  protected readonly hayMas = signal(false);
+  protected readonly cargandoMas = signal(false);
+  /** true cuando la sesión persistida (si la hay) ya se leyó: antes, «sin sesión» todavía no es un hecho. */
+  private readonly sesionLeida = signal(false);
+  /** uid cuya lista se muestra (o `null` sin sesión); `undefined` antes de la primera lectura. */
+  private uidMostrado: string | null | undefined = undefined;
   private ultimoRefresco = 0;
   /** Búsqueda por número vigente (ya saneada) y lo que la persona escribe. */
   protected readonly busqueda = signal('');
@@ -241,9 +256,17 @@ export class MisReportesComponent {
   /** Reportes de la sesión anónima para la invitación: la lista completa (sin búsqueda) ya los cuenta. */
   protected readonly reportesInvitacion = computed(() => (this.estado() === 'listo' && !this.busqueda() ? this.filas().length : null));
   protected readonly visibles = computed(() => filtrarHistorial(this.filas(), this.filtros()));
+  protected readonly fraseSinReportes = computed(() =>
+    this.sesion.tieneSesion()
+      ? 'Cuando envíes uno, aquí verás en qué va.'
+      : 'Cuando envíes uno desde este dispositivo, aquí verás en qué va. Si tienes cuenta, ingresa para ver los tuyos.',
+  );
   protected readonly textoConteo = computed(() => {
     const total = this.filas().length;
-    if (!hayFiltros(this.filtros())) return total === 1 ? 'Mostrando tu único reporte' : `Mostrando tus ${total} reportes`;
+    if (!hayFiltros(this.filtros())) {
+      if (this.hayMas()) return `Mostrando tus ${total} reportes más recientes`;
+      return total === 1 ? 'Mostrando tu único reporte' : `Mostrando tus ${total} reportes`;
+    }
     return `Mostrando ${this.visibles().length} de ${total} ${total === 1 ? 'reporte' : 'reportes'}`;
   });
   protected readonly fraseVacia = computed(() => {
@@ -270,6 +293,11 @@ export class MisReportesComponent {
   constructor() {
     this.cola.iniciar();
     void this.cargar();
+    // Otra pestaña, el ingreso o la salida cambian la sesión: la lista y la suscripción siguen al uid vigente.
+    effect(() => {
+      const uid = this.sesion.uid();
+      if (this.sesionLeida()) untracked(() => void this.seguirSesion(uid));
+    });
     alTransitarCuenta(this.sesion, (transicion) => {
       if (transicion === 'correo_confirmado') this.correoConfirmado.set(true);
     });
@@ -292,32 +320,64 @@ export class MisReportesComponent {
     });
   }
 
+  /** Primera carga y «Intentar de nuevo»: espera la sesión persistida y muestra la lista del uid vigente. */
   protected async cargar(): Promise<void> {
     this.estado.set('cargando');
-    let uid: string;
-    try {
-      await this.sesion.listo();
-      const token = await this.pedirToken('anonimo', { tieneSesion: this.sesion.tieneSesion() });
-      uid = await this.sesion.asegurarSesion(token);
-    } catch (e) {
-      this.codigo.set(traducirErrorCaptcha(e)?.codigo ?? 'SES-INI');
-      this.estado.set('error');
+    await this.sesion.listo();
+    this.sesionLeida.set(true);
+    await this.seguirSesion(this.sesion.uid(), true);
+  }
+
+  /**
+   * Muestra la lista de `uid` (o el estado vacío sin sesión) y se suscribe a sus cambios; no hace nada si ya muestra ese
+   * uid, salvo con `forzar`. Nunca crea una sesión.
+   */
+  private async seguirSesion(uid: string | null, forzar = false): Promise<void> {
+    if (!forzar && uid === this.uidMostrado) return;
+    this.uidMostrado = uid;
+    this.suscripcion()?.detener();
+    this.suscripcion.set(null);
+    this.limite.set(TAMANO_LOTE_MIS_REPORTES);
+    this.hayMas.set(false);
+    this.filas.set([]);
+    if (!uid) {
+      this.estado.set('listo');
       return;
     }
+    this.estado.set('cargando');
     await this.recargar();
-    if (!this.suscripcion()) this.suscripcion.set(this.realtime.observarMisReportes(uid, () => this.recargar()));
+    if (uid === this.uidMostrado && !this.suscripcion()) {
+      this.suscripcion.set(this.realtime.observarMisReportes(uid, () => this.recargar()));
+    }
   }
 
   private async recargar(): Promise<void> {
+    const uid = this.uidMostrado;
+    if (!uid) return;
     this.ultimoRefresco = Date.now();
     try {
-      this.filas.set(await this.reportes.listar(this.busqueda()));
+      const lote = await this.reportes.listar(this.busqueda(), this.limite());
+      if (uid !== this.uidMostrado) return;
+      this.filas.set(lote.filas);
+      this.hayMas.set(lote.hayMas);
       this.estado.set('listo');
     } catch (e) {
-      if (this.estado() !== 'listo') {
+      if (uid === this.uidMostrado && this.estado() !== 'listo') {
         this.codigo.set(e instanceof ErrorLectura ? e.codigo : 'LEC-RED');
         this.estado.set('error');
       }
+    }
+  }
+
+  /** «Ver más reportes»: amplía el lote y relee (la lista conserva el orden del más reciente al más antiguo). */
+  protected async verMas(): Promise<void> {
+    if (this.cargandoMas()) return;
+    this.cargandoMas.set(true);
+    this.limite.update((n) => n + TAMANO_LOTE_MIS_REPORTES);
+    try {
+      await this.recargar();
+    } finally {
+      this.cargandoMas.set(false);
     }
   }
 
@@ -333,6 +393,7 @@ export class MisReportesComponent {
       const normalizada = normalizarBusqueda(texto);
       if (normalizada === this.busqueda()) return;
       this.busqueda.set(normalizada);
+      this.limite.set(TAMANO_LOTE_MIS_REPORTES);
       void this.recargar();
     };
     if (inmediata) aplicar();

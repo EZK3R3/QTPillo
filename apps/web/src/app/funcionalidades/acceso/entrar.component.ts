@@ -70,7 +70,9 @@ export function enlacePortalEntrar(superficie: Superficie, portalUrl: string): {
  *
  * Traspaso desde el portal (DA-40): mientras `SesionService` aplica el fragmento capturado en el arranque la pantalla
  * muestra «Abriendo el backoffice…» (`role="status"`) y, con la sesión aplicada, sigue a `volver`. Si el traspaso se
- * rechaza, ACC-TRASPASO con «Entrar de nuevo» (lleva el foco al correo) y «Volver al portal».
+ * rechaza, ACC-TRASPASO con «Entrar de nuevo» (lleva el foco al correo) y «Volver al portal». Si el navegador ya tenía
+ * la sesión de otra cuenta, el fragmento no se aplica solo: «Vas a entrar como …» pide elegir entre entrar con la cuenta
+ * del traspaso (`confirmarTraspaso`, y después sigue a `volver`) o seguir con la sesión abierta (`rechazarTraspaso`).
  */
 @Component({
   selector: 'qx-entrar',
@@ -91,6 +93,31 @@ export function enlacePortalEntrar(superficie: Superficie, portalUrl: string): {
       <h1>Entrar al backoffice</h1>
       <p class="intro">Acceso para el personal de validación y administración. Para reportar una infracción no necesitas cuenta.</p>
 
+      @if (inactividad() === '1' && !sesion.tieneSesion()) {
+        <qx-aviso tono="info" titulo="Cerramos tu sesión por inactividad" testid="aviso-cierre-inactividad">
+          Tras 30 minutos sin actividad cerramos la sesión del personal para proteger los datos de los expedientes. Vuelve a
+          entrar para seguir.
+        </qx-aviso>
+      }
+
+      @if (sesion.traspaso() === 'confirmar' && sesion.conflictoTraspaso(); as conflicto) {
+        <qx-aviso tono="warning" titulo="Vas a cambiar de cuenta" testid="aviso-traspaso-confirmar">
+          <p class="texto-aviso">
+            Vas a entrar como <strong data-testid="traspaso-cuenta-entrante">{{ conflicto.entrante }}</strong>. En este navegador ya
+            hay una sesión abierta de <strong data-testid="traspaso-cuenta-actual">{{ conflicto.actual }}</strong>, que se cerrará.
+            Si no abriste el backoffice desde el portal hace un momento, no continúes.
+          </p>
+          <div class="acciones">
+            <qx-boton testid="btn-confirmar-traspaso" [ocupado]="confirmandoTraspaso()" (pulsado)="confirmarTraspaso()">
+              Entrar como {{ conflicto.entrante }}
+            </qx-boton>
+            <qx-boton variante="secundaria" testid="btn-rechazar-traspaso" [deshabilitado]="confirmandoTraspaso()" (pulsado)="rechazarTraspaso()">
+              Seguir como {{ conflicto.actual }}
+            </qx-boton>
+          </div>
+        </qx-aviso>
+      }
+
       @if (sesion.traspaso() === 'rechazado' && !traspasoDescartado()) {
         <qx-aviso tono="danger" titulo="No pudimos continuar desde el portal" testid="aviso-traspaso-rechazado">
           <p class="texto-aviso">{{ errorTraspaso.mensaje }} <span class="codigo">({{ errorTraspaso.codigo }})</span></p>
@@ -105,7 +132,7 @@ export function enlacePortalEntrar(superficie: Superficie, portalUrl: string): {
         </qx-aviso>
       }
 
-      @if (yaDentro()) {
+      @if (yaDentro() && sesion.traspaso() !== 'confirmar') {
         <qx-aviso tono="success" titulo="Ya tienes una sesión del personal" testid="aviso-ya-dentro">
           <a [routerLink]="destino()">Continuar</a>
         </qx-aviso>
@@ -227,6 +254,8 @@ export function enlacePortalEntrar(superficie: Superficie, portalUrl: string): {
 export class EntrarComponent {
   /** Query param `volver`, validado con `destinoSeguro`. */
   readonly volver = input<string | undefined>();
+  /** `?inactividad=1`: la sesión se cerró por inactividad (`CierreInactividadService`); se dice por qué. */
+  readonly inactividad = input<string | undefined>();
 
   protected readonly supabase = inject(SupabaseService);
   protected readonly sesion = inject(SesionService);
@@ -244,6 +273,7 @@ export class EntrarComponent {
   /** «¿Eres ciudadano? Ir al portal»; `null` en la superficie `backoffice` sin `PUBLIC_PORTAL_URL`. */
   protected readonly enlacePortal = enlacePortalEntrar(this.superficie, this.portalUrl);
   protected readonly traspasoDescartado = signal(false);
+  protected readonly confirmandoTraspaso = signal(false);
   private readonly salio = signal(false);
   /** «Abriendo el backoffice…» mientras se aplica el traspaso y hasta salir hacia `volver`. */
   protected readonly abriendo = computed(() => this.sesion.traspaso() === 'aplicando' || (this.sesion.traspaso() === 'ok' && !this.salio()));
@@ -273,6 +303,23 @@ export class EntrarComponent {
   protected entrarDeNuevo(): void {
     this.traspasoDescartado.set(true);
     queueMicrotask(() => this.correoInput()?.nativeElement.focus());
+  }
+
+  /** «Entrar como …»: aplica el traspaso que reemplaza la sesión abierta y, con éxito, sigue a `volver`. */
+  protected async confirmarTraspaso(): Promise<void> {
+    if (this.confirmandoTraspaso()) return;
+    this.confirmandoTraspaso.set(true);
+    try {
+      await this.sesion.confirmarTraspaso();
+      await this.continuarTraspaso();
+    } finally {
+      this.confirmandoTraspaso.set(false);
+    }
+  }
+
+  /** «Seguir como …»: se queda con la sesión abierta y descarta el traspaso. */
+  protected rechazarTraspaso(): void {
+    this.sesion.rechazarTraspaso();
   }
 
   /** Con el traspaso aplicado sigue a `volver` (validado); si el router no navega, muestra la pantalla de entrada. */

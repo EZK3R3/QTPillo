@@ -55,6 +55,7 @@ const PUBLICADOS = [
   "metricas_impacto.v1",
   "voz_solicitud.v1",
   "voz_estado.v1",
+  "oauth_transaccion.v1",
 ];
 
 const BANNER = [
