@@ -6,24 +6,27 @@ import type { InfraccionAdmin, LiteralAdmin } from '../servicios/admin.service';
  * `publicar_corpus_cnt`, que es atómica. Aquí no hay red ni estado de Angular.
  */
 
-/** Los cuatro campos gobernados en su forma de pantalla (camelCase); la identidad y los metadatos no se editan. */
+/** Los cinco campos gobernados en su forma de pantalla (camelCase); la identidad y los metadatos no se editan. */
 export interface BorradorCorpus {
   readonly descripcion: string;
   readonly fuenteNormativa: string;
   readonly vigente: boolean;
   readonly verificado: boolean;
+  readonly aplica: boolean;
 }
 
 /**
  * Bloque `esperado`/`nuevo` con las claves EXACTAS del contrato de `publicar_corpus_cnt`:
- * `descripcion`, `fuente_normativa`, `vigente` y `verificado`. La pantalla trabaja en camelCase
- * (`BorradorCorpus`) y esta frontera traduce a snake_case; la RPC rechaza cualquier otra clave.
+ * `descripcion`, `fuente_normativa`, `vigente`, `verificado` y `aplica`. La pantalla trabaja en
+ * camelCase (`BorradorCorpus`) y esta frontera traduce a snake_case; la RPC rechaza cualquier
+ * otra clave.
  */
 export interface BloqueCorpusSql {
   readonly descripcion: string;
   readonly fuente_normativa: string;
   readonly vigente: boolean;
   readonly verificado: boolean;
+  readonly aplica: boolean;
 }
 
 export interface CambioInfraccion {
@@ -59,14 +62,15 @@ export interface ResumenPublicacion {
   readonly literales: number;
   readonly verificaciones: number;
   readonly retiros: number;
+  readonly noAplica: number;
 }
 
 export function estadoInfraccion(fila: InfraccionAdmin): BorradorCorpus {
-  return { descripcion: fila.descripcion, fuenteNormativa: fila.fuente_normativa, vigente: fila.vigente, verificado: fila.verificado };
+  return { descripcion: fila.descripcion, fuenteNormativa: fila.fuente_normativa, vigente: fila.vigente, verificado: fila.verificado, aplica: fila.aplica };
 }
 
 export function estadoLiteral(fila: LiteralAdmin): BorradorCorpus {
-  return { descripcion: fila.descripcion, fuenteNormativa: fila.fuente_normativa, vigente: fila.vigente, verificado: fila.verificado };
+  return { descripcion: fila.descripcion, fuenteNormativa: fila.fuente_normativa, vigente: fila.vigente, verificado: fila.verificado, aplica: fila.aplica };
 }
 
 /** Traduce el borrador de pantalla (camelCase) al bloque SQL exacto que exige la RPC (snake_case). */
@@ -76,6 +80,7 @@ export function aBloqueCorpusSql(borrador: BorradorCorpus): BloqueCorpusSql {
     fuente_normativa: borrador.fuenteNormativa,
     vigente: borrador.vigente,
     verificado: borrador.verificado,
+    aplica: borrador.aplica,
   };
 }
 
@@ -89,7 +94,11 @@ export function validarFilaCorpus(borrador: BorradorCorpus): string[] {
 
 function sinCambios(a: BorradorCorpus, b: BorradorCorpus): boolean {
   return (
-    a.descripcion === b.descripcion && a.fuenteNormativa === b.fuenteNormativa && a.vigente === b.vigente && a.verificado === b.verificado
+    a.descripcion === b.descripcion &&
+    a.fuenteNormativa === b.fuenteNormativa &&
+    a.vigente === b.vigente &&
+    a.verificado === b.verificado &&
+    a.aplica === b.aplica
   );
 }
 
@@ -151,6 +160,9 @@ export function diffPublicacion(cambios: readonly CambioCorpus[]): FilaDiff[] {
     if (c.esperado.verificado !== c.nuevo.verificado) {
       filas.push({ objeto, clave, campo: 'verificado', antes: mostrar(c.esperado.verificado), despues: mostrar(c.nuevo.verificado) });
     }
+    if (c.esperado.aplica !== c.nuevo.aplica) {
+      filas.push({ objeto, clave, campo: 'aplica', antes: mostrar(c.esperado.aplica), despues: mostrar(c.nuevo.aplica) });
+    }
   }
   return filas;
 }
@@ -160,11 +172,13 @@ export function resumirPublicacion(cambios: readonly CambioCorpus[]): ResumenPub
   let literales = 0;
   let verificaciones = 0;
   let retiros = 0;
+  let noAplica = 0;
   for (const c of cambios) {
     if (c.objeto === 'infraccion') infracciones += 1;
     else literales += 1;
     if (c.nuevo.verificado && !c.esperado.verificado) verificaciones += 1;
     if (!c.nuevo.vigente && c.esperado.vigente) retiros += 1;
+    if (!c.nuevo.aplica && c.esperado.aplica) noAplica += 1;
   }
-  return { total: cambios.length, infracciones, literales, verificaciones, retiros };
+  return { total: cambios.length, infracciones, literales, verificaciones, retiros, noAplica };
 }

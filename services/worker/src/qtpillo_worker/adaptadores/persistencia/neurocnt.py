@@ -285,19 +285,21 @@ class RepositorioNeuroCNTPostgres:
         """Códigos habilitados (literal nulo) y pares (código, literal) habilitados.
 
         La base admite una candidata con `literal` nulo si el código está
-        vigente y verificado; el catálogo entregado es la unión de ambos casos.
+        vigente, verificado y aplicable; el catálogo entregado es la unión de
+        ambos casos. Una fila «No aplica» queda fuera de la lectura aunque siga
+        visible en el catálogo público.
         """
         with self._fase("neurocnt_catalogo_habilitado") as cur:
             self._ejecutar(cur, """
                 select codigo, literal from (
                   select i.codigo as codigo, null::text as literal
                     from public.infracciones i
-                   where i.vigente and i.verificado
+                   where i.vigente and i.verificado and i.aplica
                   union all
                   select l.codigo_infraccion as codigo, l.literal as literal
                     from public.infraccion_literales l
                     join public.infracciones i on i.codigo = l.codigo_infraccion
-                   where l.vigente and l.verificado and i.vigente and i.verificado
+                   where l.vigente and l.verificado and l.aplica and i.vigente and i.verificado and i.aplica
                 ) catalogo
                 order by codigo, literal nulls first
             """, ())

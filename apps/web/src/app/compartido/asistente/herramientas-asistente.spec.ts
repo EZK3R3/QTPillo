@@ -37,6 +37,7 @@ const infraccion = (codigo: string, descripcion: string, cuantia: number, extra:
   fuente_normativa: 'Ley 769 de 2002, art. 131',
   verificado: true,
   vigente: true,
+  aplica: true,
   ...extra,
 });
 const INFRACCIONES: Infraccion[] = [
@@ -46,8 +47,8 @@ const INFRACCIONES: Infraccion[] = [
   infraccion('Z.99', 'Retirada', 1, { vigente: false }),
 ];
 const LITERALES: LiteralInfraccion[] = [
-  { codigo_infraccion: 'C.24', literal: 'e', descripcion: 'No utilizar el casco de seguridad', fuente_normativa: 'Ley 769', verificado: true },
-  { codigo_infraccion: 'C.02', literal: 'a', descripcion: 'Sitio prohibido', fuente_normativa: 'Ley 769', verificado: true },
+  { codigo_infraccion: 'C.24', literal: 'e', descripcion: 'No utilizar el casco de seguridad', fuente_normativa: 'Ley 769', verificado: true, aplica: true },
+  { codigo_infraccion: 'C.02', literal: 'a', descripcion: 'Sitio prohibido', fuente_normativa: 'Ley 769', verificado: true, aplica: true },
 ];
 const VALORES: ValorComparendo[] = [
   {

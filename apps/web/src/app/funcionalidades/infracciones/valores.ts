@@ -19,10 +19,11 @@ export type Infraccion = Pick<
   | 'fuente_normativa'
   | 'verificado'
   | 'vigente'
+  | 'aplica'
 >;
 export type LiteralInfraccion = Pick<
   Tablas['infraccion_literales']['Row'],
-  'codigo_infraccion' | 'literal' | 'descripcion' | 'fuente_normativa' | 'verificado'
+  'codigo_infraccion' | 'literal' | 'descripcion' | 'fuente_normativa' | 'verificado' | 'aplica'
 >;
 export type ParametroAnual = Pick<
   Tablas['parametros_anuales']['Row'],

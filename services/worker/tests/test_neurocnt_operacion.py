@@ -341,7 +341,18 @@ def test_catalogo_habilitado_incluye_codigo_sin_literal_y_pares() -> None:
     assert filas == [{"codigo": "C.24", "literal": None}]
     sql = _sqls(conexiones[0])[0]
     assert "infracciones" in sql and "infraccion_literales" in sql
-    assert "vigente" in sql and "verificado" in sql
+    assert "vigente" in sql and "verificado" in sql and "aplica" in sql
+
+
+def test_catalogo_habilitado_exige_aplicabilidad_en_codigo_y_literal() -> None:
+    # Una fila vigente+verificada pero no aplicable queda fuera de la lectura; el filtro
+    # vive en el SQL de la unión y se exige tanto en el código como en cada literal.
+    repo, conexiones = _repo(filas=[])
+    assert repo.catalogo_habilitado() == []
+    sql = _sqls(conexiones[0])[0]
+    assert "i.vigente and i.verificado and i.aplica" in sql
+    assert "l.vigente and l.verificado and l.aplica and i.vigente and i.verificado and i.aplica" in sql
+    assert sql.count("i.aplica") == 2
 
 
 def test_contexto_canonico_disponible_y_ausente() -> None:

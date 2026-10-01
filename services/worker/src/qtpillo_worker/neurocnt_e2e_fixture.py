@@ -252,12 +252,12 @@ def _insertar_fuente(cur: Any, datos: DatosE2E) -> None:
     )
 
 
-_CAMPOS_CORPUS = ("descripcion", "fuente_normativa", "vigente", "verificado")
+_CAMPOS_CORPUS = ("descripcion", "fuente_normativa", "vigente", "verificado", "aplica")
 
 
 def _leer_fila_corpus(cur: Any, tabla: str, condicion: str, params: tuple) -> dict[str, Any]:
     cur.execute(
-        f"select descripcion, fuente_normativa, vigente, verificado from public.{tabla} "
+        f"select descripcion, fuente_normativa, vigente, verificado, aplica from public.{tabla} "
         f"where {condicion}",
         params,
     )

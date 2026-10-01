@@ -59,11 +59,11 @@ update public.analisis a set estado='en_proceso',
 select set_config('request.jwt.claims','{"sub":"69000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.24'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',true) from public.infracciones where codigo='C.24')),
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.24'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',true,'aplica',aplica) from public.infracciones where codigo='C.24')),
   jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.24','literal','e',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
 ));
 select set_config('request.jwt.claims','',true);
 

@@ -32,11 +32,11 @@ insert into public.fuentes_normativas(id,tipo,titulo,dominio,url_base,referencia
 select set_config('request.jwt.claims','{"sub":"19000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.24'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',true) from public.infracciones where codigo='C.24')),
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.24'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',true,'aplica',aplica) from public.infracciones where codigo='C.24')),
   jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.24','literal','e',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
 ));
 select set_config('request.jwt.claims','',true);
 create temporary table ids19 as select public.registrar_neurocnt('19000000-0000-4000-8000-000000000030','19000000-0000-4000-8000-000000000010',(select pipeline_version from public.analisis where id='19000000-0000-4000-8000-000000000030'),'test19') as ejecucion;
@@ -128,14 +128,14 @@ select throws_ok($$insert into public.clasificaciones(id,analisis_id,reporte_id,
 select set_config('request.jwt.claims','{"sub":"19000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.24','literal','e',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',verificado,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
 ));
 select throws_ok($$insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,literal,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo) select gen_random_uuid(),analisis_id,reporte_id,fuente,'C.24','e',0.80,'candidata con literal retirado',true,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo from public.clasificaciones where id='19000000-0000-4000-8000-000000000100'$$,'P0001','neurocnt_codigo_no_habilitado','un literal retirado no habilita clasificaciones nuevas');
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.24'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',verificado) from public.infracciones where codigo='C.24'))
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.24'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.24'))
 ));
 select throws_ok($$insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo) select gen_random_uuid(),analisis_id,reporte_id,fuente,'C.24',0.80,'candidata con codigo retirado',true,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo from public.clasificaciones where id='19000000-0000-4000-8000-000000000100'$$,'P0001','neurocnt_codigo_no_habilitado','un codigo retirado no habilita clasificaciones nuevas');
 select set_config('request.jwt.claims','',true);
