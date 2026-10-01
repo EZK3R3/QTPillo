@@ -110,6 +110,104 @@ def test_rejects_previously_lax_payloads(constraint, payload):
     assert not validator(constraint).is_valid(payload)
 
 
+_UID_CLIP = "5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b"
+_REPORTE_CLIP = "2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90"
+_HASH_CLIP = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+
+def _validador_clip(nombre: str) -> Draft202012Validator:
+    document = json.loads((SCHEMAS / f"{nombre}.json").read_text(encoding="utf-8"))
+    return Draft202012Validator(expand(document, document))
+
+
+def _foto_clip(n: int) -> dict:
+    return {
+        "ruta_storage": f"{_UID_CLIP}/{_REPORTE_CLIP}/{n:08d}-4a5b-4c6d-8e9f-0a1b2c3d4e5f.jpg",
+        "mime": "image/jpeg",
+        "tamano_bytes": 734211,
+        "ancho_px": 2048,
+        "alto_px": 1536,
+        "hash_cliente": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+        "orden": n,
+    }
+
+
+def _ingesta_clip_con(n_fotos: int, **mutaciones: object) -> dict:
+    payload = {
+        "reporte_id": _REPORTE_CLIP,
+        "ubicacion": {"lat": 6.2442, "lon": -75.5812},
+        "aviso_legal_id": "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+        "consentimiento_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "origen_captura": "live",
+        "clip": {
+            "ruta_storage": f"{_UID_CLIP}/{_REPORTE_CLIP}/7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f.mp4",
+            "mime": "video/mp4",
+            "tamano_bytes": 1048576,
+            "duracion_s": 5,
+            "hash_cliente": _HASH_CLIP,
+        },
+        "evidencias": [_foto_clip(n) for n in range(1, n_fotos + 1)],
+    }
+    payload.update(mutaciones)
+    return payload
+
+
+def test_clip_ingesta_valida_con_clip_y_dos_fotos() -> None:
+    _validador_clip("ingesta_clip.v1").validate(_ingesta_clip_con(2))
+
+
+def test_clip_ingesta_rechaza_cero_fotos() -> None:
+    assert not _validador_clip("ingesta_clip.v1").is_valid(_ingesta_clip_con(0))
+
+
+def test_clip_ingesta_rechaza_cuatro_fotos() -> None:
+    assert not _validador_clip("ingesta_clip.v1").is_valid(_ingesta_clip_con(4))
+
+
+def test_clip_ingesta_rechaza_sin_clip() -> None:
+    payload = _ingesta_clip_con(1)
+    del payload["clip"]
+    assert not _validador_clip("ingesta_clip.v1").is_valid(payload)
+
+
+def test_clip_ingesta_rechaza_mime_de_foto_en_el_clip() -> None:
+    payload = _ingesta_clip_con(1)
+    payload["clip"]["mime"] = "image/jpeg"
+    assert not _validador_clip("ingesta_clip.v1").is_valid(payload)
+
+
+def test_clip_ingesta_rechaza_duracion_24() -> None:
+    payload = _ingesta_clip_con(1)
+    payload["clip"]["duracion_s"] = 24
+    assert not _validador_clip("ingesta_clip.v1").is_valid(payload)
+
+
+def test_clip_recibo_valido_y_rechaza_mime_de_foto() -> None:
+    validador = _validador_clip("recibo_clip_original.v1")
+    recibo = {
+        "ruta_storage": f"{_UID_CLIP}/{_REPORTE_CLIP}/7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f.webm",
+        "sha256_servidor": _HASH_CLIP,
+        "tamano_bytes": 1048576,
+        "mime": "video/webm",
+        "recibo": "v1." + "A" * 40 + "." + "B" * 43,
+        "expira_en": "2026-10-08T12:00:00+00:00",
+    }
+    validador.validate(recibo)
+    recibo["mime"] = "image/jpeg"
+    assert not validador.is_valid(recibo)
+
+
+def test_clip_limites_valido_y_rechaza_tope_fuera_de_contrato() -> None:
+    validador = _validador_clip("limites_clip.v1")
+    limites = {"max_bytes": 33554432, "min_duracion_s": 1, "max_duracion_s": 23, "mime": ["video/mp4", "video/webm"]}
+    validador.validate(limites)
+    limites["max_bytes"] = 33554433
+    assert not validador.is_valid(limites)
+    limites["max_bytes"] = 33554432
+    limites["max_duracion_s"] = 24
+    assert not validador.is_valid(limites)
+
+
 @pytest.mark.parametrize("constraint,payload", [
     ("evidencias_exif_esquema", {"gps_lat": 6.2442, "gps_lon": -75.5812, "orientation": 1}),
     ("senales_detalle_esquema", {"similitud": 0.96, "umbral": 0.92, "confianza": 0.98}),

@@ -58,6 +58,15 @@ class RepositorioUsuario(Protocol):
         """Emite `evidencia_accedida`; errores → `evidencia_no_encontrada`, `acceso_denegado`, `motivo_invalido`."""
         ...
 
+    def crear_reporte_clip(self, usuario: Usuario, argumentos: Mapping[str, object]) -> tuple[ReporteCreadoV1, bool]:
+        """Argumentos `p_*` de `crear_reporte_clip`; devuelve `(fila, creado)`.
+
+        `creado=False` cuando la base reconoció el material ya registrado como el mismo envío
+        (idempotencia por sha256) y reemitió la fila existente. Errores conocidos → los mismos de
+        `crear_reporte` más `clip_original_invalido` y `reporte_ya_recibido`.
+        """
+        ...
+
 
 class RepositorioServicio(Protocol):
     """Conexión `qtpillo_api` (psycopg). Solo `registrar_decision` lleva los claims del JWT en su transacción."""
@@ -96,6 +105,16 @@ class RepositorioServicio(Protocol):
 
     def registrar_constancia_original(self, uid: UUID, *, sha256: str, ruta_sha256: str, tamano: int, mime: str) -> None:
         """Inserta la constancia `api.original_recibido` en `auditoria_log` (actor `sistema`, `actor_id = uid`)."""
+        ...
+
+    def constancia_clip(self, uid: UUID, ruta_sha256: str) -> str | None:
+        """sha256 registrado en la última constancia `api.clip_recibido` del uid para esa ruta; `None` si no hay."""
+        ...
+
+    def registrar_constancia_clip(
+        self, uid: UUID, *, sha256: str, ruta_sha256: str, tamano: int, mime: str, duracion_s: float
+    ) -> None:
+        """Inserta la constancia `api.clip_recibido` del clip en `auditoria_log` (actor `sistema`, `actor_id = uid`)."""
         ...
 
     def auditar(self, registro: RegistroAuditoria) -> None:

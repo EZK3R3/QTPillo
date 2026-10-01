@@ -28,6 +28,7 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from qtpillo_dominio.casos_uso.ingesta import TAMANO_MAXIMO_ORIGINAL
+from qtpillo_dominio.casos_uso.ingesta_clip import TAMANO_MAXIMO_CLIP
 
 from qtpillo_api.rutas import PREFIJO
 from qtpillo_api.rutas.errores import DETALLES_FIJOS, ProblemaHttp, respuesta_problema
@@ -36,6 +37,7 @@ MARGEN_MULTIPART = 16 * 1024
 TOPE_CUERPO_JSON = 64 * 1024
 CABECERAS_CIERRE = {"Connection": "close"}
 PATRON_ORIGINALES = re.compile(rf"^{re.escape(PREFIJO)}/reportes/[^/]+/originales/?$")
+PATRON_CLIP = re.compile(rf"^{re.escape(PREFIJO)}/reportes/[^/]+/clip/?$")
 PATRON_LONGITUD = re.compile(r"[0-9]+")
 
 
@@ -49,12 +51,16 @@ class Tope:
 
 TOPE_JSON = Tope(TOPE_CUERPO_JSON, "cuerpo_demasiado_grande")
 TOPE_ORIGINAL = Tope(TAMANO_MAXIMO_ORIGINAL + MARGEN_MULTIPART, "original_demasiado_grande")
+TOPE_CLIP = Tope(TAMANO_MAXIMO_CLIP + MARGEN_MULTIPART, "clip_demasiado_grande")
 
 
 def tope_para(metodo: str, ruta: str) -> Tope:
-    """Tope del original solo para `POST …/originales`; todo lo demás (JSON o un GET con cuerpo) usa el tope general."""
-    if metodo.upper() == "POST" and PATRON_ORIGINALES.fullmatch(ruta):
-        return TOPE_ORIGINAL
+    """Tope del original/clip solo para `POST …/originales` o `…/clip`; todo lo demas usa el tope general."""
+    if metodo.upper() == "POST":
+        if PATRON_ORIGINALES.fullmatch(ruta):
+            return TOPE_ORIGINAL
+        if PATRON_CLIP.fullmatch(ruta):
+            return TOPE_CLIP
     return TOPE_JSON
 
 
@@ -114,7 +120,9 @@ __all__ = [
     "CABECERAS_CIERRE",
     "LimiteCuerpo",
     "MARGEN_MULTIPART",
+    "PATRON_CLIP",
     "PATRON_ORIGINALES",
+    "TOPE_CLIP",
     "TOPE_CUERPO_JSON",
     "TOPE_JSON",
     "TOPE_ORIGINAL",

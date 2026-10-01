@@ -19,7 +19,8 @@ PAQUETE = 'qtpillo_contratos'
 PUBLICADOS_PY = (
     'problema.v1', 'recibo_original.v1', 'reporte_creado.v1', 'url_evidencia.v1',
     'decision_solicitud.v1', 'decision_registrada.v1', 'verificacion_expediente.v1',
-    'ingesta_reporte.v1', 'evaluacion_corrida.v1', 'contexto_reporte.v1',
+    'ingesta_reporte.v1', 'ingesta_clip.v1', 'recibo_clip_original.v1', 'limites_clip.v1',
+    'evaluacion_corrida.v1', 'contexto_reporte.v1',
     'expediente_integracion.v1', 'listado_reportes.v1', 'estadisticas_integracion.v1', 'decision_integracion.v1',
     'aviso_decision.v1',
     'escenario_integracion.v1', 'integracion_demo.v1', 'metadatos_captura.v1',

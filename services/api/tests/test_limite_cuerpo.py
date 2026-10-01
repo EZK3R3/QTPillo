@@ -14,11 +14,13 @@ import dobles_api as da
 import dobles_dominio as d
 from qtpillo_api.composicion import crear_app_para_documentacion
 from qtpillo_api.rutas.errores import DETALLES_FIJOS
-from qtpillo_api.seguridad.cuerpo import MARGEN_MULTIPART, TOPE_JSON, TOPE_ORIGINAL, longitud_declarada, ruta_de, tope_para
+from qtpillo_api.seguridad.cuerpo import MARGEN_MULTIPART, TOPE_CLIP, TOPE_JSON, TOPE_ORIGINAL, longitud_declarada, ruta_de, tope_para
 from qtpillo_contratos import ReporteCreadoV1
 from qtpillo_dominio.casos_uso.ingesta import TAMANO_MAXIMO_ORIGINAL
+from qtpillo_dominio.casos_uso.ingesta_clip import TAMANO_MAXIMO_CLIP
 
 RUTA_ORIGINALES = f"/v1/reportes/{d.REPORTE_ID}/originales"
+RUTA_CLIP = f"/v1/reportes/{d.REPORTE_ID}/clip"
 RUTA_REPORTES = "/v1/reportes"
 RUTA_DECISIONES = f"/v1/reportes/{d.REPORTE_ID}/decisiones"
 RUTA_ASISTENTE = "/v1/asistente/respuestas"
@@ -195,20 +197,24 @@ def test_la_segunda_barrera_del_dominio_sigue_activa_entre_el_maximo_y_el_tope(c
 
 def test_tope_para_clasifica_las_rutas_del_openapi_y_los_post_declaran_el_413() -> None:
     documento = crear_app_para_documentacion().openapi()
+    topes_por_operacion = {"recibirOriginal": TOPE_ORIGINAL, "recibirClip": TOPE_CLIP}
     for ruta, operaciones in documento["paths"].items():
         concreta = re.sub(r"\{[^}]+\}", str(uuid4()), ruta)
         for metodo, operacion in operaciones.items():
-            esperado = TOPE_ORIGINAL if operacion["operationId"] == "recibirOriginal" else TOPE_JSON
+            esperado = topes_por_operacion.get(operacion["operationId"], TOPE_JSON)
             assert tope_para(metodo, concreta) is esperado, (metodo, ruta)
             if metodo == "post":
                 assert "413" in operacion["responses"], (ruta, metodo)
                 assert esperado.code in operacion["responses"]["413"]["description"]
     assert tope_para("GET", RUTA_ORIGINALES) is TOPE_JSON and tope_para("POST", RUTA_ORIGINALES + "/") is TOPE_ORIGINAL
+    assert tope_para("GET", RUTA_CLIP) is TOPE_JSON and tope_para("POST", RUTA_CLIP + "/") is TOPE_CLIP
     assert TOPE_ORIGINAL.maximo == TAMANO_MAXIMO_ORIGINAL + MARGEN_MULTIPART == 1_589_248 and TOPE_JSON.maximo == 65_536
+    assert TOPE_CLIP.maximo == TAMANO_MAXIMO_CLIP + MARGEN_MULTIPART and TOPE_CLIP.code == "clip_demasiado_grande"
 
 
 def test_los_detalles_fijos_citan_los_topes_vigentes() -> None:
     assert str(TAMANO_MAXIMO_ORIGINAL) in DETALLES_FIJOS["original_demasiado_grande"]
+    assert str(TAMANO_MAXIMO_CLIP) in DETALLES_FIJOS["clip_demasiado_grande"]
     assert str(TOPE_JSON.maximo) in DETALLES_FIJOS["cuerpo_demasiado_grande"]
 
 

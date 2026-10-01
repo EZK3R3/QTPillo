@@ -36,7 +36,7 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
   and not (r.rol='anon' and p.proname in ('registrar_eventos_uso'))
   and not (r.rol='authenticated' and p.proname in ('app_rol','app_es_validador',
     'app_es_anonimo','perfil_por_id','registrar_acceso_evidencia',
-    'neurocnt_url_permitida','crear_reporte','publicar_perfil',
+    'neurocnt_url_permitida','crear_reporte','crear_reporte_clip','publicar_perfil',
     'app_es_administrador','mis_reportes','registrar_evaluacion_corrida',
     'retirar_evaluacion_corrida','evaluaciones_serie','evaluaciones_ultima',
     'mapa_calor_reportes','serie_reportes','crear_cliente_integracion',

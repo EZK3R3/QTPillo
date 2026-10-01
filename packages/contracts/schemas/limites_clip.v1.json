@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/limites_clip.v1.json",
+  "title": "limites_clip.v1",
+  "description": "Contrato unico del clip de video. La PWA reduce ANTES de subir: el original es exactamente el archivo subido y su sha256 cubre esos bytes, no una version recomprimida por el servidor. Debe coincidir con el file_size_limit y los MIME del bucket evidencias-clips-originales. No amplia los limites de limites_captura.v1 (fotos), que siguen intactos.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["max_bytes", "min_duracion_s", "max_duracion_s", "mime"],
+  "properties": {
+    "max_bytes": { "type": "integer", "minimum": 1, "maximum": 33554432 },
+    "min_duracion_s": { "type": "integer", "minimum": 1, "maximum": 23 },
+    "max_duracion_s": { "type": "integer", "minimum": 1, "maximum": 23 },
+    "mime": { "type": "array", "items": { "type": "string", "enum": ["video/mp4", "video/webm"] } }
+  }
+}

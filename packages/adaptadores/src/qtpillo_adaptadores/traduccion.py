@@ -29,6 +29,9 @@ LISTA_CREAR_REPORTE: ListaBlanca = {
     "metadatos_incoherentes": ("metadatos_incoherentes", "invalido"),
     "consentimiento_invalido": ("consentimiento_invalido", "invalido"),
     "aviso_legal_no_vigente": ("aviso_legal_no_vigente", "invalido"),
+    # Ingesta del clip (lote 121): la idempotencia se verifica por material, nunca por un 409 a ciegas.
+    "reporte_ya_recibido": ("reporte_ya_recibido", "conflicto"),
+    "clip_original_invalido": ("clip_original_invalido", "invalido"),
 }
 LISTA_ACCESO_EVIDENCIA: ListaBlanca = {
     "evidencia_inexistente": ("evidencia_no_encontrada", "no_encontrado"),

@@ -17,6 +17,7 @@ from urllib.parse import quote
 import httpx
 
 from qtpillo_dominio.casos_uso.evidencias import BUCKET_ORIGINALES, BUCKETS_EVIDENCIAS
+from qtpillo_dominio.casos_uso.ingesta_clip import BUCKET_CLIPS_ORIGINALES
 from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.identidad import Usuario
 from qtpillo_dominio.puertos import ResultadoSubida
@@ -48,9 +49,10 @@ class AlmacenStorage:
         self._cliente = cliente or httpx.Client(timeout=TIMEOUT_SUBIDA)
 
     def subir(self, usuario: Usuario, ruta: str, contenido: bytes, mime: str) -> ResultadoSubida:
+        bucket = BUCKET_CLIPS_ORIGINALES if mime.startswith("video/") else BUCKET_ORIGINALES
         try:
             respuesta = self._cliente.post(
-                f"{self._url}/storage/v1/object/{BUCKET_ORIGINALES}/{_ruta_segura(ruta)}",
+                f"{self._url}/storage/v1/object/{bucket}/{_ruta_segura(ruta)}",
                 content=contenido,
                 headers={
                     "Authorization": f"Bearer {usuario.jwt}",

@@ -92,6 +92,16 @@ class RepositorioPostgrest:
         except ValidationError as exc:
             raise ErrorDominio("respuesta_invalida", "dependencia") from exc
 
+    def crear_reporte_clip(self, usuario: Usuario, argumentos: Mapping[str, object]) -> tuple[ReporteCreadoV1, bool]:
+        """`rpc/crear_reporte_clip`; `creado=False` cuando la base reconoció el mismo material (ya_recibido)."""
+        fila = self._rpc(
+            usuario, "crear_reporte_clip", argumentos, lista=LISTA_CREAR_REPORTE, code_duplicado="reporte_ya_recibido"
+        )
+        try:
+            return ReporteCreadoV1.model_validate(dict(fila)), not bool(fila.get("ya_recibido"))
+        except ValidationError as exc:
+            raise ErrorDominio("respuesta_invalida", "dependencia") from exc
+
     def registrar_acceso_evidencia(self, usuario: Usuario, evidencia_id: UUID, motivo: str | None) -> AccesoEvidencia:
         fila = self._rpc(
             usuario,

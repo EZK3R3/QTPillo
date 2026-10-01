@@ -2680,9 +2680,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
-            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
-            | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
         '500':
           content:
             application/problem+json:

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/recibo_clip_original.v1.json",
+  "title": "recibo_clip_original.v1",
+  "description": "Constancia de los bytes del clip original recibidos por la API en el bucket evidencias-clips-originales; HMAC vigente siete días. Espejo de recibo_original.v1 con los MIME de video y el tope de limites_clip.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ruta_storage",
+    "sha256_servidor",
+    "tamano_bytes",
+    "mime",
+    "recibo",
+    "expira_en"
+  ],
+  "properties": {
+    "ruta_storage": {
+      "description": "Clave del objeto en evidencias-clips-originales: <uid>/<reporte_id>/<clip_uuid>.<ext>. crear_reporte_clip comprueba que cuelgue de auth.uid()/<reporte_id>/.",
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp4|webm)$"
+    },
+    "sha256_servidor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "tamano_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 33554432
+    },
+    "mime": {
+      "type": "string",
+      "enum": [
+        "video/mp4",
+        "video/webm"
+      ]
+    },
+    "recibo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 648,
+      "pattern": "^v1\\.[A-Za-z0-9_-]{20,600}\\.[A-Za-z0-9_-]{43}$"
+    },
+    "expira_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "format": "date-time"
+    }
+  }
+}

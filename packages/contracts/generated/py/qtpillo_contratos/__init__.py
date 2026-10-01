@@ -9,6 +9,9 @@ from .decision_solicitud_v1 import DecisionSolicitudV1 as DecisionSolicitudV1
 from .decision_registrada_v1 import DecisionRegistradaV1 as DecisionRegistradaV1
 from .verificacion_expediente_v1 import VerificacionExpedienteV1 as VerificacionExpedienteV1
 from .ingesta_reporte_v1 import IngestaReporteV1 as IngestaReporteV1
+from .ingesta_clip_v1 import IngestaClipV1 as IngestaClipV1
+from .recibo_clip_original_v1 import ReciboClipOriginalV1 as ReciboClipOriginalV1
+from .limites_clip_v1 import LimitesClipV1 as LimitesClipV1
 from .evaluacion_corrida_v1 import EvaluacionCorridaV1 as EvaluacionCorridaV1
 from .contexto_reporte_v1 import ContextoReporteV1 as ContextoReporteV1
 from .expediente_integracion_v1 import ExpedienteIntegracionV1 as ExpedienteIntegracionV1

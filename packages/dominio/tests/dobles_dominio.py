@@ -44,6 +44,10 @@ JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 120
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 120
 WEBP = b"RIFF" + b"\x10\x00\x00\x00" + b"WEBP" + b"VP8 " + b"\x00" * 120
 HEIC = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 120
+MP4 = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 120
+WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 120
+NOMBRE_CLIP = "77777777-7777-4777-8777-777777777777.mp4"
+RUTA_CLIP = f"{UID}/{REPORTE_ID}/{NOMBRE_CLIP}"
 
 
 def sha256_hex(datos: bytes) -> str:
@@ -120,6 +124,7 @@ class AuditorFalso:
 @dataclass
 class RepositorioUsuarioFalso:
     reporte_creado: ReporteCreadoV1 | Exception | None = None
+    reporte_clip: tuple[ReporteCreadoV1, bool] | Exception | None = None
     acceso: AccesoEvidencia | Exception | None = None
     llamadas: list[tuple] = field(default_factory=list)
     orden: list[str] = field(default_factory=list)
@@ -130,6 +135,13 @@ class RepositorioUsuarioFalso:
             raise self.reporte_creado
         assert self.reporte_creado is not None
         return self.reporte_creado
+
+    def crear_reporte_clip(self, usuario: Usuario, argumentos: dict) -> tuple[ReporteCreadoV1, bool]:
+        self.llamadas.append(("crear_reporte_clip", usuario, argumentos))
+        if isinstance(self.reporte_clip, Exception):
+            raise self.reporte_clip
+        assert self.reporte_clip is not None
+        return self.reporte_clip
 
     def registrar_acceso_evidencia(self, usuario: Usuario, evidencia_id: UUID, motivo: str | None) -> AccesoEvidencia:
         self.llamadas.append(("registrar_acceso_evidencia", usuario, evidencia_id, motivo))
@@ -190,8 +202,11 @@ class RepositorioServicioFalso:
     """Conexión `qtpillo_api` simulada. Los `fallo_*` se lanzan tal cual; `None` = éxito."""
 
     constancias: dict[tuple[UUID, str], str] = field(default_factory=dict)
+    constancias_clip: dict[tuple[UUID, str], str] = field(default_factory=dict)
     fallo_constancia: Exception | None = None
     fallo_consulta_constancia: Exception | None = None
+    fallo_constancia_clip: Exception | None = None
+    fallo_consulta_constancia_clip: Exception | None = None
     decision: DecisionBase | Exception | None = None
     expediente: dict | Exception | None = None
     cliente: ClienteIntegracion | None = None
@@ -376,6 +391,20 @@ class RepositorioServicioFalso:
             raise self.fallo_constancia
         self.constancias[(uid, ruta_sha256)] = sha256
 
+    def constancia_clip(self, uid: UUID, ruta_sha256: str) -> str | None:
+        self.llamadas.append("constancia_clip")
+        if self.fallo_consulta_constancia_clip is not None:
+            raise self.fallo_consulta_constancia_clip
+        return self.constancias_clip.get((uid, ruta_sha256))
+
+    def registrar_constancia_clip(
+        self, uid: UUID, *, sha256: str, ruta_sha256: str, tamano: int, mime: str, duracion_s: float
+    ) -> None:
+        self.llamadas.append("registrar_constancia_clip")
+        if self.fallo_constancia_clip is not None:
+            raise self.fallo_constancia_clip
+        self.constancias_clip[(uid, ruta_sha256)] = sha256
+
     def auditar(self, registro: RegistroAuditoria) -> None:
         self.llamadas.append("auditar")
         self.auditorias.append(registro)
@@ -484,6 +513,45 @@ def evidencia_ingesta(ruta: str = RUTA, tamano: int = len(JPEG), mime: str = "im
     }
 
 
+def clip_ingesta(
+    ruta: str = RUTA_CLIP,
+    tamano: int | None = None,
+    mime: str = "video/mp4",
+    duracion_s: float = 5.0,
+    contenido: bytes = MP4,
+) -> dict:
+    """Objeto `clip` de `ingesta_clip.v1` coherente con los bytes dados."""
+    return {
+        "ruta_storage": ruta,
+        "mime": mime,
+        "tamano_bytes": len(contenido) if tamano is None else tamano,
+        "duracion_s": duracion_s,
+        "hash_cliente": sha256_hex(contenido),
+    }
+
+
+def cuerpo_ingesta_clip(*evidencias: dict, clip: dict | None = None, **overrides: object) -> dict:
+    """Payload `ingesta_clip.v1`: clip + 1-3 fotos, heredando los campos de `ingesta_reporte.v1`."""
+    if not evidencias:
+        evidencias = (evidencia_ingesta(),)
+    cuerpo = cuerpo_ingesta(*evidencias)
+    cuerpo["clip"] = clip if clip is not None else clip_ingesta()
+    cuerpo.update(overrides)
+    return cuerpo
+
+
+def datos_recibo_clip(
+    *,
+    uid: UUID = UID,
+    ruta: str = RUTA_CLIP,
+    contenido: bytes = MP4,
+    mime: str = "video/mp4",
+    tamano: int | None = None,
+    expira_en: datetime | None = None,
+) -> DatosRecibo:
+    return datos_recibo(uid=uid, ruta=ruta, contenido=contenido, mime=mime, tamano=tamano, expira_en=expira_en)
+
+
 def datos_recibo(
     *,
     uid: UUID = UID,
@@ -523,13 +591,20 @@ __all__ = [
     "HEIC",
     "HUELLA_CLAVE",
     "JPEG",
+    "MP4",
     "NOMBRE",
+    "NOMBRE_CLIP",
     "OTRO_UID",
     "PNG",
     "REPORTE_ID",
     "RUTA",
+    "RUTA_CLIP",
     "SELLO_ID",
     "UID",
+    "WEBM",
     "WEBP",
+    "clip_ingesta",
+    "cuerpo_ingesta_clip",
+    "datos_recibo_clip",
     "uuid4",
 ]
