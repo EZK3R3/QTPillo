@@ -80,7 +80,7 @@ select is(array_length(enum_range(null::public.estado_analisis), 1), 6,
 select ok('incompleto' = any (enum_range(null::public.estado_analisis)::text[]),
   'estado_analisis incluye incompleto: pipeline entero sin poder decidir es un incidente distinto de reventar');
 select is(array_length(enum_range(null::public.familia_senal), 1), 11, 'familia_senal: 11 familias');
-select is(array_length(enum_range(null::public.etapa_analisis), 1), 16, 'etapa_analisis: 16 etapas');
+select is(array_length(enum_range(null::public.etapa_analisis), 1), 17, 'etapa_analisis: 17 etapas, incluida comparador_vehiculo (lote 116)');
 select is(array_length(enum_range(null::public.accion_custodia), 1), 23,
   'accion_custodia: los 23 hechos encadenables');
 select is(enum_range(null::public.politica_senal)::text[], array['bloqueante','degradante','informativa'],

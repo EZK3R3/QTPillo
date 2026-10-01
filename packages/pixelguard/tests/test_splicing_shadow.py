@@ -112,6 +112,18 @@ def perfil_v13() -> dict:
     return payload
 
 
+def perfil_v14() -> dict:
+    """Perfil v14 (pipeline v10): clon de v13 con la etapa runt activada.
+
+    La migración 117 clona el pipeline v10 vigente de v13, por lo que la
+    compuerta de splicing conserva la forma amplia (clave ausente). La clave
+    nueva debe estar en la allowlist explícita del loader.
+    """
+    payload = perfil_v13()
+    payload["clave"] = "perfil-2026-09-v14"
+    return payload
+
+
 def _productores_splicing(embeddings, invocaciones):
     def duplicados(ctxs):
         return {
@@ -504,6 +516,51 @@ class TestPerfilV13CompuertaAmplia:
         assert por_etapa["splicing"]["estado"] == "ok"
         assert len(invocaciones) == 1
         assert len(invocaciones[0]) == 3
+
+
+class TestPerfilV14CompuertaAmpliaClon:
+    """v14 clona el pipeline de v13 (migración 117) y conserva la compuerta amplia."""
+
+    def test_v14_clon_carga_con_compuerta_ausente(self):
+        # Costura productiva: el loader de run.sh rechazaba el perfil vigente v14
+        # con `PerfilInvalido: perfil.pipeline.compuertas.splicing: exactamente
+        # embedding_near_dup gte near_dup_umbral` por no estar en la allowlist.
+        perfil = cargar_perfil(perfil_v14())
+        assert perfil.clave == "perfil-2026-09-v14"
+        assert perfil.splicing is not None
+        assert perfil.splicing["modo"] == "shadow"
+        assert "splicing" not in perfil.compuertas
+        assert perfil.splicing["timeout_ms_por_evidencia"] == 150000
+        assert perfil.splicing["timeout_ms_corrida"] == 450000
+
+    def test_v14_amplia_ejecuta_sin_near_dup(self):
+        perfil = cargar_perfil(perfil_v14())
+        invocaciones: list = []
+        prods = _productores_splicing([0.10, 0.20, 0.30], invocaciones)
+        ctxs = {eid: {"original": b"x", "near_duplicates": []} for eid in EV}
+        etapas, _, _, _ = ejecutar_pipeline(perfil, prods, ctxs)
+        por_etapa = {e["etapa"]: e for e in etapas}
+        assert por_etapa["splicing"]["estado"] == "ok"
+        assert len(invocaciones) == 1
+        assert len(invocaciones[0]) == 3
+
+    def test_v14_rechaza_compuerta_presente_vacia(self):
+        payload = perfil_v14()
+        payload["pipeline"]["compuertas"] = {"splicing": {}}
+        with pytest.raises(PerfilInvalido, match="splicing"):
+            cargar_perfil(payload)
+
+    def test_v14_rechaza_compuerta_legacy(self):
+        payload = perfil_v14()
+        payload["pipeline"]["compuertas"] = {
+            "splicing": {
+                "todas": [
+                    {"clave": "embedding_near_dup", "operador": "gte", "valor": 0.92}
+                ]
+            }
+        }
+        with pytest.raises(PerfilInvalido, match="splicing"):
+            cargar_perfil(payload)
 
 
 class TestTaxonomiaEdicionSitio:

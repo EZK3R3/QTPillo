@@ -30,6 +30,7 @@ from ..adaptadores.inferencia.runt_mock import (
     generar_respuesta_cruda,
     normalizar_ficha,
     normalizar_placa_simulada,
+    seleccionar_caso_runt,
 )
 from ..adaptadores.fuentes.integridad import (
     AccesoTransitorio,
@@ -1213,12 +1214,18 @@ def _aplicar_runt(
     trabajo: dict[str, Any],
     redacciones_por_id: dict[str, dict[str, Any]],
     perfil: Any,
+    caso: str | None = None,
 ) -> list[dict[str, Any]]:
     """Reemplaza la etapa ``runt`` por la del puente simulado.
 
     Solo se invoca con el productor RUNT declarado y en modo ``mock``; añade la
     etapa si el perfil no la listara. Reemplazo, nunca duplicado (una etapa por
     etapa: ``analisis_etapas_uq``).
+
+    Sin ``caso`` explícito (``None``) el caso sale del sorteo reproducible por
+    placa+semilla (``pool_auto``); un ``caso`` explícito —incluido
+    ``'coincidencia'``— se respeta literal. Las métricas declaran ``pool_auto`` y
+    ``caso_auto`` con valores cerrados, sin acarrear la placa.
     """
     lista = list(etapas or [])
     orden = 11
@@ -1240,10 +1247,20 @@ def _aplicar_runt(
     except (TypeError, ValueError):
         semilla = 0
     placa = _placa_legible_runt(redacciones_por_id)
+    # Sin caso explícito el sorteo solo puede correr con placa legible; sin placa
+    # la etapa igual queda omitida, así que el caso resuelto es irrelevante.
+    caso_auto = caso is None and placa is not None
+    if caso is None:
+        caso_resuelto = seleccionar_caso_runt(placa, semilla) if placa is not None else CASO_DEFAULT
+    else:
+        caso_resuelto = caso
     registro = coordinar_runt(
         deps, trabajo.get("reporte_id"), placa, placa is not None, semilla,
-        CASO_DEFAULT, orden=orden,
+        caso_resuelto, orden=orden,
     )
+    if isinstance(registro.get("metricas"), dict):
+        registro["metricas"]["pool_auto"] = True
+        registro["metricas"]["caso_auto"] = caso_auto
     for indice, item in enumerate(lista):
         if isinstance(item, dict) and item.get("etapa") == "runt":
             lista[indice] = registro

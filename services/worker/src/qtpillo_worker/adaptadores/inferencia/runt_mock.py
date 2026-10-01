@@ -44,6 +44,17 @@ CASOS_RUNT: tuple[str, ...] = (
 )
 CASO_DEFAULT = "coincidencia"
 
+#: Los cinco casos de ÉXITO del sorteo automático (orden fijo, sin PII). El modo
+#: auto nunca elige ``placa_no_encontrada`` ni ``proveedor_caido``: esos casos de
+#: fallo solo se alcanzan por selección explícita o en pruebas.
+POOL_AUTO_RUNT: tuple[str, ...] = (
+    "coincidencia",
+    "color_discrepante",
+    "clase_discrepante",
+    "atributo_ausente",
+    "ficha_antigua",
+)
+
 #: Listas sintéticas cerradas. Nombres y valores [No verificado] respecto de un
 #: proveedor real; solo alimentan el exercício de la frontera crudo→ficha.
 MARCAS_MOCK: tuple[str, ...] = ("CHEVROLET", "RENAULT", "TOYOTA", "MAZDA", "KIA")
@@ -118,6 +129,27 @@ def normalizar_placa_simulada(texto: Any) -> str | None:
         return None
     candidato = re.sub(r"[\s\-]", "", texto.upper())
     return candidato if _PLACA_RE.match(candidato) else None
+
+
+def seleccionar_caso_runt(placa: str, semilla: int) -> str:
+    """Elige uno de los cinco casos de éxito de forma reproducible por placa+semilla.
+
+    Función pura y sin I/O: la misma ``(placa, semilla)`` siempre devuelve el
+    mismo caso, así que dos corridas del mismo reporte (misma placa, misma
+    ``RUNT_SEMILLA``) consultan el mismo caso y obtienen idéntica respuesta. Cambiar
+    la semilla puede cambiar el caso elegido, nunca la reproducibilidad.
+
+    La placa se normaliza con ``normalizar_placa_simulada``; una placa ilegible no
+    entra al sorteo (``ValueError('placa_no_legible')``). Los casos de fallo
+    (``placa_no_encontrada`` y ``proveedor_caido``) quedan FUERA del sorteo.
+    """
+    placa_norm = normalizar_placa_simulada(placa)
+    if placa_norm is None:
+        raise ValueError("placa_no_legible")
+    semilla_int = _entero(semilla)
+    digest = hashlib.sha256(f"{semilla_int}:{placa_norm}".encode("utf-8")).digest()
+    indice = int.from_bytes(digest[:8], "big") % len(POOL_AUTO_RUNT)
+    return POOL_AUTO_RUNT[indice]
 
 
 def _texto_mock(gen: random.Random, prefijo: str, largo: int, digitos: bool = False) -> str:
@@ -388,7 +420,9 @@ def productor_runt_mock(
         contexto = contexto if isinstance(contexto, dict) else {}
         placa = normalizar_placa_simulada(contexto.get("placa"))
         semilla = _entero(contexto.get("semilla"))
-        caso = str(contexto.get("caso") or CASO_DEFAULT)
+        # El sentinel del modo auto es la AUSENCIA de `caso`: `CASO_DEFAULT`
+        # ('coincidencia') es un valor explícito válido y se respeta literal.
+        caso_explicito = contexto.get("caso")
         if placa is None:
             mediciones[evidencia_id] = [_medicion(
                 estado="omitida", contexto=contexto, motivo_omision="dato_ausente",
@@ -397,10 +431,16 @@ def productor_runt_mock(
                     "estado_detector": "omitida", "causa": "dato_ausente",
                     "productor_id": PRODUCTOR_RUNT_MOCK,
                     "revision": RUNT_REVISION, "fuente": FUENTE_RUNT_MOCK,
-                    "simulado": True, "caso": caso,
+                    "simulado": True,
+                    "caso": str(caso_explicito or CASO_DEFAULT),
+                    "caso_auto": False,
                 },
             )]
             continue
+        # Sin caso explícito, el caso sale del sorteo reproducible por placa+semilla.
+        caso_auto = not caso_explicito
+        caso = (seleccionar_caso_runt(placa, semilla) if caso_auto
+                else str(caso_explicito))
         cruda = generar_respuesta_cruda(placa, semilla, caso)
         ficha = normalizar_ficha(cruda)
         sin_resultado = bool(cruda.get("sin_resultado"))
@@ -422,6 +462,7 @@ def productor_runt_mock(
                 "fuente": FUENTE_RUNT_MOCK,
                 "simulado": True,
                 "caso": caso,
+                "caso_auto": caso_auto,
                 "resultado": resultado,
             },
         )]
@@ -433,6 +474,7 @@ def productor_runt_mock(
         "metricas": {
             "fuente": FUENTE_RUNT_MOCK,
             "simulado": True,
+            "pool_auto": True,
             "evidencias_evaluadas": evaluadas,
             "revision_modelo": RUNT_REVISION,
         },
@@ -484,6 +526,7 @@ __all__ = [
     "FAMILIA_RUNT_FICHA",
     "FUENTE_RUNT_MOCK",
     "MODELO_RUNT_MOCK",
+    "POOL_AUTO_RUNT",
     "PRODUCTOR_RUNT_MOCK",
     "RUNT_REVISION",
     "RuntMockError",
@@ -493,4 +536,5 @@ __all__ = [
     "normalizar_placa_simulada",
     "productor_runt_desactivado",
     "productor_runt_mock",
+    "seleccionar_caso_runt",
 ]

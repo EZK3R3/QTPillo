@@ -1,16 +1,18 @@
 -- =============================================================================
 -- QTPillo · test 106 · perfil v13 con la compuerta de splicing amplia en shadow
 -- Cubre la migracion forward 106: clon del perfil vigente y CHECK extendido · valida lote 106
--- Garantia: v13 queda como unico perfil vigente sobre pipeline v10 con la compuerta de
--- splicing ausente (amplia), los topes 150000/450000 intactos, las cuatro senales
--- shadow degradantes, el perfil reemplazado retirado con su compuerta legacy, y el
--- CHECK de etiquetas_splicing admite edicion_sitio manual sin romper splicing/copy_move
+-- Garantia: v13 se publica sobre pipeline v10 con la compuerta de splicing ausente
+-- (amplia), los topes 150000/450000 intactos, las cuatro senales shadow degradantes, el
+-- perfil reemplazado retirado con su compuerta legacy, y el CHECK de etiquetas_splicing
+-- admite edicion_sitio manual sin romper splicing/copy_move. Tras la migracion 117
+-- (activacion RUNT) el vigente es v14: v13 queda retirado con la vigencia cerrada,
+-- conservando su pipeline y su compuerta legacy
 -- =============================================================================
 begin;
 select plan(24);
 select ok(exists (select 1 from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v13'), 'perfil v13 publicado');
 select is((select count(*)::int from antifraude.perfiles_ejecucion where estado = 'vigente'), 1, 'un solo perfil vigente');
-select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), 'perfil-2026-09-v13', 'v13 es el perfil vigente');
+select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), 'perfil-2026-09-v14', 'v14 es el perfil vigente (el v13 quedo retirado por la 117)');
 select is(((select cp.valor from antifraude.perfiles_ejecucion p join public.configuraciones cp on cp.id = p.configuracion_pipeline_id where p.clave = 'perfil-2026-09-v13') ->> 'version'), 'v10', 'v13 declara pipeline v10');
 select ok(((select cp.valor from antifraude.perfiles_ejecucion p join public.configuraciones cp on cp.id = p.configuracion_pipeline_id where p.clave = 'perfil-2026-09-v13') #>> '{compuertas,splicing}') is null, 'la compuerta de splicing esta ausente (amplia)');
 select is(((select cp.valor from antifraude.perfiles_ejecucion p join public.configuraciones cp on cp.id = p.configuracion_pipeline_id where p.clave = 'perfil-2026-09-v13') #>> '{splicing,modo}'), 'shadow', 'splicing queda en shadow');
