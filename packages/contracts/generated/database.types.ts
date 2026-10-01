@@ -4075,7 +4075,12 @@ export type Database = {
       vehiculos_reporte: {
         Row: {
           bbox: Json
+          clase_obs: string | null
+          clase_obs_conf: number | null
           color: string | null
+          color_obs: string | null
+          color_obs_conf: number | null
+          comparacion_vehiculo: Json | null
           consulta_fallida: boolean
           creado_en: string
           es_objetivo: boolean
@@ -4083,6 +4088,8 @@ export type Database = {
           id: string
           intento_estado: string
           marca: string | null
+          marca_obs: string | null
+          marca_obs_conf: number | null
           modelo_ocr_id: string | null
           placa: string | null
           placa_confianza: number | null
@@ -4094,7 +4101,12 @@ export type Database = {
         }
         Insert: {
           bbox: Json
+          clase_obs?: string | null
+          clase_obs_conf?: number | null
           color?: string | null
+          color_obs?: string | null
+          color_obs_conf?: number | null
+          comparacion_vehiculo?: Json | null
           consulta_fallida?: boolean
           creado_en?: string
           es_objetivo?: boolean
@@ -4102,6 +4114,8 @@ export type Database = {
           id?: string
           intento_estado?: string
           marca?: string | null
+          marca_obs?: string | null
+          marca_obs_conf?: number | null
           modelo_ocr_id?: string | null
           placa?: string | null
           placa_confianza?: number | null
@@ -4113,7 +4127,12 @@ export type Database = {
         }
         Update: {
           bbox?: Json
+          clase_obs?: string | null
+          clase_obs_conf?: number | null
           color?: string | null
+          color_obs?: string | null
+          color_obs_conf?: number | null
+          comparacion_vehiculo?: Json | null
           consulta_fallida?: boolean
           creado_en?: string
           es_objetivo?: boolean
@@ -4121,6 +4140,8 @@ export type Database = {
           id?: string
           intento_estado?: string
           marca?: string | null
+          marca_obs?: string | null
+          marca_obs_conf?: number | null
           modelo_ocr_id?: string | null
           placa?: string | null
           placa_confianza?: number | null
@@ -5561,6 +5582,7 @@ export type Database = {
         | "embeddings"
         | "miniatura"
         | "score"
+        | "comparador_vehiculo"
       familia_senal:
         | "metadatos"
         | "gps_hora"
@@ -5874,6 +5896,7 @@ export const Constants = {
         "embeddings",
         "miniatura",
         "score",
+        "comparador_vehiculo",
       ],
       familia_senal: [
         "metadatos",

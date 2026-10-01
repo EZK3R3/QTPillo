@@ -128,7 +128,7 @@ export interface ResultadoAntifraudeV1 {
   probabilidad_fraude: null | number;
   /**
    * @minItems 1
-   * @maxItems 16
+   * @maxItems 17
    */
   etapas: {
     etapa:
@@ -147,7 +147,8 @@ export interface ResultadoAntifraudeV1 {
       | "clasificacion_vlm"
       | "embeddings"
       | "miniatura"
-      | "score";
+      | "score"
+      | "comparador_vehiculo";
     /**
      * Posicion real en esta corrida; el enum no ordena.
      */

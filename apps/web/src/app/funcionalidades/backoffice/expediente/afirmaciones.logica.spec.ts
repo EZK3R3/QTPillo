@@ -1,7 +1,17 @@
 import { scoreCardSintetica } from '../../../compartido/ui/score-card.fixtures';
 import { leerGuardrails } from '../propuestas.logica';
 import { HECHOS, ORIGINAL, PICO_PLACA, REPORTE, SCORE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
-import { SIN_PROPUESTA, comparacionDeTipos, lineaPicoPlaca, objetivosAfirmaciones, tarjetasAfirmacion, type TarjetaAfirmacion, type TipoTarjeta } from './afirmaciones.logica';
+import {
+  SIN_PROPUESTA,
+  afirmacionRegistro,
+  comparacionDeTipos,
+  lineaPicoPlaca,
+  objetivosAfirmaciones,
+  tarjetasAfirmacion,
+  type TarjetaAfirmacion,
+  type TipoTarjeta,
+} from './afirmaciones.logica';
+import type { ComparacionVehiculo } from './comparacion-vehiculo.logica';
 import { explicarPicoPlaca } from './picoplaca.logica';
 
 /**
@@ -101,6 +111,28 @@ describe('tarjetasAfirmacion', () => {
     expect(verificando.afirmaciones[2]?.descripcion).toBe('Verificando en este navegador');
     const comprobada = porTipo(tarjetasAfirmacion({ ...base, custodia }, { 3: { estado: 'valida', kid: 'k', huella: 'h', motor: null } }, null), 'cadena');
     expect(comprobada.afirmaciones[2]).toMatchObject({ valor: '1 de 1', descripcion: 'Comprobadas en este navegador', tono: 'ok' });
+  });
+
+  it('comparación registral en una línea: lo que difiere, coincide o sin cotejo; la ficha simulada se dice', () => {
+    const comparacion = (color: 'coincide' | 'discrepa' | 'indeterminado', marca: 'coincide' | 'discrepa' | 'indeterminado', fuente = 'mock'): ComparacionVehiculo => ({
+      color: { observado: 'rojo', registral: color === 'coincide' ? 'rojo' : 'blanco', resultado: color },
+      marca: { observado: marca === 'indeterminado' ? null : 'Mazda', registral: marca === 'discrepa' ? 'Renault' : 'Mazda', resultado: marca },
+      clase: null,
+      fuente_ficha: fuente,
+    });
+    expect(afirmacionRegistro(null)).toBeNull();
+    expect(afirmacionRegistro(comparacion('discrepa', 'discrepa'))).toMatchObject({
+      clave: 'registro',
+      valor: 'Color: rojo ≠ blanco · Marca: Mazda ≠ Renault',
+      descripcion: 'Observado frente al registro simulado: revisa la evidencia; no demuestra falsedad',
+      tono: 'aviso',
+      objetivo: null,
+    });
+    expect(afirmacionRegistro(comparacion('coincide', 'indeterminado', 'runt'))).toMatchObject({ valor: 'Coincide con el registro', descripcion: 'Color (registro)', tono: 'ok' });
+    expect(afirmacionRegistro(comparacion('indeterminado', 'indeterminado'))).toMatchObject({ valor: 'Sin cotejo registral', tono: 'neutro' });
+    const conRegistro = porTipo(tarjetasAfirmacion(expedienteCompleto({ vehiculos: [{ ...VEHICULO, comparacionVehiculo: comparacion('discrepa', 'coincide') }] }), {}, null), 'vehiculo');
+    expect(conRegistro.afirmaciones.map((a) => a.clave)).toEqual(['tipo', 'placa', 'registro']);
+    expect(conRegistro.afirmaciones[2]?.valor).toBe('Color: rojo ≠ blanco');
   });
 
   it('hechos clave con su objetivo; sin hechos o sin lectura, mensaje honesto', () => {

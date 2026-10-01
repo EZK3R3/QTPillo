@@ -110,7 +110,7 @@ la misma lista de patrones sobre `relato_ciudadano.texto` (referencia
 candidata cubre también la copia del relato a `explicacion` o `incertidumbres`.
 El relato no fundamenta: el núcleo rechaza la candidata que lo cita como hecho o
 soporte y el contrato de salida no admite referencias al apartado. El esquema de
-entrada de la base es la unión de v1, v2 y v3 (lotes 108 y 120); las
+entrada de la base es la unión de v1, v2 y v3 (lote 108 y lote `neurocnt_casos_referencia`); las
 evaluaciones v1 y v2 históricas siguen siendo legibles y atribuibles.
 
 ### Casos de referencia del equipo en la evaluación

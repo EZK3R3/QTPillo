@@ -670,7 +670,7 @@ def _fase_evaluacion(
         vehiculo=estado.vehiculo, derivadas_procesables=estado.derivadas_procesables,
     )
     identidad = repositorio.identidad_modelo(CLAVE_MODELO_NEUROCNT_EVALUADOR)
-    # La identidad de `modelos_ia` decide la versión: v3 desde el lote 120; una base con la
+    # La identidad de `modelos_ia` decide la versión: v3 desde el lote `neurocnt_casos_referencia`; una base con la
     # identidad v2 sigue evaluando con v2 (la base exige que coincidan, lote 28).
     if not any(_identidad_valida(identidad, "llm", version)
                for version in PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS):

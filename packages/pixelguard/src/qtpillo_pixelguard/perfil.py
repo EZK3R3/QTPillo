@@ -115,7 +115,9 @@ SPLICING_CATEGORIAS_VISIBLES = frozenset({"splicing", "copy_move"})
 # incondicional). Cualquier forma presente —incluido `{}`— es inválida (paridad
 # con `minProperties: 1` de senal_condicion.v1). Los perfiles futuros deciden su
 # compuerta en su propio CA: nunca heredan la amplia por un umbral implícito.
-COMPUERTA_AMPLIA_PERMITIDA = frozenset({"perfil-2026-09-v13"})
+# v14 es un clon del pipeline v10 de v13 (migración 117) y conserva esa forma por
+# decisión explícita de su CA, no por herencia implícita.
+COMPUERTA_AMPLIA_PERMITIDA = frozenset({"perfil-2026-09-v13", "perfil-2026-09-v14"})
 
 _SENALES_POR_ETAPA_CANONICA: dict[str, tuple[str, ...]] = {
     "integridad": (

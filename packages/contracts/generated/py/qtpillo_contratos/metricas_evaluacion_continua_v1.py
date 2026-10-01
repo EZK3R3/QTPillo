@@ -186,7 +186,7 @@ class Etapa(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
     )
-    etapa: Literal['integridad', 'exif_gps', 'contexto', 'duplicados', 'recaptura', 'ia_generada', 'splicing', 'redaccion', 'deteccion', 'ocr_placa', 'runt', 'motor_reglas', 'clasificacion_vlm', 'embeddings', 'miniatura', 'score']
+    etapa: Literal['integridad', 'exif_gps', 'contexto', 'duplicados', 'recaptura', 'ia_generada', 'splicing', 'redaccion', 'deteccion', 'ocr_placa', 'runt', 'motor_reglas', 'clasificacion_vlm', 'embeddings', 'miniatura', 'score', 'comparador_vehiculo']
     orden: int = Field(..., ge=1, le=32)
     corridas: Conteo
     ok: Conteo
@@ -283,7 +283,7 @@ class MetricasEvaluacionContinuaV1(ContratoValidado):
     etapas: list[Etapa] = Field(
         ...,
         description='Etapas de los análisis vigentes, una fila por etapa presente: orden típico en la corrida (mediana de analisis_etapas.orden), corridas en que aparece, cuántas terminaron ok, omitidas o fallidas, p50_ms y p95_ms de duración de las ok (percentile_cont; null sin ninguna ok) y las omisiones por motivo.',
-        max_length=16,
+        max_length=17,
     )
     total: Total = Field(
         ...,

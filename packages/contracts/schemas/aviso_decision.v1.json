@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/aviso_decision.v1.json",
+  "title": "aviso_decision.v1",
+  "description": "Aviso saliente de una decisión humana final (aprobado/rechazado/duplicado) hacia el destino configurado. Cinco bloques cerrados que declaran disponibilidad; los opcionales sin valor se omiten (nunca null). Sin motivo libre, validador, propietario, imágenes, ubicación exacta ni RUNT: additionalProperties:false es la barrera contra datos personales.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sobre",
+    "recomendacion",
+    "decision",
+    "vehiculo",
+    "integridad"
+  ],
+  "properties": {
+    "sobre": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "aviso_id",
+        "numero_expediente",
+        "estado_notificado",
+        "decidido_en"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "aviso_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "format": "uuid"
+        },
+        "numero_expediente": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 15,
+          "pattern": "^QTP-[0-9]{4}-[0-9]{6}$"
+        },
+        "estado_notificado": {
+          "type": "string",
+          "enum": [
+            "aprobado",
+            "rechazado",
+            "duplicado"
+          ]
+        },
+        "decidido_en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "format": "date-time"
+        }
+      }
+    },
+    "recomendacion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "disponible"
+      ],
+      "properties": {
+        "disponible": {
+          "type": "string",
+          "enum": [
+            "disponible",
+            "no_disponible"
+          ]
+        },
+        "codigo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4,
+          "pattern": "^[A-H][.][0-9]{2}$"
+        },
+        "literal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "confianza": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "puntaje": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "banda": {
+          "type": "string",
+          "enum": [
+            "descartar",
+            "revisar",
+            "aceptar"
+          ]
+        },
+        "sugerencia": {
+          "type": "string",
+          "enum": [
+            "aprobar",
+            "rechazar",
+            "devolver",
+            "marcar_duplicado"
+          ]
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accion",
+        "decidido_en"
+      ],
+      "properties": {
+        "accion": {
+          "type": "string",
+          "enum": [
+            "aprobar",
+            "rechazar",
+            "marcar_duplicado"
+          ]
+        },
+        "decidido_en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "format": "date-time"
+        },
+        "codigo_confirmado": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4,
+          "pattern": "^[A-H][.][0-9]{2}$"
+        },
+        "categoria_motivo": {
+          "type": "string",
+          "enum": [
+            "evidencia_insuficiente",
+            "fraude_sospechado",
+            "no_es_infraccion",
+            "duplicado",
+            "datos_incompletos",
+            "fuera_de_jurisdiccion",
+            "otro"
+          ]
+        }
+      }
+    },
+    "vehiculo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "disponible"
+      ],
+      "properties": {
+        "disponible": {
+          "type": "string",
+          "enum": [
+            "disponible",
+            "no_disponible"
+          ]
+        },
+        "tipo_vehiculo": {
+          "type": "string",
+          "enum": [
+            "carro",
+            "moto",
+            "taxi",
+            "bus",
+            "camion",
+            "bicicleta",
+            "otro"
+          ]
+        },
+        "placa": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z]{3}[0-9]{3}$"
+        },
+        "placa_legible": {
+          "type": "boolean"
+        },
+        "marca": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "color": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        }
+      }
+    },
+    "integridad": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evento_id",
+        "secuencia",
+        "hash"
+      ],
+      "properties": {
+        "evento_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "secuencia": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sello_estado": {
+          "type": "string",
+          "enum": [
+            "pendiente",
+            "confirmado",
+            "no_solicitado"
+          ]
+        },
+        "sello_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "format": "uuid"
+        }
+      }
+    }
+  }
+}

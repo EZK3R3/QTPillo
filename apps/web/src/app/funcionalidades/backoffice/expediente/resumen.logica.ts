@@ -14,6 +14,7 @@ import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA } from '../decision.logica';
 import { codigoConLiteral, propuestaPreferida } from '../propuestas.logica';
 import type { ExpedienteCompleto } from '../servicios/expediente.service';
 import type { MetadatosCaptura } from './modelo';
+import { atributosDiscrepantes, ETIQUETA_ATRIBUTO } from './comparacion-vehiculo.logica';
 import { fichasInfraccion } from './infraccion.logica';
 import { compararTipos, ETIQUETA_FAMILIA, hechoPorClave, presentarLecturaPlaca } from './vehiculo.logica';
 
@@ -291,11 +292,12 @@ export interface AlertaPrioritaria {
     | 'desfase'
     | 'score-no-utilizable'
     | 'origen-incoherente'
+    | 'vehiculo-discrepancia'
     | 'firma-no-comprobable';
   readonly causa: string;
   readonly accion: string;
   readonly requiereAtencion: boolean;
-  readonly destino: 'exp-evidencia' | 'exp-cadena' | 'exp-captura' | 'cabecera' | 'exp-score';
+  readonly destino: 'exp-evidencia' | 'exp-cadena' | 'exp-captura' | 'cabecera' | 'exp-score' | 'exp-vehiculo';
   readonly referencia?: string;
   readonly detalle?: string;
 }
@@ -310,6 +312,7 @@ export const ETIQUETA_ALERTA: Readonly<Record<AlertaPrioritaria['categoria'], st
   desfase: 'Desfase de la fecha',
   'score-no-utilizable': 'Sin evaluación utilizable',
   'origen-incoherente': 'Origen incoherente',
+  'vehiculo-discrepancia': 'Difiere del registro',
   'firma-no-comprobable': 'Firma no comprobable',
 };
 
@@ -440,6 +443,20 @@ export function alertasPrimerVistazo(
       accion: 'Revisa la captura antes de decidir.',
       requiereAtencion: true,
       destino: 'exp-captura',
+    });
+  }
+
+  // Discrepancia registral↔observado del vehículo objetivo (CA-runt-comparador-alerta):
+  // aviso `warning` NO bloqueante. El microcopy ordena revisión humana y prohíbe
+  // afirmar falsedad o clonación (la ficha es simulada). Un `indeterminado` no alerta.
+  const comparacionVehiculo = d.vehiculos.find((v) => v.esObjetivo)?.comparacionVehiculo ?? null;
+  for (const atributo of atributosDiscrepantes(comparacionVehiculo)) {
+    alertas.push({
+      categoria: 'vehiculo-discrepancia',
+      causa: `Vehículo: el ${ETIQUETA_ATRIBUTO[atributo].toLowerCase()} observado no coincide con el registral (simulado).`,
+      accion: 'Revisá la evidencia y la información registral antes de decidir. Esta diferencia no demuestra que la foto sea falsa ni que la placa esté clonada.',
+      requiereAtencion: true,
+      destino: 'exp-vehiculo',
     });
   }
 

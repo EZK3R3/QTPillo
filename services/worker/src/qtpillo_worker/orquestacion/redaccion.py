@@ -102,10 +102,13 @@ def _vlm_sin_intento() -> dict[str, Any]:
     return {
         "vlm_clasificacion": None,
         "vlm_detecciones": None,
+        "vlm_atributos": None,
         "intento_clasificacion": "no_intentada",
         "intento_deteccion": "no_intentada",
+        "intento_atributos": "no_intentada",
         "motivo_vlm_clasificacion": MOTIVO_SIN_CONSUMIDOR,
         "motivo_vlm_deteccion": MOTIVO_SIN_CONSUMIDOR,
+        "motivo_vlm_atributos": MOTIVO_SIN_CONSUMIDOR,
     }
 
 
@@ -114,9 +117,10 @@ def _coordinar_vlm(
 ) -> dict[str, Any]:
     """Corre el VLM post-boundary sobre la derivada redactada; fallo jamás propaga.
 
-    Los dos prompts son independientes: clasificación y detección se reportan por
-    separado con su intento (`obtenida`/`sin_resultado`) y su motivo codificado.
-    Sin consumidor no hay intento ni llamadas.
+    Los tres prompts son independientes: clasificación, detección y atributos del
+    vehículo objetivo se reportan por separado con su intento
+    (`obtenida`/`sin_resultado`) y su motivo codificado. Sin consumidor no hay
+    intento ni llamadas.
     """
     estado = _vlm_sin_intento()
     if vlm_consumidor is None:
@@ -139,6 +143,7 @@ def _coordinar_vlm(
     for nombre, sufijo in (
         ("vlm_clasificacion", "clasificacion"),
         ("vlm_detecciones", "deteccion"),
+        ("vlm_atributos", "atributos"),
     ):
         entrega = entregas.get(nombre) if isinstance(entregas, dict) else None
         estado[nombre] = entrega

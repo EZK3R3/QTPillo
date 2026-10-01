@@ -25,12 +25,17 @@ from .config import (
     cargar_configuracion_neurocnt_vlm,
     cargar_configuracion_ocr,
     cargar_configuracion_remota,
+    cargar_configuracion_runt,
     cargar_configuracion_vlm_innti,
 )
 from .adaptadores.postgres import PostgresWorker
 from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.persistencia.neurocnt import RepositorioNeuroCNTPostgres
 from .adaptadores.storage import SupabaseStorage
+from .avisos import ejecutar_ciclo_avisos
+from qtpillo_adaptadores.avisos_postgres import RepositorioAvisosPostgres
+from qtpillo_adaptadores.avisos_salida import crear_firmador_aviso, huella_sha256
+from qtpillo_adaptadores.webhook_destino import PublicadorEnrutado, PublicadorHttp, PublicadorMock
 from .pixelguard import ejecutar_pixelguard
 from .composicion import construir_dependencias_corrida
 from .runtime import WorkerRuntime
@@ -347,6 +352,11 @@ def _argumentos(argv: Sequence[str] | None) -> argparse.Namespace:
               "cargue en PixelGuard una sola vez, imprime un JSON sin secretos y sale sin "
               "tocar la cola (0 listo, 1 no listo)"),
     )
+    parser.add_argument(
+        "--avisos-once", action="store_true",
+        help=("corre una sola pasada del job de avisos salientes (reconciliación + reintentos "
+              "pendientes), imprime un JSON sin secretos y sale; no toma corridas de la cola"),
+    )
     return parser.parse_args(argv)
 
 
@@ -372,6 +382,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Destino del VLM innti (clasificacion_vlm/deteccion): gateway por defecto
     # validado por allowlist; el modelo lo resuelve la declaración del perfil.
     config_vlm = cargar_configuracion_vlm_innti()
+    # RUNT: el simulador local es el default (`mock`); `PLACAPI_KEY` pertenece al
+    # adaptador real futuro y no se lee en mock.
+    config_runt = cargar_configuracion_runt()
     repositorio_neurocnt = RepositorioNeuroCNTPostgres(config.database_url, entorno=entorno)
     # Provider wrappers own the process-wide LRU, semaphore and rate limiter.
     # Coordinadores remain per corrida so transient report state is not shared.
@@ -383,6 +396,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     proveedores_ia = construir_proveedores_ia(postgres, config)
 
     accesos_corrida = AccesosPorCorrida()
+
+    # Aviso saliente (CA-webhook-saliente-ssdd): reintentos y reconciliación en el
+    # mismo loop del worker, sin broker nuevo. La clave privada de custodia es
+    # opcional: sin ella el aviso se crea sin firma y nunca se transmite.
+    avisos_repo = RepositorioAvisosPostgres(config.database_url)
+    firmador_aviso = crear_firmador_aviso(config.firma_privada_path) if config.firma_privada_path else None
+    huella_avisos = huella_sha256()
+    publicador_avisos = PublicadorEnrutado(real=PublicadorHttp(), mock=PublicadorMock())
+
+    def job_avisos() -> dict[str, int]:
+        return ejecutar_ciclo_avisos(
+            repositorio=avisos_repo,
+            publicador=publicador_avisos,
+            firmador=firmador_aviso,
+            huella=huella_avisos,
+        )
 
     def consulta_proveedor(token: str) -> ConsultaNormativaWeb:
         return ConsultaNormativaWeb(
@@ -420,6 +449,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             config_neurocnt_evaluador=config_neurocnt_evaluador,
             config_ocr=config_ocr,
             config_vlm=config_vlm,
+            config_runt=config_runt,
         )
 
     def comprobar_dinov2() -> bool:
@@ -447,7 +477,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         # ASCII escapado: la consola de Windows redirigida no escribe UTF-8.
         print(json.dumps(informe, sort_keys=True))
         return 0 if informe["listo"] else 1
-    runtime = WorkerRuntime(config, {"readiness_estricta": True, **sondas, "corrida": corrida})
+    if args.avisos_once:
+        try:
+            informe = job_avisos()
+            informe = {**informe, "modo": "avisos-once", "ok": True}
+        except Exception as exc:  # noqa: BLE001 - solo clase y código, nunca el mensaje
+            informe = {"modo": "avisos-once", "ok": False, "causa": describir_error(exc)}
+        print(json.dumps(informe, sort_keys=True))
+        return 0 if informe["ok"] else 1
+    runtime = WorkerRuntime(config, {"readiness_estricta": True, **sondas, "corrida": corrida,
+                                     "job_avisos": job_avisos})
     signal.signal(signal.SIGTERM, lambda *_: runtime.solicitar_apagado())
     signal.signal(signal.SIGINT, lambda *_: runtime.solicitar_apagado())
     runtime.run()

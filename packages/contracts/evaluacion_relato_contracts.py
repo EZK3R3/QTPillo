@@ -88,13 +88,21 @@ def render():
     return "\n".join(lines)
 
 
+def vigente():
+    """Esquema que el CHECK tiene hoy: la unión v1-o-v2 del lote 108 o, con la migración de los casos de
+    referencia (neurocnt_v3_contracts.py), la unión v1-v2-v3 que la reemplaza. La prueba 98 compara con esta."""
+    import neurocnt_v3_contracts
+    return neurocnt_v3_contracts.union() if neurocnt_v3_contracts.presente() else union()
+
+
 def render_test():
     literal = sql_literal(union())
+    vigente_literal = sql_literal(vigente())
     aserciones = [
         f"select is((select replace((regexp_match(pg_get_expr(conbin, conrelid), "
         f"$re$json_matches_schema\\('((?:[^']|'')*)'::json$re$))[1], $q$''$q$, $q$'$q$)::jsonb "
         f"from pg_constraint where conrelid='{TABLA}'::regclass and conname='{CONSTRAINT}'), "
-        f"({literal})::jsonb, '{CONSTRAINT}: exact v1-or-v2 schema');",
+        f"({vigente_literal})::jsonb, '{CONSTRAINT}: exact schema of the current generations');",
     ]
     for valor, aceptado, etiqueta in [
         (v1_valido(), True, "accepts the v1 generation"),
@@ -106,7 +114,8 @@ def render_test():
         aserciones.append(f"{HARNESS_SKIP}ok({check if aceptado else 'not ' + check}, '{CONSTRAINT}: {etiqueta}') end;")
     return pgtap(98, "contrato de la solicitud de evaluacion con relato",
                  "Cubre el apartado relato_ciudadano (CA-relato-ciudadano-evaluador-neurocnt)", "lote 108",
-                 "el CHECK de evaluaciones_normativas.entrada_canonica es la union exacta de las generaciones v1 y v2 "
+                 "el CHECK de evaluaciones_normativas.entrada_canonica es la union exacta de las generaciones vigentes (v1 y v2; "
+                 "tambien v3 desde la migracion de los casos de referencia) "
                  "de la solicitud; en pg_jsonschema real acepta ambas, rechaza null y un relato de 501 caracteres, con "
                  "skip en el arnes.", aserciones)
 

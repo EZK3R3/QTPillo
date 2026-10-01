@@ -500,7 +500,7 @@ coincidencia exacta de `modelo_id`, `schema_salida`, `catalogo_version` y
 `confianza_version`, y que la generación de la solicitud sea legible por su
 `prompt_version`. La identidad `neurocnt-evaluador-innti-dev` (`tipo=llm`,
 prompt `neurocnt-evaluacion.v3`, esquema de entrada
-`neurocnt_solicitud_evaluacion_normativa.v3`) es la del lote 120 y decide la
+`neurocnt_solicitud_evaluacion_normativa.v3`) es la del lote `neurocnt_casos_referencia` y decide la
 versión de cada corrida: el adaptador sabe enviar v2 y v3, y una base con la
 identidad v2 sigue evaluando con v2. El mensaje de sistema es fijo por versión y
 su huella SHA-256 está fijada por test. La configuración es fail-closed: sin

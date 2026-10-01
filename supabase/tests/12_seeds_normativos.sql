@@ -3,10 +3,10 @@
 -- Garantia: los catalogos llegan por migraciones de datos IDEMPOTENTES (el arnes las
 -- aplica tres veces: los conteos exactos lo prueban), toda fila normativa declara fuente y
 -- estado de verificacion, y los perfiles de ejecucion sembrados por migracion forman una sola
--- linea: perfiles-2026-09-v12 (CA VLM innti) y v13 (compuerta amplia) aprobados por migracion;
--- v12 sin calibrar, con 13 modelos; v13 es el vigente sobre el pipeline v10, y v12/v1..v10
--- quedan retirados con su vigencia cerrada. Siempre hay uno solo; si la administracion publica
--- otro perfil aprobado por una persona, el vigente pasa a ese.
+-- linea: perfiles-2026-09-v12 (CA VLM innti), v13 (compuerta amplia) y v14 (activacion RUNT/117)
+-- aprobados por migracion; v12 sin calibrar, con 13 modelos; v14 es el vigente sobre el pipeline
+-- v10, y v12/v13/v1..v10 quedan retirados con su vigencia cerrada. Siempre hay uno solo; si la
+-- administracion publica otro perfil aprobado por una persona, el vigente pasa a ese.
 -- El corpus CNT llega por la migracion 20260929000100_91_neurocnt_corpus_contenido con el
 -- texto cotejado de los 5 codigos y sus 19 literales (0 PENDIENTE, 0 placeholders) y SIN
 -- verificar; la firma es un acto humano por publicar_corpus_cnt(), asi que el test no
@@ -141,8 +141,8 @@ select is((select count(*)::int from public.dias_no_habiles where ciudad_id is n
           'ningun festivo local todavia');
 
 -- ── Modelos ─────────────────────────────────────────────────────────────────
-select is((select count(*)::int from public.modelos_ia), 21,
-          'veintiun modelos registrados: ocr-plate-recognizer (99) y vlm-innti-dev/dsp (20261002000400_105)');
+select is((select count(*)::int from public.modelos_ia), 22,
+          'veintidos modelos registrados: ocr-plate-recognizer (99), vlm-innti-dev/dsp (20261002000400_105) y runt-mock-v1 (117)');
 select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.0'), 0,
           'NINGUN modelo es AGPL-3.0');
 select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
@@ -157,7 +157,7 @@ select ok((select bool_and(prompt_version is not null) from public.modelos_ia wh
 select ok(exists (select 1 from public.modelos_ia where clave = 'motor-reglas-pico-placa' and tipo = 'motor_reglas'),
           'el motor de reglas esta registrado como modelo para que su clasificacion sea trazable');
 select is((select count(distinct tipo)::int from public.modelos_ia), 11,
-           'los 21 modelos cubren los 11 tipos del enum: el evaluador normativo estrena el tipo llm');
+           'los 22 modelos cubren los 11 tipos del enum: el evaluador normativo estrena el tipo llm');
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
 -- sembrada(clave) = la ultima version que dejaron las migraciones para esa clave.
@@ -167,11 +167,11 @@ language sql stable as $f$
    where c.clave = p_clave and c.creado_por is null
    order by c.version desc limit 1
 $f$;
-select is((select count(distinct clave)::int from public.configuraciones where creado_por is null), 10,
-          'diez claves sembradas: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites e integracion_demo');
-select is((select count(*)::int from public.configuraciones where creado_por is null), 24,
-          'veinticuatro filas sembradas: pipeline v1..v11, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
-select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 10,
+select is((select count(distinct clave)::int from public.configuraciones where creado_por is null), 11,
+          'once claves sembradas: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites, integracion_demo y neurocnt_casos_referencia');
+select is((select count(*)::int from public.configuraciones where creado_por is null), 25,
+          'veinticinco filas sembradas: pipeline v1..v11, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
+select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 11,
           'exactamente una version vigente por clave, publique o no la administracion');
 select is((select count(*)::int from (
              select clave from public.configuraciones where vigente_hasta is null
@@ -214,9 +214,10 @@ select is((select count(*)::int from antifraude.senales_catalogo where activa), 
 select is((select array_agg(clave order by clave collate "C") from antifraude.perfiles_ejecucion
             where aprobacion_origen = 'migracion'),
           array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v13',
-                'perfil-2026-09-v2','perfil-2026-09-v3','perfil-2026-09-v4','perfil-2026-09-v5',
-                'perfil-2026-09-v6','perfil-2026-09-v7','perfil-2026-09-v8','perfil-2026-09-v9'],
-          'doce perfiles sembrados: perfil-2026-09-v1 a perfil-2026-09-v10 mas el v12 del CA VLM innti y el v13 de la compuerta amplia');
+                'perfil-2026-09-v14','perfil-2026-09-v2','perfil-2026-09-v3','perfil-2026-09-v4',
+                'perfil-2026-09-v5','perfil-2026-09-v6','perfil-2026-09-v7','perfil-2026-09-v8',
+                'perfil-2026-09-v9'],
+          'trece perfiles sembrados: perfil-2026-09-v1 a perfil-2026-09-v10 mas el v12 del CA VLM innti, el v13 de la compuerta amplia y el v14 de la activacion RUNT');
 select ok(
   (select calibracion_id is null and aprobacion_origen = 'migracion' and aprobado_en is not null
       and aprobado_por is null
@@ -229,15 +230,15 @@ select ok(
   (select p.estado = 'vigente' and upper_inf(p.vigencia)
       and (select c.valor ->> 'version' from public.configuraciones c
             where c.id = p.configuracion_pipeline_id) = 'v10'
-     from antifraude.perfiles_ejecucion p where p.clave = 'perfil-2026-09-v13'),
-  'perfil-2026-09-v13 es el vigente y corre sobre un pipeline que declara v10 (B2)');
+     from antifraude.perfiles_ejecucion p where p.clave = 'perfil-2026-09-v14'),
+  'perfil-2026-09-v14 es el vigente y corre sobre un pipeline que declara v10 (B2)');
 select is((select array_agg(clave order by clave) from antifraude.perfiles_ejecucion
-            where aprobacion_origen = 'migracion' and clave <> 'perfil-2026-09-v13'
+            where aprobacion_origen = 'migracion' and clave <> 'perfil-2026-09-v14'
               and estado = 'retirado' and not upper_inf(vigencia)),
-          array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v2',
-                'perfil-2026-09-v3','perfil-2026-09-v4','perfil-2026-09-v5','perfil-2026-09-v6',
-                'perfil-2026-09-v7','perfil-2026-09-v8','perfil-2026-09-v9'],
-          'v1 a v10 y v12 estan retirados con la vigencia cerrada: fuera de la cola, legibles por perfil_por_id()');
+          array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v13',
+                'perfil-2026-09-v2','perfil-2026-09-v3','perfil-2026-09-v4','perfil-2026-09-v5',
+                'perfil-2026-09-v6','perfil-2026-09-v7','perfil-2026-09-v8','perfil-2026-09-v9'],
+          'v1 a v10, v12 y v13 estan retirados con la vigencia cerrada: fuera de la cola, legibles por perfil_por_id()');
 select is(
   (select count(*)::int from antifraude.perfil_modelos pm
     join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v12'), 13,
@@ -314,10 +315,10 @@ select is((select count(*)::int from public.politicas_retencion where base_legal
           'las seis llevan el marcador [DEFAULT]: los plazos aun no tienen base legal confirmada');
 select ok((select bool_and(activa) from public.politicas_retencion), 'las seis estan activas');
 
-select is((select count(*)::int from public.avisos_legales), 3,
-          'tres avisos legales sembrados: 2026-09-v1 y v2 cerrados, 2026-09-v3 vigente');
-select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v3',
-          'el aviso vigente es 2026-09-v3');
+select is((select count(*)::int from public.avisos_legales), 4,
+          'cuatro avisos legales sembrados: 2026-09-v1, v2 y v3 cerrados, 2026-10-v4 vigente');
+select is((select version from public.avisos_legales where vigente_hasta is null), '2026-10-v4',
+          'el aviso vigente es 2026-10-v4');
 select ok((select vigente_hasta is not null from public.avisos_legales where version = '2026-09-v2'),
           '2026-09-v2 esta cerrado');
 select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_legales where vigente_hasta is null),

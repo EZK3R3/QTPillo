@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/comparacion_vehiculo.v1.json",
+  "title": "comparacion_vehiculo.v1",
+  "description": "Resultado DETERMINISTICO de comparar los atributos observados del vehiculo (VLM sobre la derivada redactada) contra la ficha registral minimizada. Un atributo solo coincide/discrepa cuando ambos lados son confiables; en cualquier otro caso queda indeterminado (nunca se convierte una ausencia o una baja certeza en discrepancia). clase es null cuando no aplica. fuente_ficha declara que la ficha comparada es simulada (mock). additionalProperties=false: el front solo presenta, nunca reinterpreta. El objeto comparacion se repite inline en color/marca/clase para que el literal del CHECK sea autocontenido para pg_jsonschema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["color", "marca", "fuente_ficha"],
+  "properties": {
+    "color": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resultado"],
+      "properties": {
+        "observado": { "type": ["string", "null"], "maxLength": 200 },
+        "registral": { "type": ["string", "null"], "maxLength": 200 },
+        "resultado": { "enum": ["coincide", "discrepa", "indeterminado"] },
+        "confianzas": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "observado": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "registral": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "marca": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resultado"],
+      "properties": {
+        "observado": { "type": ["string", "null"], "maxLength": 200 },
+        "registral": { "type": ["string", "null"], "maxLength": 200 },
+        "resultado": { "enum": ["coincide", "discrepa", "indeterminado"] },
+        "confianzas": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "observado": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "registral": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "clase": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["resultado"],
+      "properties": {
+        "observado": { "type": ["string", "null"], "maxLength": 200 },
+        "registral": { "type": ["string", "null"], "maxLength": 200 },
+        "resultado": { "enum": ["coincide", "discrepa", "indeterminado"] },
+        "confianzas": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "observado": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "registral": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "fuente_ficha": { "enum": ["mock"] }
+  }
+}

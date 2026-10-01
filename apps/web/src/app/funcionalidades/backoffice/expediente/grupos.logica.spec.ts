@@ -31,6 +31,7 @@ describe('grupos del expediente', () => {
     expect(IDS_GRUPOS).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion', 'analisis', 'decisiones', 'retroalimentacion']);
     expect(GRUPOS.map((g) => g.ancla)).toEqual(['exp-guia', 'exp-infraccion', 'exp-vehiculo', 'exp-score', 'exp-analisis', 'exp-decisiones', 'exp-retro']);
     expect(GRUPOS.map((g) => g.atajo)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(definicionGrupo('vehiculo').titulo).toBe('Vehículo y captura');
     expect(GRUPOS.filter((g) => g.columna === 1).map((g) => g.id)).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion']);
     expect(definicionGrupo('evaluacion').titulo).toBe('Evaluación de la evidencia');
   });
@@ -58,7 +59,8 @@ describe('grupos del expediente', () => {
 
   it('el destino de una alerta abre el grupo de su detalle', () => {
     expect(grupoDeDestino('exp-cadena')).toBe('analisis');
-    expect(grupoDeDestino('exp-captura')).toBe('evaluacion');
+    expect(grupoDeDestino('exp-captura')).toBe('vehiculo');
+    expect(grupoDeDestino('exp-vehiculo')).toBe('vehiculo');
     expect(grupoDeDestino('exp-score')).toBe('evaluacion');
     expect(grupoDeDestino('exp-evidencia')).toBeNull();
     expect(grupoDeDestino('cabecera')).toBeNull();
@@ -116,6 +118,15 @@ describe('resúmenes: fuentes y archivos en los extremos', () => {
     expect(resumenesGrupos({ ...base, originales: [] }).evaluacion).toContain('sin originales');
     expect(resumenesGrupos({ ...base, originales: base.originales.map((o) => ({ ...o, hashCoincide: null })) }).evaluacion).toContain('archivos: sin cotejar');
     expect(resumenesGrupos({ ...base, reporte: { ...base.reporte, estado: 'zz' as never } }).guia).toBe('Estado desconocido');
+    const comparacion = (resultado: 'coincide' | 'discrepa') => ({
+      color: { observado: 'rojo', registral: resultado === 'coincide' ? 'rojo' : 'blanco', resultado },
+      marca: { observado: null, registral: 'Mazda', resultado: 'indeterminado' as const },
+      clase: null,
+      fuente_ficha: 'mock',
+    });
+    const vehiculo = (resultado: 'coincide' | 'discrepa') => [{ id: 'v1', evidenciaId: ORIGINAL, esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: null, placaLegible: true, placaConfianza: null, intentoEstado: 'no_intentada' as const, comparacionVehiculo: comparacion(resultado) }];
+    expect(resumenesGrupos({ ...base, vehiculos: vehiculo('discrepa') }).vehiculo).toContain('difiere del registro');
+    expect(resumenesGrupos({ ...base, vehiculos: vehiculo('coincide') }).vehiculo).toContain('registro sin diferencias');
   });
 });
 

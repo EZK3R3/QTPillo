@@ -18,6 +18,7 @@ export interface SeccionIntegracion {
 export const SECCIONES_INTEGRACION: readonly SeccionIntegracion[] = [
   { ruta: '.', etiqueta: 'Salud', soloAdmin: false },
   { ruta: 'auditoria', etiqueta: 'Auditoría', soloAdmin: false },
+  { ruta: 'envios', etiqueta: 'Envíos', soloAdmin: false },
   { ruta: 'clientes', etiqueta: 'Clientes', soloAdmin: true },
   { ruta: 'playground', etiqueta: 'Playground', soloAdmin: true },
   { ruta: 'escenarios', etiqueta: 'Escenarios', soloAdmin: true },

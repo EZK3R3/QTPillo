@@ -8,6 +8,12 @@ import { PlateTagComponent } from '../../../compartido/ui/plate-tag.component';
 import type { VehiculoExpediente } from '../servicios/expediente.service';
 import type { HechoVisual } from './modelo';
 import {
+  atributosDiscrepantes,
+  ETIQUETA_FICHA_SIMULADA,
+  ETIQUETA_RESULTADO,
+  presentarComparacion,
+} from './comparacion-vehiculo.logica';
+import {
   ETIQUETA_FAMILIA,
   ETIQUETA_FUENTE_TIPO,
   describirHecho,
@@ -110,6 +116,32 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
             </dd>
           </div>
         </dl>
+        @if (filasComparacion().length) {
+          <table class="cotejo-atributos" data-testid="comparacion-vehiculo">
+            <caption class="qx-visually-hidden">Comparación de atributos observados contra la ficha registral simulada</caption>
+            <thead>
+              <tr><th scope="col">Atributo</th><th scope="col">Registral {{ fichaSimulada }}</th><th scope="col">Observado</th><th scope="col">Cotejo</th></tr>
+            </thead>
+            <tbody>
+              @for (f of filasComparacion(); track f.atributo) {
+                <tr [attr.data-testid]="'comparacion-' + f.atributo" [attr.data-resultado]="f.resultado">
+                  <th scope="row">{{ f.etiqueta }}</th>
+                  <td>{{ f.registral ?? '—' }}</td>
+                  <td>
+                    {{ f.observado ?? '—' }}
+                    @if (f.confianzaObservado) { <span class="nota">(confianza {{ f.confianzaObservado }})</span> }
+                  </td>
+                  <td class="cotejo" [attr.data-resultado]="f.resultado">{{ resultado[f.resultado] }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+        @if (discrepanciaVehiculo()) {
+          <qx-aviso tono="warning" titulo="Los atributos observados no coinciden con la ficha registral (simulada)" testid="aviso-discrepancia-vehiculo">
+            Revisá la evidencia y la información registral antes de decidir. Esta diferencia no demuestra que la foto sea falsa ni que la placa esté clonada.
+          </qx-aviso>
+        }
       </div>
     </div>
   `,
@@ -134,6 +166,9 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
     tr[data-coincide='true'] .cotejo { color: var(--qx-success); }
     tr[data-coincide='false'] .cotejo { color: var(--qx-warning); font-weight: var(--qx-weight-bold); }
     .nota { color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
+    .cotejo-atributos { margin-top: var(--qx-space-1); }
+    tr[data-resultado='coincide'] .cotejo { color: var(--qx-success); }
+    tr[data-resultado='discrepa'] .cotejo { color: var(--qx-warning); font-weight: var(--qx-weight-bold); }
     .hechos { display: grid; gap: var(--qx-space-1); margin: 0; }
     .hechos div { display: grid; grid-template-columns: 9rem 1fr; gap: var(--qx-space-2); align-items: center; }
     dt { color: var(--qx-text-muted); }
@@ -160,7 +195,13 @@ export class VehiculoObjetivoComponent {
   protected readonly fmt = formatearNumero;
   protected readonly familia = ETIQUETA_FAMILIA;
   protected readonly fuente = ETIQUETA_FUENTE_TIPO;
+  protected readonly resultado = ETIQUETA_RESULTADO;
+  protected readonly fichaSimulada = ETIQUETA_FICHA_SIMULADA;
   protected readonly placa = computed(() => presentarLecturaPlaca(this.vehiculo(), this.consultaFallida()));
+  /** Comparación registral↔observado ya decidida por el servidor (o `null`). */
+  protected readonly comparacionVehiculo = computed(() => this.vehiculo()?.comparacionVehiculo ?? null);
+  protected readonly filasComparacion = computed(() => presentarComparacion(this.comparacionVehiculo()));
+  protected readonly discrepanciaVehiculo = computed(() => atributosDiscrepantes(this.comparacionVehiculo()).length > 0);
   protected readonly origenCaja = computed(() => {
     const o = this.objetivo();
     return o ? ORIGEN_CAJA[o.fuente] : '';

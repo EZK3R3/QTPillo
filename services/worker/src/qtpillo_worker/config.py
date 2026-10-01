@@ -45,6 +45,11 @@ class ConfiguracionWorker:
     catnet_source_dir: str = ""
     catnet_pesos: str = ""
     catnet_manifiesto: str = ""
+    # Clave privada Ed25519 de custodia (PEM PKCS#8) reutilizada para firmar el
+    # aviso saliente (CA-webhook-saliente-ssdd). Opcional: sin ella, la
+    # reconciliación crea el aviso sin firma y el worker nunca lo transmite
+    # (queda no_enviado); no impide el arranque.
+    firma_privada_path: str = ""
     # Presupuesto solicitado del productor. No se usa crudo: la construcción
     # validada de la frontera (`configuracion_validada`) lo acota a 150 s por
     # evidencia, al límite de corrida y al margen del Worker
@@ -159,6 +164,7 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         catnet_manifiesto=env.get("CATNET_MANIFIESTO", "").strip(),
         catnet_timeout_ms=_catnet_entero(env, "CATNET_TIMEOUT_MS", 450000),
         catnet_num_threads=_catnet_entero(env, "CATNET_NUM_THREADS", 4, maximo=8),
+        firma_privada_path=env.get("QTPILLO_FIRMA_PRIVADA_PATH", "").strip(),
     )
 
 
@@ -695,3 +701,42 @@ def cargar_configuracion_vlm_innti(
         return ConfiguracionVLMInnti(base_url=_url_innti_aprobada(valor, "VLM_INNTI_BASE_URL"))
     except ConfiguracionInvalida:
         return ConfiguracionVLMInnti(base_url=VLM_INNTI_BASE_URL_DEFAULT)
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguracionRunt:
+    """Configuración fail-closed del proveedor RUNT simulado.
+
+    ``modo`` selecciona el simulador (``mock``) o un stub omitido
+    (``desactivado``). La semilla por defecto hace reproducible cada corrida.
+    ``PLACAPI_KEY`` pertenece al adaptador real (fuera de alcance) y este loader
+    NUNCA la lee ni la loguea: en modo mock no hay credencial que exponer.
+    """
+
+    modo: str = "mock"
+    semilla_default: int = 0
+
+    def __repr__(self) -> str:  # nunca expone credenciales (no hay ninguna en mock)
+        return "ConfiguracionRunt(modo={!r}, semilla_default={!r})".format(
+            self.modo, self.semilla_default
+        )
+
+
+def cargar_configuracion_runt(
+    env: Mapping[str, str] | None = None,
+) -> ConfiguracionRunt:
+    """Carga la configuración RUNT fail-closed; nunca lanza por valor inválido.
+
+    ``RUNT_MODO`` ausente o raro → ``mock`` (el simulador es el default seguro
+    del piloto); ``desactivado`` deja la etapa en stub omitido. ``RUNT_SEMILLA``
+    es un entero tolerante: un valor no numérico se degrada a ``0`` sin abortar
+    el arranque. Nunca se lee ``PLACAPI_KEY``.
+    """
+    env = os.environ if env is None else env
+    modo_env = str(env.get("RUNT_MODO", "") or "").strip().lower()
+    modo = modo_env if modo_env in {"mock", "desactivado"} else "mock"
+    try:
+        semilla = int(str(env.get("RUNT_SEMILLA", "0")).strip())
+    except (TypeError, ValueError):
+        semilla = 0
+    return ConfiguracionRunt(modo=modo, semilla_default=semilla)

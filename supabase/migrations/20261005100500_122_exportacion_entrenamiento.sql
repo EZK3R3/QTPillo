@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 120 · exportación del dataset de entrenamiento
+-- QTPillo · lote 122 · exportación del dataset de entrenamiento
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.9 operación, §7.2 exportación) ·
 --         docs/arquitectura/decisiones.md (DA-67 origen, DA-86 dataset en dos niveles sin fotos
 --         ni placa en el reducido y seudónimo fuera de la base, DA-87 R2 con la red fuera de la
@@ -9,7 +9,8 @@
 --             vehiculos_reporte, contexto_reporte), 09 (antifraude.scores,
 --             antifraude.senales_antifraude), 10 (auditoria_log), 11 (decisiones), 28
 --             (neurocnt_ejecuciones, extracciones_visuales, hechos_visuales), 116
---             (retroalimentaciones), 119 (aviso 2026-10-v4, entrenamiento_fotos_excluidas)
+--             (vehiculos_reporte.color_obs y marca_obs), 118
+--             (retroalimentaciones), 121 (aviso 2026-10-v4, entrenamiento_fotos_excluidas)
 -- Idempotente: sí (create type/table/index if not exists; create or replace con la misma
 --              firma; drop trigger if exists + create; revoke y grant repetibles; sin datos)
 -- =============================================================================
@@ -27,7 +28,8 @@
 --      excluidas y hay al menos una redactada; si no, reducido.
 --   3. La materia es caso_entrenamiento.v1 sin schema_version, seudónimo, nivel ni fotos (los
 --      pone el worker) y sin ningún uuid: territorio (ciudad, comuna y barrio), contexto,
---      reporte, vehículos por posición, salidas del análisis vigente, retroalimentación
+--      reporte, vehículos por posición (con el color y la marca observados en la imagen, nunca
+--      los registrales), salidas del análisis vigente, retroalimentación
 --      vigente (el vehículo corregido por su posición) y última decisión, sin original,
 --      coordenadas, dirección, relato, comentarios ni motivo. Solo en el nivel completo lleva
 --      la placa (OCR y corregida) y las redactadas [{evidencia_id, orden, ruta, sha256}]; en el
@@ -111,7 +113,7 @@ create index if not exists exportaciones_entrenamiento_estado_idx
 comment on table public.exportaciones_entrenamiento is
   'QTPillo: corridas del exportador del dataset de entrenamiento a Cloudflare R2 (DA-86, DA-87). '
   'Sin ids de casos: los totales y el sha256 del manifiesto. Solo la escriben las funciones '
-  'del lote 120, que ejecuta qtpillo_worker.';
+  'del lote 122, que ejecuta qtpillo_worker.';
 
 create table if not exists public.casos_entrenamiento_exportados (
   reporte_id                 uuid primary key references public.reportes(id),
@@ -245,9 +247,10 @@ begin
            'es_objetivo',     v.es_objetivo,
            'tipo_vehiculo',   v.tipo_vehiculo,
            'bbox',            v.bbox,
-           'color',           case when lower(btrim(v.color)) = any (c_colores) then lower(btrim(v.color))
-                                   when v.color is not null then 'otro' end,
-           'marca',           case when btrim(v.marca) ~ c_marca then btrim(v.marca) end)
+           -- Lo observado en la imagen (color_obs, marca_obs), no la ficha registral.
+           'color',           case when lower(btrim(v.color_obs)) = any (c_colores) then lower(btrim(v.color_obs))
+                                   when v.color_obs is not null then 'otro' end,
+           'marca',           case when btrim(v.marca_obs) ~ c_marca then btrim(v.marca_obs) end)
            order by v.posicion) filter (where v.posicion <= 20), '[]'::jsonb),
          coalesce(jsonb_object_agg(v.id::text, v.posicion) filter (where v.posicion <= 20), '{}'::jsonb)
     into v_vehiculos, v_posiciones
@@ -787,13 +790,13 @@ declare
 begin
   foreach v_tab in array array['public.exportaciones_entrenamiento', 'public.casos_entrenamiento_exportados'] loop
     if not exists (select 1 from pg_catalog.pg_class c where c.oid = v_tab::regclass and c.relrowsecurity) then
-      raise exception 'lote_120: % sin RLS', v_tab;
+      raise exception 'lote_122: % sin RLS', v_tab;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       foreach v_priv in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE'] loop
         if has_table_privilege(v_rol, v_tab, v_priv) then
-          raise exception 'lote_120: % tiene % sobre %', v_rol, v_priv, v_tab;
+          raise exception 'lote_122: % tiene % sobre %', v_rol, v_priv, v_tab;
         end if;
       end loop;
     end loop;
@@ -818,20 +821,20 @@ begin
                       and p.prosecdef = f.definer
                       and p.provolatile = f.volatilidad
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_120: % no tiene security definer = %, volatilidad % y search_path vacio',
+      raise exception 'lote_122: % no tiene security definer = %, volatilidad % y search_path vacio',
         f.firma, f.definer, f.volatilidad;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       if has_function_privilege(v_rol, f.firma, 'EXECUTE') <> (f.worker and v_rol = 'qtpillo_worker') then
-        raise exception 'lote_120: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
+        raise exception 'lote_122: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
       end if;
     end loop;
   end loop;
 
   if not exists (select 1 from pg_catalog.pg_trigger t
                   where t.tgrelid = 'public.reportes'::regclass and t.tgname = 'trg_entrenamiento_retiro') then
-    raise exception 'lote_120: falta trg_entrenamiento_retiro';
+    raise exception 'lote_122: falta trg_entrenamiento_retiro';
   end if;
 end
 $$;

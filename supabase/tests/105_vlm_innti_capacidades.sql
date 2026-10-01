@@ -96,8 +96,8 @@ reset role;
 -- ── 6. Retiro de la vigente previa (genérico, sin hardcodear v10/v11) ─────────
 select is_empty(
   $$select clave from antifraude.perfiles_ejecucion
-     where estado = 'vigente' and clave not in ('perfil-2026-09-v12', 'perfil-2026-09-v13')$$,
-  'ninguna otra clave queda vigente tras el retiro genérico (v12 en la 105, v13 en la 106)');        -- 16
+     where estado = 'vigente' and clave not in ('perfil-2026-09-v12', 'perfil-2026-09-v13', 'perfil-2026-09-v14')$$,
+  'ninguna otra clave queda vigente tras el retiro genérico (v12 en la 105, v13 en la 106, v14 en la 117)');        -- 16
 select is_empty(
   $$select clave from antifraude.perfiles_ejecucion
      where estado = 'retirado' and upper_inf(vigencia)$$,

@@ -1,6 +1,6 @@
 -- =============================================================================
--- QTPillo · test 117 · metricas de la retroalimentacion del equipo
--- Cubre RB-16 (sdd/reto1-expediente-validador/spec; DA-12, DA-67, DA-79, DA-84) · valida lote 117
+-- QTPillo · test 119 · metricas de la retroalimentacion del equipo
+-- Cubre RB-16 (sdd/reto1-expediente-validador/spec; DA-12, DA-67, DA-79, DA-84) · valida lote 119
 -- Garantia: metricas_retroalimentacion(origen, desde, hasta, ciudad) es SECURITY DEFINER, STABLE,
 -- con search_path vacio, una sola firma y EXECUTE solo para authenticated. Rechaza con los
 -- errores y el orden de metricas_guardas: 42501 metricas_no_autorizadas fuera de validacion y

@@ -1,7 +1,14 @@
-"""Reportes: original con recibo (ruta 2), ingesta write-first (ruta 3) y decisión humana (ruta 5)."""
+"""Reportes: original con recibo (ruta 2), ingesta write-first (ruta 3) y decisión humana (ruta 5).
+
+Tras una decisión humana final notificable y FUERA de la transacción de decisión, dispara el aviso saliente
+(CA-webhook-saliente-ssdd): crea el aviso una sola vez por `(reporte_id, evento_id)` e intenta la primera entrega.
+El resultado de entrega nunca revierte la decisión; si no puede firmarse, el aviso queda no enviado y no se transmite.
+"""
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Mapping
 from typing import Annotated
 from uuid import UUID
 
@@ -11,15 +18,129 @@ from fastapi.responses import JSONResponse
 from qtpillo_contratos import DecisionRegistradaV1, DecisionSolicitudV1, IngestaReporteV1, ReciboOriginalV1, ReporteCreadoV1
 from qtpillo_dominio.casos_uso.decisiones import registrar_decision
 from qtpillo_dominio.casos_uso.ingesta import TAMANO_MAXIMO_ORIGINAL, ingerir_reporte, recibir_original
+from qtpillo_dominio.casos_uso.webhook_saliente import (
+    AvisoSaliente,
+    canonizar_cuerpo,
+    crear_aviso_si_notificable,
+    es_notificable,
+)
 from qtpillo_dominio.errores import ErrorDominio
+from qtpillo_dominio.modelos import instante
 
-from qtpillo_api.dependencias import AdaptadoresApp, ServicioPeticion, UsuarioActual
+from qtpillo_api.dependencias import Adaptadores, AdaptadoresApp, ServicioPeticion, UsuarioActual
 from qtpillo_api.rutas.comun import json_contrato, respuestas_problema
 from qtpillo_api.rutas.errores import desde_error_dominio
+
+_log = logging.getLogger("qtpillo_api.reportes")
 
 router = APIRouter(prefix="/reportes", tags=["reportes"])
 CABECERA_RECIBOS = "Qtpillo-Recibos"
 MAX_RECIBOS = 3
+
+
+def _sin_nulos(datos: Mapping[str, object]) -> dict[str, object]:
+    return {clave: valor for clave, valor in datos.items() if valor is not None}
+
+
+def _recomendacion(fila: Mapping[str, object]) -> dict[str, object] | None:
+    clasificacion = fila.get("clasificacion")
+    score = fila.get("score")
+    if not isinstance(clasificacion, Mapping):
+        return None
+    datos: dict[str, object] = _sin_nulos(
+        {
+            "codigo": clasificacion.get("codigo"),
+            "literal": clasificacion.get("literal"),
+            "confianza": clasificacion.get("confianza"),
+        }
+    )
+    if isinstance(score, Mapping):
+        datos.update(_sin_nulos({"puntaje": score.get("score"), "banda": score.get("decision_umbral")}))
+    return datos or None
+
+
+def _vehiculo(fila: Mapping[str, object]) -> dict[str, object] | None:
+    vehiculo = fila.get("vehiculo")
+    if not isinstance(vehiculo, Mapping):
+        return None
+    datos = _sin_nulos(
+        {
+            "tipo_vehiculo": vehiculo.get("tipo"),
+            "placa": vehiculo.get("placa"),
+            "placa_legible": vehiculo.get("placa_legible"),
+            "marca": vehiculo.get("marca"),
+            "color": vehiculo.get("color"),
+        }
+    )
+    return datos or None
+
+
+def _entregar(aviso: AvisoSaliente, adaptadores: Adaptadores) -> None:
+    """Intento 1 (inline): entrega firmada y registra el intento; nunca propaga un fallo de red a la respuesta."""
+    publicador = adaptadores.publicador
+    avisos = adaptadores.avisos
+    if publicador is None or avisos is None:
+        return
+    cuerpo = canonizar_cuerpo(aviso.cuerpo)
+    ok, status, error = publicador.publicar(
+        aviso.destino,
+        aviso.url,
+        cuerpo,
+        aviso_id=str(aviso.aviso_id),
+        firma_b64=aviso.firma_b64 or "",
+        kid=aviso.kid or "",
+        huella=aviso.huella or "",
+        hash_cuerpo=aviso.hash_cuerpo,
+    )
+    avisos.registrar_intento(aviso.aviso_id, status, ok, error)
+
+
+def crear_aviso_de_decision(
+    decision: DecisionRegistradaV1, *, reporte_id: UUID, adaptadores: Adaptadores, servicio: ServicioPeticion
+) -> None:
+    """Hook post-decisión: crea y entrega el aviso fuera de la transacción; cualquier fallo queda en log, nunca rompe."""
+    avisos = adaptadores.avisos
+    if avisos is None:
+        return
+    if not es_notificable(decision.estado_reporte):
+        return
+    try:
+        numero = avisos.numero_por_reporte(reporte_id)
+        if numero is None:
+            return
+        fila = servicio.expediente_integracion(numero) or {}
+        decision_datos = fila.get("decision") if isinstance(fila.get("decision"), Mapping) else {}
+        config = avisos.configuracion()
+        destino = str(config.get("destino") or "mock")
+        url = str(config["url_real"]) if destino == "real" and config.get("url_real") else None
+        custodia = decision.custodia
+        aviso = crear_aviso_si_notificable(
+            reporte_id=reporte_id,
+            numero_expediente=numero,
+            estado_reporte=decision.estado_reporte,
+            decidido_en=instante(decision.creado_en),
+            evento_id=custodia.evento_id,
+            secuencia=custodia.secuencia,
+            hash_evento=custodia.hash,
+            destino=destino,
+            url=url,
+            repositorio=avisos,
+            firmador=adaptadores.firmador_aviso,
+            huella=adaptadores.huella,
+            codigo_confirmado=decision_datos.get("codigo_confirmado"),  # type: ignore[union-attr]
+            categoria_motivo=decision_datos.get("categoria_motivo"),  # type: ignore[union-attr]
+            recomendacion=_recomendacion(fila),
+            vehiculo=_vehiculo(fila),
+        )
+        if aviso is None:
+            return
+        if aviso.firma_b64 is None:
+            # Firma imposible: no se transmite un cuerpo sin firmar; queda no enviado.
+            avisos.marcar_resultado(aviso.aviso_id, "no_enviado")
+            return
+        _entregar(aviso, adaptadores)
+    except Exception:  # noqa: BLE001 — el aviso nunca revierte ni rompe la decisión humana
+        _log.warning("aviso saliente no creado reporte_id=%s", reporte_id)
 
 
 def separar_recibos(cabecera: str | None) -> list[str]:
@@ -115,7 +236,7 @@ def registrar_decision_http(
     adaptadores: AdaptadoresApp,
     servicio: ServicioPeticion,
 ) -> DecisionRegistradaV1:
-    return registrar_decision(
+    decision = registrar_decision(
         usuario,
         reporte_id,
         solicitud,
@@ -124,6 +245,8 @@ def registrar_decision_http(
         calendario=adaptadores.calendario,
         reloj=adaptadores.reloj,
     )
+    crear_aviso_de_decision(decision, reporte_id=reporte_id, adaptadores=adaptadores, servicio=servicio)
+    return decision
 
 
-__all__ = ["CABECERA_RECIBOS", "router", "separar_recibos"]
+__all__ = ["CABECERA_RECIBOS", "crear_aviso_de_decision", "router", "separar_recibos"]

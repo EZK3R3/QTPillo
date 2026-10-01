@@ -509,6 +509,10 @@ MIGRATION_PERFIL_V13 = (
 )
 SQL_TEST_PERFIL_V13 = ROOT / "supabase/tests/106_splicing_compuerta_amplia_shadow.sql"
 PERFIL_V13_CLAVE = "perfil-2026-09-v13"
+# Tras la migración 117 (activación RUNT) el perfil vigente pasa a ser v14: el test
+# 106 (que publica v13) debe verificar el estado final, con v13 retirado y su
+# vigencia cerrada pero conservando su pipeline y su compuerta legacy.
+PERFIL_VIGENTE_CLAVE = "perfil-2026-09-v14"
 ETIQUETAS_SPLICING_CONSTRAINT = "dataset_etiquetas_splicing_esquema"
 
 
@@ -707,7 +711,7 @@ def render_perfil_v13() -> str:
 
 
 def render_test_perfil_v13() -> str:
-    """pgTAP 106: v13 vigente y amplia sobre v10, políticas shadow y CHECK extendido."""
+    """pgTAP 106: v13 publicado y amplia sobre v10, v14 vigente tras la 117, CHECK extendido."""
     literal = sql_literal(_etiquetas_splicing_schema())
     valido = sql_literal(_etiqueta_edicion_sitio())
     splicing = sql_literal(_etiqueta_splicing())
@@ -733,7 +737,7 @@ def render_test_perfil_v13() -> str:
     aserciones = [
         "select ok(exists (select 1 from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v13'), 'perfil v13 publicado');",
         "select is((select count(*)::int from antifraude.perfiles_ejecucion where estado = 'vigente'), 1, 'un solo perfil vigente');",
-        "select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), 'perfil-2026-09-v13', 'v13 es el perfil vigente');",
+        f"select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), '{PERFIL_VIGENTE_CLAVE}', 'v14 es el perfil vigente (el v13 quedo retirado por la 117)');",
         f"select is(({pipeline_v13} ->> 'version'), 'v10', 'v13 declara pipeline v10');",
         f"select ok(({pipeline_v13} #>> '{{compuertas,splicing}}') is null, 'la compuerta de splicing esta ausente (amplia)');",
         f"select is(({pipeline_v13} #>> '{{splicing,modo}}'), 'shadow', 'splicing queda en shadow');",
@@ -761,10 +765,12 @@ def render_test_perfil_v13() -> str:
         "perfil v13 con la compuerta de splicing amplia en shadow",
         "Cubre la migracion forward 106: clon del perfil vigente y CHECK extendido",
         "lote 106",
-        "v13 queda como unico perfil vigente sobre pipeline v10 con la compuerta de "
-        "splicing ausente (amplia), los topes 150000/450000 intactos, las cuatro senales "
-        "shadow degradantes, el perfil reemplazado retirado con su compuerta legacy, y el "
-        "CHECK de etiquetas_splicing admite edicion_sitio manual sin romper splicing/copy_move",
+        "v13 se publica sobre pipeline v10 con la compuerta de splicing ausente (amplia), "
+        "los topes 150000/450000 intactos, las cuatro senales shadow degradantes, el perfil "
+        "reemplazado retirado con su compuerta legacy, y el CHECK de etiquetas_splicing admite "
+        "edicion_sitio manual sin romper splicing/copy_move. Tras la migracion 117 (activacion "
+        "RUNT) el vigente es v14: v13 queda retirado con la vigencia cerrada, conservando su "
+        "pipeline y su compuerta legacy",
         aserciones,
     )
 
@@ -927,6 +933,7 @@ __all__ = [
     "MIGRATION_OFICIALIDAD",
     "MIGRATION_PERFIL_V13",
     "PERFIL_V13_CLAVE",
+    "PERFIL_VIGENTE_CLAVE",
     "SPLICING_REVISION",
     "SPLICING_SERVICIO",
     "SQL_TEST",

@@ -1,15 +1,16 @@
 -- =============================================================================
--- QTPillo · test 77 · aviso de tratamiento de datos 2026-09-v3 · valida lotes 100 y 110
--- Garantia: 2026-09-v3 es el unico aviso vigente y 2026-09-v2 queda cerrado sin borrarse;
--- v3 lleva el titulo del aviso, el texto revisado byte a byte (su huella es la de referencia),
--- cita la Ley 1581 de 2012, declara que la IA analiza la descripcion que escribe la persona y
--- que el proveedor la recibe, y tiene sus siete secciones; anon lo lee; ningun aviso cambia de
--- texto ni se reabre un segundo vigente; y el reconsentimiento se exige: crear_reporte con el
--- aviso de v2 falla con aviso_legal_no_vigente, con el aviso de v3 y el hash de v2 falla con
--- consentimiento_invalido, y con v3 completo crea el reporte.
+-- QTPillo · test 77 · aviso de tratamiento de datos 2026-09-v3 · valida lotes 100, 110 y 121
+-- Garantia: hay un solo aviso vigente (2026-10-v4 desde el lote 121); 2026-09-v2 y 2026-09-v3
+-- quedan cerrados sin borrarse y encadenados sin intervalo sin aviso; v3 conserva el titulo
+-- del aviso, el texto revisado byte a byte (su huella es la de referencia), la cita de la
+-- Ley 1581 de 2012, la declaracion de que la IA analiza la descripcion que escribe la persona y
+-- que el proveedor la recibe, y sus siete secciones; anon lee el vigente; ningun aviso cambia
+-- de texto ni se reabre un segundo vigente; y el reconsentimiento se exige: crear_reporte con
+-- el aviso de v2 o de v3 falla con aviso_legal_no_vigente, con el aviso vigente y el hash de v3
+-- falla con consentimiento_invalido, y con el vigente completo crea el reporte.
 -- =============================================================================
 begin;
-select plan(27);
+select plan(28);
 
 -- El autor crea varios reportes seguidos: limite de ingesta holgado, revertido al final.
 update public.configuraciones set vigente_hasta = now()
@@ -55,13 +56,13 @@ end $f$;
 -- =============================================================================
 select is((select count(*)::int from public.avisos_legales where vigente_hasta is null), 1,
   'hay un solo aviso vigente');
-select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v3',
-  'el aviso vigente es 2026-09-v3');
-select ok((select vigente_hasta is not null and vigente_hasta <= now()
-             from public.avisos_legales where version = '2026-09-v2'),
-  '2026-09-v2 queda cerrado con vigente_hasta');
-select ok(exists (select 1 from public.avisos_legales where version = '2026-09-v2'),
-  'y no se borra: los reportes que lo aceptaron conservan su aviso');
+select is((select version from public.avisos_legales where vigente_hasta is null), '2026-10-v4',
+  'el aviso vigente es 2026-10-v4: v3 dejo de serlo');
+select ok((select bool_and(vigente_hasta is not null and vigente_hasta <= now())
+             from public.avisos_legales where version in ('2026-09-v2', '2026-09-v3')),
+  '2026-09-v2 y 2026-09-v3 quedan cerrados con vigente_hasta');
+select is((select count(*)::int from public.avisos_legales where version in ('2026-09-v2', '2026-09-v3')), 2,
+  'y no se borran: los reportes que los aceptaron conservan su aviso');
 select is(
   (select v3.vigente_desde from public.avisos_legales v3 where v3.version = '2026-09-v3'),
   (select v2.vigente_hasta from public.avisos_legales v2 where v2.version = '2026-09-v2'),
@@ -77,8 +78,8 @@ select is((select sha256 from public.avisos_legales where version = '2026-09-v3'
   'la huella (columna generada) es la del texto revisado: se copio byte a byte');
 select ok((select right(contenido_md, 1) <> E'\n' from public.avisos_legales where version = '2026-09-v3'),
   'el texto no termina en salto de linea: la huella de la PWA se calcula sobre los mismos bytes');
-select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_legales where vigente_hasta is null),
-  'el aviso vigente cita la Ley 1581 de 2012');
+select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_legales where version = '2026-09-v3'),
+  'el aviso v3 cita la Ley 1581 de 2012');
 select ok((select contenido_md like '%la inteligencia artificial analiza también la descripción que escribes%'
              from public.avisos_legales where version = '2026-09-v3'),
   'el aviso declara que la IA analiza la descripcion que escribe la persona');
@@ -99,7 +100,7 @@ select is((select count(*)::int from public.avisos_legales a,
 -- 3. Lectura publica e inmutabilidad
 -- =============================================================================
 set local role anon;
-select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v3',
+select is((select version from public.avisos_legales where vigente_hasta is null), '2026-10-v4',
   'anon lee el aviso vigente antes de aceptarlo');
 reset role;
 
@@ -119,21 +120,27 @@ select throws_like(
       (select sha256 from public.avisos_legales where version = '2026-09-v2'))$$,
   '%aviso_legal_no_vigente%', 'un reporte con el aviso y el hash de v2 falla con aviso_legal_no_vigente');
 select throws_like(
-  $$select pg_temp.crear('77000000-0000-4000-8000-0000000000a2',
-      (select id from public.avisos_legales where version = '2026-09-v3'),
-      (select sha256 from public.avisos_legales where version = '2026-09-v2'))$$,
-  '%consentimiento_invalido%', 'con el aviso de v3 y el hash de v2 falla con consentimiento_invalido');
-select is((select count(*)::int from public.reportes
-            where id in ('77000000-0000-4000-8000-0000000000a1', '77000000-0000-4000-8000-0000000000a2')), 0,
-  'ningun consentimiento con v2 deja reporte');
-select lives_ok(
-  $$select pg_temp.crear('77000000-0000-4000-8000-0000000000a3',
+  $$select pg_temp.crear('77000000-0000-4000-8000-0000000000a4',
       (select id from public.avisos_legales where version = '2026-09-v3'),
       (select sha256 from public.avisos_legales where version = '2026-09-v3'))$$,
-  'con el aviso y el hash de v3 el reporte se crea');
+  '%aviso_legal_no_vigente%', 'un reporte con el aviso y el hash de v3 tambien exige reconsentimiento');
+select throws_like(
+  $$select pg_temp.crear('77000000-0000-4000-8000-0000000000a2',
+      (select id from public.avisos_legales where vigente_hasta is null),
+      (select sha256 from public.avisos_legales where version = '2026-09-v3'))$$,
+  '%consentimiento_invalido%', 'con el aviso vigente y el hash de v3 falla con consentimiento_invalido');
+select is((select count(*)::int from public.reportes
+            where id in ('77000000-0000-4000-8000-0000000000a1', '77000000-0000-4000-8000-0000000000a2',
+                         '77000000-0000-4000-8000-0000000000a4')), 0,
+  'ningun consentimiento con v2 o v3 deja reporte');
+select lives_ok(
+  $$select pg_temp.crear('77000000-0000-4000-8000-0000000000a3',
+      (select id from public.avisos_legales where vigente_hasta is null),
+      (select sha256 from public.avisos_legales where vigente_hasta is null))$$,
+  'con el aviso y el hash vigentes el reporte se crea');
 select is((select a.version from public.reportes r join public.avisos_legales a on a.id = r.aviso_legal_id
-            where r.id = '77000000-0000-4000-8000-0000000000a3'), '2026-09-v3',
-  'y queda vinculado a v3');
+            where r.id = '77000000-0000-4000-8000-0000000000a3'), '2026-10-v4',
+  'y queda vinculado al vigente');
 
 select * from finish();
 rollback;

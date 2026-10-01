@@ -41,8 +41,8 @@ Cambiar de vista (`control-vista` o la tecla `v`) fija el estado de los apartado
    |---|---|---|---|
    | 1 | `guia` | `#exp-guia` | `qx-guia-estado` (significado, «Antes de decidir», «Qué NO hacer», detalle a demanda y la guía completa) |
    | 2 | `infraccion` | `#exp-infraccion` | aviso «Regla sin cotejar», `qx-ficha-infraccion` por código, soportes y catálogo no disponibles, `qx-pico-placa-explicado` (`#exp-picoplaca`) y `qx-contexto-hecho` con el relato del ciudadano (`#exp-contexto`) |
-   | 3 | `vehiculo` | `#exp-vehiculo` | `qx-vehiculo-objetivo` (lupa, tipo por fuente, hechos de NeuroCNT y placa) |
-   | 4 | `evaluacion` | `#exp-score` | score card (o su aviso: corrida anterior, SC-FORMA, sin evaluación) y `qx-metadatos-captura` (`#exp-captura`) |
+   | 3 | `vehiculo` | `#exp-vehiculo` | «Vehículo y captura»: `qx-vehiculo-objetivo` (lupa, tipo por fuente, hechos de NeuroCNT, placa y la comparación registral observado ↔ registro) y `qx-metadatos-captura` (`#exp-captura`) |
+   | 4 | `evaluacion` | `#exp-score` | score card (o su aviso: corrida anterior, SC-FORMA, sin evaluación) |
    | 5 | `analisis` | `#exp-analisis` | `qx-trazabilidad-analisis` y `qx-chain-timeline` (`#exp-cadena`) |
    | 6 | `decisiones` | `#exp-decisiones` | decisiones registradas con su firma verificada |
    | 7 | `retroalimentacion` | `#exp-retro` | retroalimentación del equipo (sin registros todavía) |
@@ -60,7 +60,9 @@ Cada lectura accesoria sigue degradando a «no disponible» en su apartado y en 
 
 `tarjetasAfirmacion(d, firmas, picoPlaca)` (`afirmaciones.logica.ts`) arma, en orden, las tarjetas `infraccion`
 (propuesta preferida con código, literal, fuente, confianza y avisos; o la confirmada por la persona), `vehiculo` (tipo
-con el cotejo de fuentes y placa en `qx-plate-tag` con su confianza), `evaluacion` (`qx-medidor-score` con los
+con el cotejo de fuentes, placa en `qx-plate-tag` con su confianza y, si el servidor la calculó, la comparación
+registral en una línea —lo que difiere, «Coincide con el registro» o «Sin cotejo registral», con la ficha simulada
+dicha como tal—), `evaluacion` (`qx-medidor-score` con los
 umbrales del score card), `hechos` (hechos clave de NeuroCNT), `cadena` (integridad, cotejo de los archivos y firmas
 comprobadas; `afirmacion-cadena` con `data-integra`) y, si aplica, `picoplaca` en una línea. Sin dato la tarjeta no
 desaparece: «Sin propuesta» y por qué. «Detalle» abre su apartado. Cada afirmación que el equipo podrá confirmar o

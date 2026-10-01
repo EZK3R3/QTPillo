@@ -254,6 +254,118 @@ def _filas_afectadas(cur: Any) -> int | None:
     return valor
 
 
+class _Invalido:
+    """Centinela de validación: distingue «inválido» de un ``None`` legítimo."""
+
+
+_INVALIDO = _Invalido()
+
+
+def _texto_corto(valor: Any, *, maximo: int = 200) -> Any:
+    """``str`` no vacío ≤``maximo``, ``None`` legítimo o el centinela inválido."""
+    if valor is None:
+        return None
+    if isinstance(valor, str) and valor and len(valor) <= maximo:
+        return valor
+    return _INVALIDO
+
+
+#: Tipos admitidos por clave de ``runt_snapshot.v1`` (additionalProperties=false).
+def _runt_snapshot_valido(valor: Any) -> Any:
+    """Valida la lista blanca de ``runt_snapshot.v1``; centinela si es inválida.
+
+    No invoca jsonschema: cierra el dominio a mano (siete claves exactas y sus
+    tipos ``bool|null``/``str|null``) para no tocar la base con una clave extra
+    que el CHECK rechazaría. ``None`` es un valor legítimo (sin resultado).
+    """
+    from ..inferencia.runt_mock import CLAVES_RUNT_SNAPSHOT
+
+    if valor is None:
+        return None
+    if not isinstance(valor, dict):
+        return _INVALIDO
+    if set(valor) - set(CLAVES_RUNT_SNAPSHOT):
+        return _INVALIDO
+    for clave in ("soat_vigente", "rtm_vigente"):
+        if not isinstance(valor.get(clave), (bool, type(None))):
+            return _INVALIDO
+    for clave in ("soat_vence", "rtm_vence", "clase", "servicio", "consultado_en"):
+        item = valor.get(clave)
+        if not isinstance(item, (str, type(None))):
+            return _INVALIDO
+    return {clave: valor.get(clave) for clave in CLAVES_RUNT_SNAPSHOT}
+
+
+#: Dominio cerrado de `comparacion_vehiculo.v1` (additionalProperties=false).
+_COMPARACION_RESULTADOS = ("coincide", "discrepa", "indeterminado")
+_COMPARACION_CLAVES = frozenset({"color", "marca", "clase", "fuente_ficha"})
+
+
+def _texto_o_none(valor: Any) -> str | None:
+    """``str`` no vacío tal cual, o ``None`` (sin el centinela de descarte)."""
+    return valor if isinstance(valor, str) and valor else None
+
+
+def _confianza_rango(valor: Any) -> Any:
+    """Confianza 0..1 (admite ``Decimal``), ``None`` legítimo o centinela inválido."""
+    if valor is None:
+        return None
+    if isinstance(valor, bool) or not isinstance(valor, (int, float, Decimal)):
+        return _INVALIDO
+    numero = float(valor)
+    if not 0.0 <= numero <= 1.0:
+        return _INVALIDO
+    return numero
+
+
+def _comparacion_atributo_valida(valor: Any) -> bool:
+    """Forma de un atributo de `comparacion_vehiculo.v1` (color/marca/clase)."""
+    if not isinstance(valor, dict):
+        return False
+    if set(valor) - {"observado", "registral", "resultado", "confianzas"}:
+        return False
+    if valor.get("resultado") not in _COMPARACION_RESULTADOS:
+        return False
+    for clave in ("observado", "registral"):
+        item = valor.get(clave)
+        if item is not None and (not isinstance(item, str) or len(item) > 200):
+            return False
+    conf = valor.get("confianzas")
+    if conf is not None:
+        if not isinstance(conf, dict) or set(conf) - {"observado", "registral"}:
+            return False
+        for clave in ("observado", "registral"):
+            item = conf.get(clave)
+            if item is not None and _confianza_rango(item) is _INVALIDO:
+                return False
+    return True
+
+
+def _comparacion_valida(valor: Any) -> bool:
+    """Cierra el dominio de `comparacion_vehiculo.v1` antes de escribir el CHECK.
+
+    No invoca jsonschema: rechaza clave extra, resultado fuera de enum y
+    confianzas fuera de rango para no tocar la base con un payload que el CHECK
+    rechazaría. El front NUNCA recalcula: esta comparación es un dato del servidor.
+    """
+    if not isinstance(valor, dict):
+        return False
+    if set(valor) - _COMPARACION_CLAVES:
+        return False
+    if "color" not in valor or "marca" not in valor:
+        return False
+    if valor.get("fuente_ficha") != "mock":
+        return False
+    if not _comparacion_atributo_valida(valor.get("color")):
+        return False
+    if not _comparacion_atributo_valida(valor.get("marca")):
+        return False
+    clase = valor.get("clase")
+    if clase is not None and not _comparacion_atributo_valida(clase):
+        return False
+    return True
+
+
 class PostgresRepositorio:
     """Repositorio de las seis fases, con commit y rollback por fase.
 
@@ -417,6 +529,35 @@ class PostgresRepositorio:
             return vacio
         return {"placa_objetivo_por_evidencia": {str(evidencia_id): bbox}}
 
+    def leer_objetivo_vehiculo(self, reporte_id: Any) -> dict[str, Any] | None:
+        """Ficha registral y comparación del vehículo objetivo, o ``None``.
+
+        Lee la fila objetivo de ``vehiculos_reporte``: ``color``/``marca``
+        registrales, ``runt_snapshot -> clase`` y la ``comparacion_vehiculo`` ya
+        persistida. Sin fila devuelve ``None`` (el comparador queda sin ficha y no
+        inventa valores). Nunca registra los valores leídos.
+        """
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
+            return None
+        with self._fase("leer_objetivo_vehiculo") as cur:
+            self._ejecutar(cur, """
+                select color, marca, runt_snapshot -> 'clase', comparacion_vehiculo
+                  from public.vehiculos_reporte
+                 where reporte_id = %s and es_objetivo
+                 limit 1
+            """, (reporte_id,))
+            fila = cur.fetchone()
+        if fila is None:
+            return None
+        comparacion = fila[3] if isinstance(fila[3], (dict, type(None))) else None
+        return {
+            "color": _texto_o_none(fila[0]),
+            "marca": _texto_o_none(fila[1]),
+            "clase": _texto_o_none(fila[2]),
+            "comparacion_vehiculo": comparacion,
+        }
+
     def registrar_lectura_placa(
         self,
         reporte_id: Any,
@@ -502,6 +643,140 @@ class PostgresRepositorio:
         log.info("lectura_placa_registrada estado=%s", estado)
         if motivo is not None:
             return {"estado": estado, "motivo": motivo}
+        return {"estado": estado}
+
+    def registrar_ficha_runt(
+        self,
+        reporte_id: Any,
+        color: Any,
+        marca: Any,
+        runt_snapshot: Any,
+        runt_fuente: Any = "mock",
+    ) -> dict[str, Any]:
+        """Registra la ficha RUNT minimizada en la fila objetivo (UPDATE-only).
+
+        Valida en Python ANTES de escribir: color/marca ≤200, ``runt_fuente`` en
+        ``{mock, None}`` y ``runt_snapshot`` con SOLO las siete claves de
+        ``runt_snapshot.v1`` y sus tipos. Un valor inválido se descarta sin tocar
+        la base. RUNT NO crea fila: la fila objetivo la materializan detección/OCR;
+        sin fila se informa ``sin_fila`` (jamás un INSERT ciego que rompa
+        ``vehiculos_objetivo_uq``). La escritura se confirma por ``rowcount``: 0
+        filas es fallo observable. El log y el retorno jamás contienen la ficha.
+        """
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
+            return {"estado": "descartada", "motivo": "reporte_invalido"}
+        color = _texto_corto(color)
+        if color is _INVALIDO:
+            return {"estado": "descartada", "motivo": "color_invalido"}
+        marca = _texto_corto(marca)
+        if marca is _INVALIDO:
+            return {"estado": "descartada", "motivo": "marca_invalida"}
+        if runt_fuente not in (None, "mock"):
+            return {"estado": "descartada", "motivo": "fuente_invalida"}
+        snapshot = _runt_snapshot_valido(runt_snapshot)
+        if snapshot is _INVALIDO:
+            return {"estado": "descartada", "motivo": "snapshot_invalido"}
+        if (snapshot is None) != (runt_fuente is None):
+            return {"estado": "descartada", "motivo": "ficha_incoherente"}
+        estado = "sin_fila"
+        with self._fase("registrar_ficha_runt") as cur:
+            self._ejecutar(
+                cur,
+                "select id::text from public.vehiculos_reporte "
+                "where reporte_id = %s and es_objetivo limit 1",
+                (reporte_id,),
+            )
+            fila = cur.fetchone()
+            if fila is not None and fila[0] is not None:
+                self._ejecutar(cur, """
+                    update public.vehiculos_reporte
+                       set color = %s, marca = %s, runt_snapshot = %s::jsonb,
+                           runt_fuente = %s
+                     where id = %s
+                """, (color, marca, _json_opcional(snapshot), runt_fuente, str(fila[0])))
+                if not _filas_afectadas(cur):
+                    estado = "fallida"
+                    log.warning("ficha_runt_no_confirmada estado=%s", estado)
+                else:
+                    estado = "actualizada"
+        log.info("ficha_runt_registrada estado=%s", estado)
+        if estado == "fallida":
+            return {"estado": estado, "motivo": "escritura_sin_filas"}
+        return {"estado": estado}
+
+    def registrar_comparador_vehiculo(
+        self,
+        reporte_id: Any,
+        color_obs: Any,
+        marca_obs: Any,
+        clase_obs: Any,
+        color_obs_conf: Any,
+        marca_obs_conf: Any,
+        clase_obs_conf: Any,
+        comparacion_vehiculo: Any,
+    ) -> dict[str, Any]:
+        """Registra la observación visual y la comparación en la fila objetivo.
+
+        Valida en Python ANTES de escribir: textos ≤200, confianzas 0..1 y
+        ``comparacion_vehiculo`` conforme a ``comparacion_vehiculo.v1``
+        (additionalProperties=false, resultado en enum). Un valor inválido se
+        descarta sin tocar la base. UPDATE-only sobre la fila objetivo
+        (``vehiculos_objetivo_uq``); el comparador NO crea fila (la crean
+        detección/OCR con bbox): sin fila se informa ``sin_fila``. La escritura se
+        confirma por ``rowcount``: 0 filas es fallo observable. Nunca registra
+        color/marca/clase ni la comparación en el log.
+        """
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
+            return {"estado": "descartada", "motivo": "reporte_invalido"}
+        color = _texto_corto(color_obs)
+        if color is _INVALIDO:
+            return {"estado": "descartada", "motivo": "color_obs_invalido"}
+        marca = _texto_corto(marca_obs)
+        if marca is _INVALIDO:
+            return {"estado": "descartada", "motivo": "marca_obs_invalida"}
+        clase = _texto_corto(clase_obs)
+        if clase is _INVALIDO:
+            return {"estado": "descartada", "motivo": "clase_obs_invalida"}
+        confianzas = []
+        for nombre, valor in (
+            ("color_obs_conf", color_obs_conf),
+            ("marca_obs_conf", marca_obs_conf),
+            ("clase_obs_conf", clase_obs_conf),
+        ):
+            confianza = _confianza_rango(valor)
+            if confianza is _INVALIDO:
+                return {"estado": "descartada", "motivo": f"{nombre}_invalida"}
+            confianzas.append(confianza)
+        if not _comparacion_valida(comparacion_vehiculo):
+            return {"estado": "descartada", "motivo": "comparacion_invalida"}
+        estado = "sin_fila"
+        with self._fase("registrar_comparador_vehiculo") as cur:
+            self._ejecutar(
+                cur,
+                "select id::text from public.vehiculos_reporte "
+                "where reporte_id = %s and es_objetivo limit 1",
+                (reporte_id,),
+            )
+            fila = cur.fetchone()
+            if fila is not None and fila[0] is not None:
+                self._ejecutar(cur, """
+                    update public.vehiculos_reporte
+                       set color_obs = %s, marca_obs = %s, clase_obs = %s,
+                           color_obs_conf = %s, marca_obs_conf = %s, clase_obs_conf = %s,
+                           comparacion_vehiculo = %s::jsonb
+                     where id = %s
+                """, (color, marca, clase, confianzas[0], confianzas[1], confianzas[2],
+                      _json(comparacion_vehiculo), str(fila[0])))
+                if not _filas_afectadas(cur):
+                    estado = "fallida"
+                    log.warning("comparador_vehiculo_no_confirmado estado=%s", estado)
+                else:
+                    estado = "actualizada"
+        log.info("comparador_vehiculo_registrado estado=%s", estado)
+        if estado == "fallida":
+            return {"estado": estado, "motivo": "escritura_sin_filas"}
         return {"estado": estado}
 
     def registrar_intento_placa(

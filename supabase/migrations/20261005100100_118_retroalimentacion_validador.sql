@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 116 · retroalimentación del equipo sobre las sugerencias del sistema
+-- QTPillo · lote 118 · retroalimentación del equipo sobre las sugerencias del sistema
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.7 decisión humana y retroalimentación) ·
 --         docs/arquitectura/decisiones.md (DA-17 RPC auditada, DA-83 retroalimentación
 --         append-only por RPC, lectura sin ids y valor del sistema copiado por el servidor) ·
@@ -1047,17 +1047,17 @@ declare
 begin
   if not exists (select 1 from pg_catalog.pg_class c
                   where c.oid = 'public.retroalimentaciones'::regclass and c.relrowsecurity) then
-    raise exception 'lote_116: retroalimentaciones sin RLS';
+    raise exception 'lote_118: retroalimentaciones sin RLS';
   end if;
   if exists (select 1 from pg_catalog.pg_policies p
               where p.schemaname = 'public' and p.tablename = 'retroalimentaciones') then
-    raise exception 'lote_116: retroalimentaciones no debe tener politicas';
+    raise exception 'lote_118: retroalimentaciones no debe tener politicas';
   end if;
   foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                'qtpillo_worker', 'qtpillo_simulador'] loop
     foreach v_priv in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] loop
       if has_table_privilege(v_rol, 'public.retroalimentaciones', v_priv) then
-        raise exception 'lote_116: % tiene % sobre retroalimentaciones', v_rol, v_priv;
+        raise exception 'lote_118: % tiene % sobre retroalimentaciones', v_rol, v_priv;
       end if;
     end loop;
   end loop;
@@ -1078,13 +1078,13 @@ begin
                       and p.prosecdef = f.definer
                       and p.provolatile = f.volatilidad
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_116: % no tiene security definer = %, volatilidad % y search_path vacio',
+      raise exception 'lote_118: % no tiene security definer = %, volatilidad % y search_path vacio',
         f.firma, f.definer, f.volatilidad;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       if has_function_privilege(v_rol, f.firma, 'EXECUTE') <> (v_rol = any (f.roles)) then
-        raise exception 'lote_116: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
+        raise exception 'lote_118: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
       end if;
     end loop;
   end loop;
@@ -1092,23 +1092,23 @@ begin
   if (select count(*) from pg_catalog.pg_proc p
         join pg_catalog.pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname = 'registrar_retroalimentacion') <> 1 then
-    raise exception 'lote_116: registrar_retroalimentacion debe tener una sola firma';
+    raise exception 'lote_118: registrar_retroalimentacion debe tener una sola firma';
   end if;
   if public.distancia_edicion('ABC12D', 'ABC120') <> 1
      or public.distancia_edicion('ABC12D', 'ABC12D') <> 0
      or public.distancia_edicion('', 'ABC') <> 3 then
-    raise exception 'lote_116: distancia_edicion no es la de Levenshtein';
+    raise exception 'lote_118: distancia_edicion no es la de Levenshtein';
   end if;
   foreach v_rol in array array['trg_retroalimentaciones_inmutable'] loop
     if not exists (select 1 from pg_catalog.pg_trigger t
                     where t.tgrelid = 'public.retroalimentaciones'::regclass and t.tgname = v_rol) then
-      raise exception 'lote_116: falta %', v_rol;
+      raise exception 'lote_118: falta %', v_rol;
     end if;
   end loop;
   if not exists (select 1 from pg_catalog.pg_trigger t
                   where t.tgrelid = 'public.reportes'::regclass
                     and t.tgname = 'trg_retroalimentacion_retencion') then
-    raise exception 'lote_116: falta trg_retroalimentacion_retencion';
+    raise exception 'lote_118: falta trg_retroalimentacion_retencion';
   end if;
 end
 $$;

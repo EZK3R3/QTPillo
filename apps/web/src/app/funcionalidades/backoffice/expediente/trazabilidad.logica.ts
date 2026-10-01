@@ -26,6 +26,7 @@ export const ETIQUETA_ETAPA: Readonly<Record<EtapaAnalisis, string>> = {
   embeddings: 'Comparación de imágenes',
   miniatura: 'Miniatura',
   score: 'Evaluación de la evidencia',
+  comparador_vehiculo: 'Comparación de atributos del vehículo',
 };
 
 export const ETIQUETA_ESTADO_ETAPA: Readonly<Record<EstadoEtapa, string>> = {

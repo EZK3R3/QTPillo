@@ -127,20 +127,21 @@ test.describe('consola de integración (C2)', () => {
   });
 
   // ── E2 · secciones por rol ────────────────────────────────────────────────────────────
-  test('C2-E2: el administrador ve las cinco secciones de la consola', async ({ page }) => {
+  test('C2-E2: el administrador ve las seis secciones de la consola', async ({ page }) => {
     // La consola ya no se enlaza en la navegación operativa del backoffice: se llega por URL directa.
     await abrirConsola(page, { perfil: 'administrador' });
     await expect(page.getByTestId('pantalla-integracion')).toBeVisible({ timeout: 20_000 });
-    for (const seccion of ['salud', 'auditoria', 'clientes', 'playground', 'escenarios']) {
+    for (const seccion of ['salud', 'auditoria', 'envios', 'clientes', 'playground', 'escenarios']) {
       await expect(page.getByTestId(`tab-integracion-${seccion}`)).toBeVisible();
     }
   });
 
-  test('C2-E2: el validador solo ve salud y auditoría; el playground le pinta «sin acceso»', async ({ page }) => {
+  test('C2-E2: el validador ve salud, auditoría y envíos; el playground le pinta «sin acceso»', async ({ page }) => {
     await abrirConsola(page, { perfil: 'validador' });
     await expect(page.getByTestId('pantalla-integracion')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('tab-integracion-salud')).toBeVisible();
     await expect(page.getByTestId('tab-integracion-auditoria')).toBeVisible();
+    await expect(page.getByTestId('tab-integracion-envios')).toBeVisible();
     await expect(page.getByTestId('tab-integracion-clientes')).toHaveCount(0);
     await expect(page.getByTestId('tab-integracion-playground')).toHaveCount(0);
     await expect(page.getByTestId('tab-integracion-escenarios')).toHaveCount(0);
@@ -190,6 +191,58 @@ test.describe('consola de integración (C2)', () => {
     await page.getByTestId('btn-filtrar-auditoria-integracion').click();
     await expect(page.getByTestId('error-rango-auditoria')).toContainText('31 días');
     expect(registro.auditoria.length, 'no se consultó con el rango inválido').toBe(antes);
+  });
+
+  // ── E10 · envíos salientes (CA-webhook-saliente-ssdd) ───────────────────────────────────
+  test('C2-E10: Envíos muestra conteos y ocho filas por página desde el espejo REST', async ({ page }) => {
+    test.skip(!REST_DISPONIBLE, 'Este build no define PUBLIC_API_URL');
+    const avisos = Array.from({ length: 9 }, (_, i) => ({
+      aviso_id: `2222222${i + 1}-2222-2222-2222-22222222222${i + 1}`,
+      numero_expediente: `QTP-2026-00000${i + 1}`,
+      estado_notificado: i % 2 === 0 ? 'aprobado' : 'rechazado',
+      accion: i % 2 === 0 ? 'aprobar' : 'rechazar',
+      destino: 'mock',
+      resultado: i < 6 ? 'enviado' : 'no_enviado',
+      intentos: i < 6 ? 1 : 3,
+      hash_cuerpo: 'c'.repeat(64),
+      kid: 'custodia',
+      huella: 'a'.repeat(64),
+      proximo_intento_en: null,
+      actualizado_en: '2026-10-01T12:00:00+00:00',
+      ultimo_error: i >= 6 ? 'destino_no_disponible' : null,
+    }));
+    const registro = await abrirConsola(
+      page,
+      {
+        perfil: 'administrador',
+        rest: (llamada) => {
+          if (llamada.url.includes('/avisos/conteos')) return { estado: 200, cuerpo: { enviados: 6, no_enviados: 3, pendientes: 0 } };
+          const cursor = new URL(llamada.url).searchParams.get('cursor');
+          return { estado: 200, cuerpo: cursor ? { items: avisos.slice(8), siguiente_cursor: null } : { items: avisos.slice(0, 8), siguiente_cursor: 'c1' } };
+        },
+      },
+      `${CONSOLA}/playground`,
+    );
+    await guardarClave(page);
+    await page.getByTestId('tab-integracion-envios').click();
+
+    await expect(page.getByTestId('envios-conteos-enviados')).toContainText('6', { timeout: 20_000 });
+    await expect(page.getByTestId('envios-conteos-no-enviados')).toContainText('3');
+    await expect(page.getByTestId('tabla-envios').locator('tbody tr')).toHaveCount(8);
+
+    await page.getByTestId('btn-envios-siguiente').click();
+    await expect(page.getByTestId('envios-pagina')).toContainText('Página 2');
+    await expect(page.getByTestId('tabla-envios').locator('tbody tr')).toHaveCount(1);
+
+    // La api key viaja en la cabecera, nunca en la URL, y el detalle no expone clave privada.
+    expect(registro.rest.some((l) => l.cabeceras['authorization'] === `Bearer ${API_KEY}`), 'Authorization con la clave').toBe(true);
+    expect(registro.urls.filter((u) => u.includes('qtp_')), 'ninguna URL lleva la clave').toEqual([]);
+
+    const id = avisos[7]?.aviso_id ?? '';
+    await page.getByTestId('btn-envios-anterior').click();
+    await page.getByTestId(`btn-envio-detalle-${id}`).click();
+    await expect(page.getByTestId(`detalle-envio-${id}`)).toContainText('hash del cuerpo');
+    await expect(page.getByTestId(`detalle-envio-${id}`)).toContainText('destino_no_disponible');
   });
 
   // ── E3 · api key ──────────────────────────────────────────────────────────────────────

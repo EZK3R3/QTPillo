@@ -38,7 +38,7 @@ CLAVE_MODELO_NEUROCNT_EVALUADOR = "neurocnt-evaluador-innti-dev"
 SERVICIO_NEUROCNT_EVALUADOR = "innti-dev"
 PROMPT_VERSION_NEUROCNT_EVALUADOR_V2 = "neurocnt-evaluacion.v2"
 PROMPT_VERSION_NEUROCNT_EVALUADOR_V3 = "neurocnt-evaluacion.v3"
-#: Versión vigente: la que declara la identidad del evaluador desde el lote 120.
+#: Versión vigente: la que declara la identidad del evaluador desde el lote `neurocnt_casos_referencia`.
 PROMPT_VERSION_NEUROCNT_EVALUADOR = PROMPT_VERSION_NEUROCNT_EVALUADOR_V3
 #: Versiones que el adaptador sabe enviar. La identidad de `modelos_ia` decide cuál
 #: corre: una base con la identidad v2 sigue evaluando con v2, sin casos de referencia.

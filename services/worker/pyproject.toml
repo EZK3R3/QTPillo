@@ -7,6 +7,7 @@ dependencies = [
   "qtpillo-pixelguard",
   "qtpillo-contratos",
   "qtpillo-clasificador",
+  "qtpillo-adaptadores",
   "torch==2.8.0",
   "transformers==5.17.0",
   "huggingface-hub==1.7.2",
@@ -29,6 +30,7 @@ package = true
 qtpillo-pixelguard = { workspace = true }
 qtpillo-contratos = { workspace = true }
 qtpillo-clasificador = { workspace = true }
+qtpillo-adaptadores = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

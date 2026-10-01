@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/atributos_vehiculo.v1.json",
+  "title": "atributos_vehiculo.v1",
+  "description": "Atributos del vehiculo objetivo observados por el VLM sobre la derivada REDACTADA, a ciegas de la ficha registral (la ficha RUNT nunca entra al prompt). color/marca/clase son independientes y pueden ser null cuando el modelo no esta seguro; color_conf/marca_conf/clase_conf (0..1) y region (bbox normalizada [x, y, ancho, alto]) tambien pueden faltar. additionalProperties=false cierra el dominio: ningun dato registral ni PII puede escribirse aqui.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "color": { "type": ["string", "null"], "maxLength": 200 },
+    "marca": { "type": ["string", "null"], "maxLength": 200 },
+    "clase": { "type": ["string", "null"], "maxLength": 200 },
+    "color_conf": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "marca_conf": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "clase_conf": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "region": {
+      "type": ["array", "null"],
+      "description": "[x, y, ancho, alto] normalizada 0..1, con items de un solo esquema para que pg_jsonschema la aplique (DA-37).",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 1 }
+    }
+  }
+}

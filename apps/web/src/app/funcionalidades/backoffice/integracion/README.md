@@ -11,6 +11,7 @@ custodia. La normativa está en `docs/arquitectura/integracion.md`; las rutas, e
 |---|---|---|
 | `/backoffice/integracion` | validador, administrador | Salud de la API y del MCP con sondeo, y la última llamada auditada |
 | `/backoffice/integracion/auditoria` | validador, administrador | Llamadas `integracion.*` y `mcp.*` filtrables (E6) |
+| `/backoffice/integracion/envios` | validador, administrador | Avisos salientes de decisiones finales: conteos + listado de 8 filas/página + detalle (CA-webhook-saliente-ssdd) |
 | `/backoffice/integracion/clientes` | administrador | Clientes de integración (reutiliza `admin/admin-clientes.component.ts`) |
 | `/backoffice/integracion/playground` | administrador | Invocar cualquier herramienta con argumentos y ver el rastro |
 | `/backoffice/integracion/escenarios` | administrador + modo demo | Los diez escenarios del contrato, de un clic |
@@ -31,6 +32,8 @@ una ruta hermana pinta «sin acceso» sin cambiar la URL. El front solo oculta: 
 | `clave-api.service.ts` | La api key en un `signal` de la pestaña, nada más |
 | `salud.component.ts` | Tarjetas de API y MCP con sondeo `pollingMs` |
 | `auditoria-integracion.component.ts` | Tabla filtrable por cliente, resultado y rango |
+| `envios.logica.ts` | **Lógica pura**: lectores tolerantes de la respuesta REST de avisos, etiquetas en español y paginado de 8 filas/página |
+| `envios.component.ts` | Pestaña Envíos: conteos, listado paginado de 8 filas y detalle expandible (aviso_id, hash, kid/huella, intentos, último error) |
 | `playground.component.ts` | Formularios generados, invocación y línea de tiempo. Cada control sale del tipo del contrato: casillas para listas, selector de fecha para `date-time`, número entero para `integer` y textarea para texto largo. Las fechas se eligen con un selector de día y viajan como **RFC 3339 con zona** (medianoche local del día elegido) |
 | `escenarios.component.ts` | Escenarios de un clic con el resultado esperado frente al obtenido |
 | `linea-tiempo-llamada.component.ts` | Los cuatro hitos de una llamada (`construirLineaTiempo` es pura) |
@@ -54,8 +57,10 @@ ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálo
    que la respuesta se muestra cumpla o no, con el incumplimiento dicho encima —nunca disimulado— y nada se decide
    a partir de ella. Lo que sí se acota antes de pintarlo es el **código** de un error (`codigoAcotado`, 40
    caracteres y lista blanca): un servidor hostil no escribe frases suyas en un panel del backoffice.
-5. **Sin claves de servicio, sin secretos en el entorno, sin webhooks salientes.** `PUBLIC_MCP_URL` es pública y
-   su origen debe estar en `connect-src` de la CSP (lo exige `scripts/generar-environment.mjs`).
+5. **Sin claves de servicio y sin secretos en el entorno.** `PUBLIC_MCP_URL` es pública y
+   su origen debe estar en `connect-src` de la CSP (lo exige `scripts/generar-environment.mjs`). La consola
+   **lee** avisos salientes (webhooks) por el espejo REST con la api key de la pestaña; nunca expone claves
+   privadas y el mock no se etiqueta como «prueba».
 6. **El contrato manda.** Las herramientas, sus argumentos y los escenarios vienen de `packages/contracts`; aquí no
    se inventa ningún campo. Los escenarios son los mismos archivos que ejecuta `services/sim-externo`.
 
@@ -73,12 +78,15 @@ contrato y deja su fila de auditoría. Nunca con un INSERT directo.
 
 ## `data-testid` estables
 
-`pantalla-integracion`, `tab-integracion-{salud,auditoria,clientes,playground,escenarios}`, `nav-integracion` ·
+`pantalla-integracion`, `tab-integracion-{salud,auditoria,envios,clientes,playground,escenarios}`, `nav-integracion` ·
 **Salud**: `tarjeta-salud-{api,mcp}`, `estado-salud-{api,mcp}`, `btn-refrescar-salud`, `salud-medida-en`,
 `ultima-llamada`, `ultima-llamada-vacia`, `aviso-mcp-sin-configurar`, `aviso-salud-error` ·
 **Auditoría**: `tabla-auditoria-integracion`, `fila-auditoria-<id>`, `filtros-auditoria-integracion`,
 `input-auditoria-{desde,hasta}`, `select-auditoria-{cliente,resultado}`, `btn-filtrar-auditoria-integracion`,
 `btn-auditoria-{anterior,siguiente}`, `error-rango-auditoria` ·
+**Envíos**: `tabla-envios`, `fila-envio-<aviso_id>`, `detalle-envio-<aviso_id>`, `btn-envio-detalle-<aviso_id>`,
+`envios-conteos-{enviados,no-enviados,pendientes}`, `filtros-envios`, `select-envios-resultado`,
+`btn-filtrar-envios`, `btn-envios-{anterior,siguiente}`, `envios-pagina`, `envios-sin-clave`, `aviso-envios-error` ·
 **Playground**: `form-api-key`, `input-api-key`, `input-api-key-restringida`, `api-key-estado`,
 `btn-guardar-api-key`, `btn-olvidar-api-key`, `btn-transporte-{mcp,rest}`, `select-tool`, `arg-<argumento>`,
 `arg-<argumento>-<opción>` (casillas de listas), `marca-requerido-<argumento>` (asterisco decorativo del campo

@@ -328,6 +328,21 @@ class TestPerfilV13Contract(unittest.TestCase):
         self.assertIn("#- '{compuertas,splicing}'", migracion)
         self.assertIn("20261002000500_106", str(splicing_contracts.MIGRATION_PERFIL_V13))
 
+    def test_test_106_refleja_v14_vigente_tras_la_117(self) -> None:
+        """Costura generador↔prueba: el pgTAP 106 debe verificar el estado final v14.
+
+        La 117 retira a v13 y publica v14; el generador renderiza ese estado y el
+        archivo versionado coincide byte a byte (evita el drift que rechazó el arnés).
+        """
+        self.assertEqual(splicing_contracts.PERFIL_VIGENTE_CLAVE, "perfil-2026-09-v14")
+        prueba = splicing_contracts.render_test_perfil_v13()
+        self.assertIn("'perfil-2026-09-v14'", prueba)
+        self.assertIn("v14 es el perfil vigente", prueba)
+        self.assertNotIn("'v13 es el perfil vigente'", prueba)
+        self.assertEqual(
+            splicing_contracts.SQL_TEST_PERFIL_V13.read_text(encoding="utf-8"), prueba
+        )
+
     def test_categoria_edicion_sitio_admitida_en_reporte(self) -> None:
         bloque = _bloque_splicing()
         bloque["resultados"][0]["por_categoria"] = [{

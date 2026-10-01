@@ -1,6 +1,6 @@
-"""Contrato SQL de retroalimentacion_solicitud.v1: la copia literal que valida registrar_retroalimentacion (lote 116).
+"""Contrato SQL de retroalimentacion_solicitud.v1: la copia literal que valida registrar_retroalimentacion (lote 118).
 
-La migración 116 (tabla retroalimentaciones, inmutabilidad, retención, RPC de registro y de lectura) se escribe a
+La migración del lote 118 (tabla retroalimentaciones, inmutabilidad, retención, RPC de registro y de lectura) se escribe a
 mano porque lleva mucho más que el contrato. Este módulo vigila la parte contractual: la llamada
 extensions.json_matches_schema(<literal>, p_solicitud::json) de public.registrar_retroalimentacion es copia exacta
 del esquema expandido de schemas/retroalimentacion_solicitud.v1.json, el esquema no usa palabras clave que
@@ -12,10 +12,10 @@ comprobación en Python y la prueba pgTAP: cada uno con lo que el esquema decide
 réplica decide lo mismo.
 
     python packages/contracts/retroalimentacion_contracts.py --check
-    python packages/contracts/retroalimentacion_contracts.py --write     # solo antes de aplicar el lote 116
+    python packages/contracts/retroalimentacion_contracts.py --write     # solo antes de aplicar el lote 118
     python packages/contracts/retroalimentacion_contracts.py --literal
 
-Después de aplicar el lote 116 en el remoto, un cambio del esquema exige una migración correctiva nueva.
+Después de aplicar el lote 118 en el remoto, un cambio del esquema exige una migración correctiva nueva.
 """
 import argparse
 import copy
@@ -106,7 +106,7 @@ def literal():
 
 
 def llamada():
-    """Fragmento exacto que la migración 116 debe contener."""
+    """Fragmento exacto que la migración del lote 118 debe contener."""
     return f"extensions.json_matches_schema({literal()}, {ARGUMENTO})"
 
 
@@ -148,7 +148,7 @@ def _reemplazar(texto):
 def check(write=False):
     check_esquema()
     encontradas = migraciones()
-    assert len(encontradas) == 1, f"lote 116: se esperaba una migración {PATRON}, hay {len(encontradas)}"
+    assert len(encontradas) == 1, f"retroalimentación: se esperaba una migración {PATRON}, hay {len(encontradas)}"
     ruta = encontradas[0]
     texto = ruta.read_text(encoding="utf-8")
     if write:
@@ -173,7 +173,7 @@ def casos_sql():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--write", action="store_true", help="copia el literal en la migración 116 (antes de aplicarla)")
+    parser.add_argument("--write", action="store_true", help="copia el literal en la migración del lote 118 (antes de aplicarla)")
     parser.add_argument("--literal", action="store_true", help="imprime la llamada SQL con el literal")
     parser.add_argument("--casos-sql", action="store_true", help="imprime CASOS como filas SQL para la prueba pgTAP")
     args = parser.parse_args()
@@ -184,7 +184,7 @@ def main():
         print(casos_sql())
         return
     check(write=args.write)
-    print(f"OK: {NOMBRE}; la validación del lote 116 es copia exacta")
+    print(f"OK: {NOMBRE}; la validación de la migración de retroalimentación es copia exacta")
 
 
 if __name__ == "__main__":

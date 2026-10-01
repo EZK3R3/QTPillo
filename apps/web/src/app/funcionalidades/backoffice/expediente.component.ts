@@ -112,8 +112,8 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
  * Expediente como mesa de decisión (DA-82). Vista Simplificada (por defecto) o Detallada, guardada en el navegador
  * (`VistaExpedienteService`): arriba la cabecera en una línea y, en el primer pliegue, la evidencia junto al panel de
  * afirmaciones (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia y pico y placa) con las
- * alertas como chips; debajo, siete apartados plegables con su resumen (guía, infracción y contexto, vehículo,
- * evaluación y metadatos, análisis y custodia, decisiones, retroalimentación) cuyo contenido se crea al abrirlos por
+ * alertas como chips; debajo, siete apartados plegables con su resumen (guía, infracción y contexto,
+ * vehículo y captura, evaluación, análisis y custodia, decisiones, retroalimentación) cuyo contenido se crea al abrirlos por
  * primera vez —sin `@defer`: así un apartado abre al instante y la impresión los pinta todos en el acto; la ruta entera
  * sigue siendo diferida—; la Detallada los abre todos y suma «el caso en diez segundos». La decisión queda en la barra fija
  * de abajo (una fila; en móvil, «Decidir» con su hoja). Atajos: `v` alterna la vista, `e` expande o contrae todo y
@@ -248,17 +248,21 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
 
                 <qx-plegable clave="vehiculo" testid="grupo-expediente" prefijo="grupo" [titulo]="g.vehiculo.titulo" [ancla]="g.vehiculo.ancla" [atajo]="g.vehiculo.atajo" [icono]="iconoGrupo.vehiculo" [resumen]="resumenes()?.vehiculo ?? ''" [abierto]="grupos().vehiculo" (abiertoChange)="ponerGrupo('vehiculo', $event)">
                   <ng-template qxContenidoPlegable>
-                    <qx-vehiculo-objetivo
-                      [objetivo]="objetivo()"
-                      [url]="lupaUrl()"
-                      [anchoPx]="lupaDimensiones().ancho"
-                      [altoPx]="lupaDimensiones().alto"
-                      [punto]="lupaPunto()"
-                      [comparacion]="comparacionTipos()"
-                      [hechos]="hechos()"
-                      [vehiculo]="vehiculoObjetivo()"
-                      [consultaFallida]="vehiculosConsultaFallida()"
-                    />
+                    <div class="contenido">
+                      <qx-vehiculo-objetivo
+                        [objetivo]="objetivo()"
+                        [url]="lupaUrl()"
+                        [anchoPx]="lupaDimensiones().ancho"
+                        [altoPx]="lupaDimensiones().alto"
+                        [punto]="lupaPunto()"
+                        [comparacion]="comparacionTipos()"
+                        [hechos]="hechos()"
+                        [vehiculo]="vehiculoObjetivo()"
+                        [consultaFallida]="vehiculosConsultaFallida()"
+                      />
+                      <h3 class="sub" id="exp-captura" tabindex="-1">Metadatos de la captura</h3>
+                      <qx-metadatos-captura [reporte]="d.reporte" [originales]="d.originales" />
+                    </div>
                   </ng-template>
                 </qx-plegable>
 
@@ -285,8 +289,6 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
                           }
                         </qx-aviso>
                       }
-                      <h3 class="sub" id="exp-captura" tabindex="-1">Metadatos de la captura</h3>
-                      <qx-metadatos-captura [reporte]="d.reporte" [originales]="d.originales" />
                     </div>
                   </ng-template>
                 </qx-plegable>

@@ -1,8 +1,8 @@
 -- =============================================================================
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
 -- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec), E8 (sdd/reto1-api-custodia-conector/spec) y
--- RB-12, RB-16 y RC-01 (sdd/reto1-expediente-validador/spec)
--- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114, 116, 117 y 118
+-- RB-12, RB-16, RC-01, RD-03, RD-05, RD-07, RE-02 y RE-04 (sdd/reto1-expediente-validador/spec)
+-- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114, 118, 119, 120, 121, 122 y 123
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones (la medicion
 -- de uso, registrar_eventos_uso, es solo de anon); una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
@@ -12,7 +12,11 @@
 -- perfil_vigente es solo del worker y perfil_por_id de worker, simulador y backoffice; la
 -- escritura de evaluaciones entra solo por registrar_evaluacion_corrida; la retroalimentacion
 -- del equipo y sus metricas son de authenticated (guarda de rol dentro) y casos_parecidos de
--- authenticated y del worker, sin EXECUTE para sus funciones auxiliares. Un
+-- authenticated y del worker, sin EXECUTE para sus funciones auxiliares; la exclusion de las fotos
+-- del entrenamiento y su preferencia son de authenticated (solo el autor, guarda dentro), la
+-- exportacion del dataset y el interruptor de casos de referencia solo de qtpillo_worker, y la
+-- concordancia del evaluador de authenticated; crear_reporte tiene una sola firma, solo de
+-- authenticated. Un
 -- proyecto alojado agrega ACL que el arnes no reproduce: el resultado tiene que ser el
 -- mismo en el orden de aplicacion local y en el remoto.
 -- =============================================================================
@@ -49,7 +53,8 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'metricas_operacion','metricas_uso','territorios_geojson','mapa_territorial_reportes',
     'detalle_territorial_reportes','metricas_evaluacion_continua','metricas_impacto',
     'registrar_retroalimentacion','retroalimentaciones_reporte','metricas_retroalimentacion',
-    'casos_parecidos'))
+    'casos_parecidos','excluir_reporte_entrenamiento','preferencia_entrenamiento',
+    'metricas_concordancia_evaluador'))
 order by r.rol, n.nspname, p.proname;
 
 -- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles
@@ -129,7 +134,8 @@ select is(pg_temp.puede(r, f), false, r || ' no ejecuta ' || f || ': solo el pro
                ('public.estadisticas_cifra(bigint,boolean)')) as g(f)
  cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
                     ('qtpillo_simulador')) as v(r);
--- Lotes 115, 116 y 117: retroalimentacion del equipo, sus metricas y los casos parecidos.
+-- Lotes 118 a 123: retroalimentacion del equipo, sus metricas, casos parecidos, ingesta con la
+-- exclusion de las fotos, exportacion del dataset y casos de referencia de NeuroCNT.
 select is(pg_temp.puede(r, g.f), r = any (g.roles),
   r || (case when r = any (g.roles) then ' ejecuta ' else ' no ejecuta ' end) || g.f)
   from (values ('public.registrar_retroalimentacion(jsonb)', array['authenticated']),
@@ -139,7 +145,25 @@ select is(pg_temp.puede(r, g.f), r = any (g.roles),
                ('public.distancia_edicion(text,text)', '{}'::text[]),
                ('public.retroalimentacion_solicitud_valida(jsonb)', '{}'::text[]),
                ('public.retroalimentacion_item(public.retroalimentaciones,uuid)', '{}'::text[]),
-               ('public.casos_parecidos_firma(uuid)', '{}'::text[])) as g(f, roles)
+               ('public.casos_parecidos_firma(uuid)', '{}'::text[]),
+               ('public.crear_reporte(uuid,jsonb,numeric,timestamptz,jsonb,public.tipo_vehiculo,text,uuid,text,text,jsonb,public.origen_captura,text,text,jsonb,boolean)',
+                array['authenticated']),
+               ('public.excluir_reporte_entrenamiento(uuid)', array['authenticated']),
+               ('public.preferencia_entrenamiento(uuid)', array['authenticated']),
+               ('public.reportes_exclusion_entrenamiento()', '{}'::text[]),
+               ('public.abrir_exportacion_entrenamiento(text,text,text,text)', array['qtpillo_worker']),
+               ('public.casos_entrenamiento_pendientes(integer)', array['qtpillo_worker']),
+               ('public.registrar_casos_exportados(uuid,jsonb)', array['qtpillo_worker']),
+               ('public.retiros_entrenamiento_pendientes()', array['qtpillo_worker']),
+               ('public.confirmar_retiros_entrenamiento(uuid,jsonb)', array['qtpillo_worker']),
+               ('public.cerrar_exportacion_entrenamiento(uuid,text,jsonb)', array['qtpillo_worker']),
+               ('public.exportacion_guarda()', '{}'::text[]),
+               ('public.caso_entrenamiento_nivel(uuid)', '{}'::text[]),
+               ('public.caso_entrenamiento_materia(uuid,public.nivel_entrenamiento)', '{}'::text[]),
+               ('public.entrenamiento_retiro()', '{}'::text[]),
+               ('public.neurocnt_casos_referencia_vigente()', array['qtpillo_worker']),
+               ('public.metricas_concordancia_evaluador(public.origen_dato,date,date,text)', array['authenticated'])
+       ) as g(f, roles)
  cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
                     ('qtpillo_simulador')) as v(r);
 select is(pg_temp.puede('authenticated', 'public.registrar_acceso_evidencia(uuid,text)'), true,

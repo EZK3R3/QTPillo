@@ -428,7 +428,7 @@ def test_casos_parecidos_con_el_origen_de_la_corrida() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Readiness del worker frente a la identidad de la base (despliegue antes o después del lote 120)
+# Readiness del worker frente a la identidad de la base (despliegue antes o después del lote neurocnt_casos_referencia)
 # ---------------------------------------------------------------------------
 
 MODELO_VLM_BASE = uuid.UUID("20000000-0000-4000-8000-0000000000a1")
@@ -476,8 +476,8 @@ def _configs_neurocnt():
 
 
 @pytest.mark.parametrize("prompt_base,listo", [
-    (PROMPT_VERSION_NEUROCNT_EVALUADOR_V2, True),   # worker nuevo sobre una base sin el lote 120
-    (PROMPT_VERSION_NEUROCNT_EVALUADOR_V3, True),   # base con el lote 120
+    (PROMPT_VERSION_NEUROCNT_EVALUADOR_V2, True),   # worker nuevo sobre una base sin el lote de casos de referencia
+    (PROMPT_VERSION_NEUROCNT_EVALUADOR_V3, True),   # base con el lote de casos de referencia
     ("neurocnt-evaluacion.v9", False),
     ("neurocnt-evaluacion.v1", False),
 ])

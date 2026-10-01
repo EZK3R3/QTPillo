@@ -9,6 +9,7 @@ import {
   reglaSinCotejar,
 } from '../propuestas.logica';
 import type { ExpedienteCompleto } from '../servicios/expediente.service';
+import { presentarComparacion, type ComparacionVehiculo } from './comparacion-vehiculo.logica';
 import type { IdGrupo } from './grupos.logica';
 import { fichasInfraccion } from './infraccion.logica';
 import type { ExplicacionPicoPlaca } from './picoplaca.logica';
@@ -227,7 +228,34 @@ function tarjetaVehiculo(d: ExpedienteCompleto): TarjetaAfirmacion {
     confianza: lectura.estado === 'obtenida' ? lectura.confianza : null,
     objetivo: vehiculo ? { campo: 'placa', objetivo_tipo: 'vehiculo', objetivo_id: vehiculo.id, objetivo_clave: null } : null,
   });
-  return tarjeta({ ...comun, afirmaciones: [tipo, placa] });
+  const registro = afirmacionRegistro(vehiculo?.comparacionVehiculo ?? null);
+  return tarjeta({ ...comun, afirmaciones: registro ? [tipo, placa, registro] : [tipo, placa] });
+}
+
+/**
+ * Comparación registral del vehículo objetivo en una línea (la decidió el servidor; aquí solo se presenta): lo que
+ * difiere, «Coincide con el registro» o «Sin cotejo registral». La ficha simulada se dice como tal y una diferencia
+ * nunca se presenta como prueba de falsedad. Sin objetivo de retroalimentación en este corte: el color y la marca
+ * observados serán afirmaciones propias (`color`, `marca`, objetivo el vehículo).
+ */
+export function afirmacionRegistro(comparacion: ComparacionVehiculo | null): Afirmacion | null {
+  const filas = presentarComparacion(comparacion);
+  if (!comparacion || !filas.length) return null;
+  const ficha = comparacion.fuente_ficha === 'mock' ? 'registro simulado' : 'registro';
+  const difieren = filas.filter((f) => f.resultado === 'discrepa');
+  if (difieren.length) {
+    return base({
+      clave: 'registro',
+      rotulo: 'Registro del vehículo',
+      valor: difieren.map((f) => `${f.etiqueta}: ${f.observado ?? 'sin dato'} ≠ ${f.registral ?? 'sin dato'}`).join(' · '),
+      descripcion: `Observado frente al ${ficha}: revisa la evidencia; no demuestra falsedad`,
+      tono: 'aviso',
+    });
+  }
+  const coinciden = filas.filter((f) => f.resultado === 'coincide');
+  return coinciden.length
+    ? base({ clave: 'registro', rotulo: 'Registro del vehículo', valor: 'Coincide con el registro', descripcion: `${coinciden.map((f) => f.etiqueta).join(', ')} (${ficha})`, tono: 'ok' })
+    : base({ clave: 'registro', rotulo: 'Registro del vehículo', valor: 'Sin cotejo registral', descripcion: `Ningún atributo se pudo cotejar con el ${ficha}` });
 }
 
 function tarjetaHechos(d: ExpedienteCompleto): TarjetaAfirmacion {

@@ -420,7 +420,7 @@ class RepositorioNeuroCNTPostgres:
     def casos_referencia_configuracion(self) -> dict[str, Any] | None:
         """Interruptor publicado de los casos de referencia (`neurocnt_casos_referencia.v1`).
 
-        Lo lee la función de la base solo para `qtpillo_worker` (lote 120); `None` si no hay
+        Lo lee la función de la base solo para `qtpillo_worker` (lote `neurocnt_casos_referencia`); `None` si no hay
         configuración publicada. Apagarlo en `configuraciones` vuelve a la solicitud sin
         apartado en la corrida siguiente, sin redespliegue.
         """
@@ -431,7 +431,7 @@ class RepositorioNeuroCNTPostgres:
         return _jsonb_objeto(fila[0] if fila else None)
 
     def casos_parecidos(self, reporte_id: str, analisis_id: str) -> dict[str, Any] | None:
-        """Patrones agregados del equipo para el reporte (`casos_parecidos.v1`, lote 117).
+        """Patrones agregados del equipo para el reporte (`casos_parecidos.v1`, lote `casos_parecidos`).
 
         El universo es el del origen de la corrida (real o simulado, DA-67): un análisis
         simulado nunca recibe antecedentes reales. La base agrega por firma estructurada con

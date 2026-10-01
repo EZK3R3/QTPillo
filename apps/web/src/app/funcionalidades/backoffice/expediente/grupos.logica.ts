@@ -6,6 +6,7 @@ import { codigoConLiteral, reglaSinCotejar } from '../propuestas.logica';
 import type { ExpedienteCompleto } from '../servicios/expediente.service';
 import { fichasInfraccion } from './infraccion.logica';
 import type { AlertaPrioritaria } from './resumen.logica';
+import { atributosDiscrepantes } from './comparacion-vehiculo.logica';
 import { ETIQUETA_FAMILIA, presentarLecturaPlaca } from './vehiculo.logica';
 import { comparacionDeTipos } from './afirmaciones.logica';
 import type { ModoVista } from './vista-expediente.service';
@@ -14,7 +15,8 @@ import type { ModoVista } from './vista-expediente.service';
  * Apartados plegables del expediente (DA-82): siete grupos con su ancla `#exp-*`, su atajo (1–7) y una línea de
  * resumen que dice lo esencial mientras están plegados. En la vista Simplificada abren plegados; en la Detallada,
  * todos abiertos. Dos columnas desde 1024 px: la primera con lo que sustenta la propuesta (guía, infracción y
- * contexto, vehículo, evaluación) y la segunda con el proceso (análisis y custodia, decisiones, retroalimentación).
+ * contexto, vehículo y captura, evaluación) y la segunda con el proceso (análisis y custodia, decisiones,
+ * retroalimentación).
  */
 
 export type IdGrupo = 'guia' | 'infraccion' | 'vehiculo' | 'evaluacion' | 'analisis' | 'decisiones' | 'retroalimentacion';
@@ -31,7 +33,7 @@ export interface DefinicionGrupo {
 export const GRUPOS: readonly DefinicionGrupo[] = [
   { id: 'guia', titulo: 'Guía de este estado', ancla: 'exp-guia', atajo: '1', columna: 1 },
   { id: 'infraccion', titulo: 'Infracción y contexto', ancla: 'exp-infraccion', atajo: '2', columna: 1 },
-  { id: 'vehiculo', titulo: 'Vehículo objetivo', ancla: 'exp-vehiculo', atajo: '3', columna: 1 },
+  { id: 'vehiculo', titulo: 'Vehículo y captura', ancla: 'exp-vehiculo', atajo: '3', columna: 1 },
   { id: 'evaluacion', titulo: 'Evaluación de la evidencia', ancla: 'exp-score', atajo: '4', columna: 1 },
   { id: 'analisis', titulo: 'Análisis y custodia', ancla: 'exp-analisis', atajo: '5', columna: 2 },
   { id: 'decisiones', titulo: 'Decisiones registradas', ancla: 'exp-decisiones', atajo: '6', columna: 2 },
@@ -83,7 +85,9 @@ export function grupoDeDestino(destino: AlertaPrioritaria['destino']): IdGrupo |
   switch (destino) {
     case 'exp-cadena':
       return 'analisis';
+    case 'exp-vehiculo':
     case 'exp-captura':
+      return 'vehiculo';
     case 'exp-score':
       return 'evaluacion';
     default:
@@ -130,7 +134,10 @@ function resumenVehiculo(d: ExpedienteCompleto): string {
       : comparacion.lecturas.length
         ? 'una sola fuente'
         : 'sin fuentes';
-  return [tipo, placa.estado === 'obtenida' ? `placa ${placa.texto}` : placa.mensaje.toLowerCase(), cotejo].join(' · ');
+  const partes = [tipo, placa.estado === 'obtenida' ? `placa ${placa.texto}` : placa.mensaje.toLowerCase(), cotejo];
+  const comparacion = objetivo?.comparacionVehiculo ?? null;
+  if (comparacion) partes.push(atributosDiscrepantes(comparacion).length ? 'difiere del registro' : 'registro sin diferencias');
+  return partes.join(' · ');
 }
 
 function cotejoArchivos(d: ExpedienteCompleto): string {

@@ -36,8 +36,8 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
   tipo declarado y «recibido» como datos con ícono —el rótulo en el nombre accesible y el globo—, chip de desfase solo
   si es anómalo y el control de la vista); en el primer pliegue la evidencia junto al panel de afirmaciones
   (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia y pico y placa) con las alertas como chips;
-  debajo, siete apartados plegables con su resumen (guía del estado, infracción y contexto, vehículo, evaluación y
-  metadatos, análisis y custodia, decisiones, retroalimentación; atajos `1`–`7`, `e` para todos, `v` para la vista) y
+  debajo, siete apartados plegables con su resumen (guía del estado, infracción y contexto, vehículo y captura —con
+  la comparación registral y los metadatos—, evaluación, análisis y custodia, decisiones, retroalimentación; atajos `1`–`7`, `e` para todos, `v` para la vista) y
   la decisión fija abajo en una fila. La Detallada abre todos los apartados y suma «el caso en diez segundos»; al
   imprimir se abren todos. La guía completa sigue en su diálogo (`g`). `ExpedienteService.cargar` lee en paralelo, con el JWT
   del validador, el reporte (`metadatos_captura`, tap), las evidencias (EXIF saneado, dimensiones, C2PA), la cadena

@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 121 · evaluador NeuroCNT con casos de referencia del equipo
+-- QTPillo · lote 123 · evaluador NeuroCNT con casos de referencia del equipo
 -- Fuente: docs/arquitectura/neurocnt.md (evaluación normativa) ·
 --         docs/arquitectura/decisiones.md (DA-17 publicación auditada, DA-67, DA-72, DA-85,
 --         DA-89 casos de referencia activos con interruptor en configuraciones) ·
@@ -8,8 +8,9 @@
 -- Depende de: 04 (configuraciones, modelos_ia, trg_modelo_publicado_inmutable), 28 y 29
 --             (evaluaciones_normativas, neurocnt_evaluacion_entrada_esquema), 41
 --             (publicar_configuracion), 87 (dominio de claves), 108 (CHECK v1-o-v2), 109
---             (identidad v2 del evaluador), 114 (metricas_universo), 117 (metricas_guardas con
---             cuenta no anónima), 118 (casos_parecidos)
+--             (identidad v2 del evaluador), 114 (metricas_universo), 116 (webhook_saliente en el
+--             dominio de claves), 119 (metricas_guardas con
+--             cuenta no anónima), 120 (casos_parecidos)
 -- Idempotente: sí (drop constraint if exists + add; la identidad se fija a los mismos
 --              valores y la comprobación final aborta ante una divergente; insert … where
 --              not exists; create or replace con la misma firma; revoke y grant repetibles)
@@ -94,7 +95,7 @@ alter table public.configuraciones drop constraint if exists configuraciones_cla
 alter table public.configuraciones add constraint configuraciones_clave_dominio check (
   clave in ('umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura', 'pipeline',
             'limites_ingesta', 'mapa_calor', 'metas_reto', 'dataset_limites', 'integracion_demo',
-            'neurocnt_casos_referencia'));
+            'webhook_saliente', 'neurocnt_casos_referencia'));
 
 alter table public.configuraciones drop constraint if exists config_neurocnt_casos_referencia_esquema;
 alter table public.configuraciones add constraint config_neurocnt_casos_referencia_esquema check (clave <> 'neurocnt_casos_referencia' or extensions.json_matches_schema('{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://qtpillo.quipux.com/schemas/neurocnt_casos_referencia.v1.json","title":"neurocnt_casos_referencia.v1","description":"Interruptor de los casos de referencia del evaluador NeuroCNT: valor de la clave neurocnt_casos_referencia de public.configuraciones, publicado solo con public.publicar_configuracion y leído por el worker con public.neurocnt_casos_referencia_vigente(). Con habilitado true, la solicitud neurocnt_solicitud_evaluacion_normativa.v3 lleva el apartado casos_referencia con como máximo max_casos resultados de casos_parecidos; con false, o sin casos publicables, sale sin el apartado. Rige en la corrida siguiente, sin redespliegue.","type":"object","additionalProperties":false,"required":["schema_version","habilitado","max_casos"],"properties":{"schema_version":{"const":"neurocnt_casos_referencia.v1"},"habilitado":{"type":"boolean"},"max_casos":{"description":"Máximo de resultados (grupos por decisión) que se entregan al evaluador; el resto se suma en otros.","type":"integer","minimum":1,"maximum":10}}}'::json, valor::json));
@@ -111,7 +112,8 @@ select 'neurocnt_casos_referencia', 1,
 comment on function public.publicar_configuracion(text, jsonb, text) is
   'QTPillo: publica la versión siguiente de una configuración y cierra la vigente. Claves: '
   'umbrales_score, pesos_senales, umbrales_senales, limites_captura, pipeline, limites_ingesta, '
-  'mapa_calor, metas_reto, dataset_limites, integracion_demo, neurocnt_casos_referencia. Solo '
+  'mapa_calor, metas_reto, dataset_limites, integracion_demo, webhook_saliente, '
+  'neurocnt_casos_referencia. Solo '
   'administración; auditado.';
 
 -- -----------------------------------------------------------------------------
@@ -276,22 +278,33 @@ begin
   if not exists (select 1 from pg_catalog.pg_constraint c
                   where c.conrelid = 'public.evaluaciones_normativas'::regclass
                     and c.conname = 'neurocnt_evaluacion_entrada_esquema') then
-    raise exception 'lote_121: falta neurocnt_evaluacion_entrada_esquema';
+    raise exception 'lote_123: falta neurocnt_evaluacion_entrada_esquema';
+  end if;
+  if exists (select 1 from unnest(array['umbrales_score', 'pesos_senales', 'umbrales_senales',
+                    'limites_captura', 'pipeline', 'limites_ingesta', 'mapa_calor', 'metas_reto',
+                    'dataset_limites', 'integracion_demo', 'webhook_saliente',
+                    'neurocnt_casos_referencia']) as k
+              where not exists (
+                select 1 from pg_catalog.pg_constraint c
+                 where c.conrelid = 'public.configuraciones'::regclass
+                   and c.conname = 'configuraciones_clave_dominio'
+                   and pg_catalog.pg_get_constraintdef(c.oid) like '%''' || k || '''%')) then
+    raise exception 'lote_123: el dominio de claves no admite todas las claves vigentes';
   end if;
   if not exists (select 1 from pg_catalog.pg_constraint c
                   where c.conrelid = 'public.configuraciones'::regclass
                     and c.conname = 'config_neurocnt_casos_referencia_esquema') then
-    raise exception 'lote_121: falta config_neurocnt_casos_referencia_esquema';
+    raise exception 'lote_123: falta config_neurocnt_casos_referencia_esquema';
   end if;
   if (select count(*) from public.configuraciones c where c.clave = 'neurocnt_casos_referencia') < 1
      or not exists (select 1 from public.configuraciones c
                      where c.clave = 'neurocnt_casos_referencia' and c.vigente_hasta is null) then
-    raise exception 'lote_121: neurocnt_casos_referencia sin version vigente';
+    raise exception 'lote_123: neurocnt_casos_referencia sin version vigente';
   end if;
   if exists (select 1 from public.modelos_ia m
               where m.clave = 'neurocnt-evaluador-innti-dev'
                 and m.prompt_version is distinct from 'neurocnt-evaluacion.v3') then
-    raise exception 'lote_121: el evaluador no declara el prompt v3';
+    raise exception 'lote_123: el evaluador no declara el prompt v3';
   end if;
   for f in
     select * from (values
@@ -303,12 +316,12 @@ begin
                     where p.oid = f.firma::regprocedure
                       and p.prosecdef and p.provolatile = 's'
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_121: % no es security definer, stable y con search_path vacio', f.firma;
+      raise exception 'lote_123: % no es security definer, stable y con search_path vacio', f.firma;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       if has_function_privilege(v_rol, f.firma, 'EXECUTE') <> (v_rol = any (f.roles)) then
-        raise exception 'lote_121: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
+        raise exception 'lote_123: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
       end if;
     end loop;
   end loop;

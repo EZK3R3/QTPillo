@@ -1,11 +1,11 @@
-"""retroalimentacion_solicitud.v1 en SQL: la copia literal del lote 116 y la tabla de casos que comparte con pgTAP."""
+"""retroalimentacion_solicitud.v1 en SQL: la copia literal del lote 118 y la tabla de casos que comparte con pgTAP."""
 import pytest
 from jsonschema import Draft7Validator, Draft202012Validator
 
 import retroalimentacion_contracts as rc
 
 
-def test_la_validacion_del_lote_116_es_copia_exacta():
+def test_la_validacion_del_lote_118_es_copia_exacta():
     rc.check()
 
 

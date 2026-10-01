@@ -141,6 +141,7 @@ def construir_productores_por_etapa(
     proveedores_ia: Mapping[str, Any] | None = None,
     catnet: Any | None = None,
     catnet_callbacks: Mapping[str, Any] | None = None,
+    config_runt: Any | None = None,
 ) -> dict[str, list[ProductorEjecutor]]:
     """Materializa todas las declaraciones del perfil como ejecutores reales.
 
@@ -231,6 +232,19 @@ def construir_productores_por_etapa(
         # TruFor permanece visible pero inactivo: causa licencia no aprobada.
         implementaciones.setdefault("splicing_trufor_shadow", _productor_trufor_desactivado)
         implementaciones.setdefault("splicing-trufor", _productor_trufor_desactivado)
+    # RUNT simulado: solo se registra en modo `mock`. En `desactivado` no se
+    # registra nada y el resolver instala el stub `_productor_no_disponible`, que
+    # deja la etapa `omitida/desactivada_por_configuracion` sin ejecutar el
+    # generador (fail-closed). Se registra por productor_id y por modelo_clave
+    # para cubrir perfiles históricos y enriquecidos.
+    if config_runt is not None and getattr(config_runt, "modo", "mock") == "mock":
+        from .runt_mock import (
+            MODELO_RUNT_MOCK,
+            PRODUCTOR_RUNT_MOCK,
+            productor_runt_mock,
+        )
+        implementaciones.setdefault(PRODUCTOR_RUNT_MOCK, productor_runt_mock)
+        implementaciones.setdefault(MODELO_RUNT_MOCK, productor_runt_mock)
     if dinov2_modelo_dir and "dinov2_embeddings" not in implementaciones:
         from .dinov2 import DinoV2Inferencia
         adaptador = DinoV2Inferencia(dinov2_modelo_dir)
