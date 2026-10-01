@@ -45,8 +45,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 59,
-  'public tiene exactamente 59 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 62,
+  'public tiene exactamente 62 tablas (el lote 116 sumo avisos_salientes y avisos_intentos; el lote 118, avisos_intervenciones_manuales)');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -238,8 +238,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 228,
-  'hay exactamente 228 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, el 102 declarar_origen_analisis y analisis_origen_inmutable, el 108 antifraude.recaptura_confirmada, y el 111 territorios_validar_jerarquia, supresion_k, las internas mapa_territorial_parametros, mapa_territorial_universo, mapa_territorial_celdas y mapa_territorial_publicacion, y las RPC territorios_geojson, mapa_territorial_reportes y detalle_territorial_reportes, el 113 antifraude.reconciliar_senales_score, el 114 metricas_guardas, metricas_universo, metricas_evaluacion_continua y metricas_impacto');
+    where n.nspname in ('public','antifraude')), 236,
+  'hay exactamente 236 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, el 102 declarar_origen_analisis y analisis_origen_inmutable, el 108 antifraude.recaptura_confirmada, y el 111 territorios_validar_jerarquia, supresion_k, las internas mapa_territorial_parametros, mapa_territorial_universo, mapa_territorial_celdas y mapa_territorial_publicacion, y las RPC territorios_geojson, mapa_territorial_reportes y detalle_territorial_reportes, el 113 antifraude.reconciliar_senales_score, el 114 metricas_guardas, metricas_universo, metricas_evaluacion_continua y metricas_impacto, el 116 crear_aviso, registrar_intento y marcar_resultado, y el 118 causa_visible_desde, registrar_intervencion_manual, registrar_evento_masivo, historial_aviso y estadisticas_avisos');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

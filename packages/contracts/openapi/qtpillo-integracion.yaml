@@ -363,6 +363,23 @@ components:
       - motivo
       title: DecisionSolicitudV1
       type: object
+    EnvioMasivoSolicitud:
+      description: 'Cuerpo del envío masivo: los avisos elegidos y la confirmación explícita del operador.'
+      properties:
+        aviso_ids:
+          items:
+            format: uuid
+            type: string
+          title: Aviso Ids
+          type: array
+        confirmado:
+          default: false
+          title: Confirmado
+          type: boolean
+      required:
+      - aviso_ids
+      title: EnvioMasivoSolicitud
+      type: object
     Errore:
       additionalProperties: false
       properties:
@@ -1894,6 +1911,334 @@ paths:
       security:
       - api_key: []
       summary: Conteos de avisos salientes
+      tags:
+      - avisos
+  /v1/integracion/avisos/enviar:
+    post:
+      description: Procesa cada aviso pendiente elegido y devuelve su resultado; sin `confirmado:true` no envía
+        nada.
+      operationId: enviarAvisosMasivo
+      parameters:
+      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+          se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+        in: header
+        name: Qtpillo-Validador
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+            se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+          title: Qtpillo-Validador
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnvioMasivoSolicitud'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El expediente no existe (expediente_inexistente).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Cuerpo de mas de 65536 bytes rechazado antes de leerlo por el tope comun de la API (cuerpo_demasiado_grande).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+      security:
+      - api_key: []
+      summary: Envío masivo confirmado de avisos pendientes
+      tags:
+      - avisos
+  /v1/integracion/avisos/estadisticas:
+    get:
+      description: Conteos y desgloses del período elegido por el operador; sin `desde`/`hasta` no hay período (422).
+      operationId: estadisticasAvisosSalientes
+      parameters:
+      - description: Inicio del período (ISO 8601); obligatorio.
+        in: query
+        name: desde
+        required: true
+        schema:
+          description: Inicio del período (ISO 8601); obligatorio.
+          format: date-time
+          title: Desde
+          type: string
+      - description: Fin del período (ISO 8601); obligatorio.
+        in: query
+        name: hasta
+        required: true
+        schema:
+          description: Fin del período (ISO 8601); obligatorio.
+          format: date-time
+          title: Hasta
+          type: string
+      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+          se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+        in: header
+        name: Qtpillo-Validador
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+            se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+          title: Qtpillo-Validador
+      responses:
+        '200':
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+      security:
+      - api_key: []
+      summary: Estadísticas operativas de avisos por período
+      tags:
+      - avisos
+  /v1/integracion/avisos/{aviso_id}/enviar:
+    post:
+      description: Envía un aviso `pendiente` por la vía manual; un aviso ya `enviado` no se reenvía (422).
+      operationId: enviarAvisoSaliente
+      parameters:
+      - in: path
+        name: aviso_id
+        required: true
+        schema:
+          format: uuid
+          title: Aviso Id
+          type: string
+      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+          se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+        in: header
+        name: Qtpillo-Validador
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+            se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+          title: Qtpillo-Validador
+      responses:
+        '200':
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El expediente no existe (expediente_inexistente).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Cuerpo de mas de 65536 bytes rechazado antes de leerlo por el tope comun de la API (cuerpo_demasiado_grande).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+      security:
+      - api_key: []
+      summary: Envío manual individual de un aviso pendiente
+      tags:
+      - avisos
+  /v1/integracion/avisos/{aviso_id}/historial:
+    get:
+      description: 'Historial del aviso con el origen distinguido: `auto` (worker) y `manual` (actor/hora/resultado).'
+      operationId: historialAvisoSaliente
+      parameters:
+      - in: path
+        name: aviso_id
+        required: true
+        schema:
+          format: uuid
+          title: Aviso Id
+          type: string
+      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+          se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+        in: header
+        name: Qtpillo-Validador
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+            se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+          title: Qtpillo-Validador
+      responses:
+        '200':
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+      security:
+      - api_key: []
+      summary: Historial automático y manual de un aviso
+      tags:
+      - avisos
+  /v1/integracion/avisos/{aviso_id}/reintentar:
+    post:
+      description: Reintenta un aviso `no_enviado` o `pendiente` con fallo previo, aunque haya agotado los tres
+        automáticos.
+      operationId: reintentarAvisoSaliente
+      parameters:
+      - in: path
+        name: aviso_id
+        required: true
+        schema:
+          format: uuid
+          title: Aviso Id
+          type: string
+      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+          se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+        in: header
+        name: Qtpillo-Validador
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
+            se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+          title: Qtpillo-Validador
+      responses:
+        '200':
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El expediente no existe (expediente_inexistente).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Cuerpo de mas de 65536 bytes rechazado antes de leerlo por el tope comun de la API (cuerpo_demasiado_grande).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+      security:
+      - api_key: []
+      summary: Reintento manual recuperable de un aviso fallido
       tags:
       - avisos
   /v1/integracion/estadisticas:

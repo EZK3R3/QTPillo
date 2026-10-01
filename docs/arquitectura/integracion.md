@@ -346,5 +346,44 @@ aviso pendiente, idempotente por `(reporte_id, evento_id)`.
 la barrera. La sección **Envíos** de la consola muestra los conteos y un listado paginado de **ocho filas por página**
 con detalle expandible (nunca claves privadas). Un expediente omitido no aparece como envío fallido: no generó aviso.
 
+### 12.1 Operación manual y estadísticas (CA-avisos-envio-manual)
+
+Cambio de alcance `CA-avisos-envio-manual`. La operación diaria vive en **Integración → Envíos**: consultar, enviar,
+reintentar y ver el resultado, junto con las estadísticas del período. La vía manual es una intervención humana
+**separada del presupuesto automático**: no consume ni amplía los tres intentos del worker.
+
+- **`no_enviado` recuperable.** Un aviso con los tres intentos automáticos agotados deja de ser un callejón sin
+  salida: significa «falló; recuperable por acción humana explícita». El historial previo no se borra y la UI nunca lo
+  presenta como éxito; siempre ofrece el reintento individual a quien está autorizado.
+- **Operaciones (api key + JWT de validador o administrador; el resto 403 sin efecto ni auditoría exitosa):**
+  - `POST /v1/integracion/avisos/{aviso_id}/enviar` — solo un aviso `pendiente`; un aviso `enviado` responde 422
+    `aviso_no_reenviable` (no hay reenvío ordinario).
+  - `POST /v1/integracion/avisos/enviar` — masivo con `{aviso_ids, confirmado:true}`; **sin** `confirmado:true`
+    responde 422 `confirmacion_requerida` y no envía nada. Devuelve `{lote_id, resultados:[{aviso_id, ok,
+    http_status, causa_visible}]}` sin ocultar parciales.
+  - `POST /v1/integracion/avisos/{aviso_id}/reintentar` — recupera un `no_enviado` (o un `pendiente` con fallo
+    previo) aunque haya agotado los tres automáticos; usa el destino vigente al momento del intento.
+  - `GET /v1/integracion/avisos/{aviso_id}/historial` — historial con el origen **distinguido** (`auto` del worker,
+    `manual` con actor, hora y resultado).
+  - `GET /v1/integracion/avisos/estadisticas?desde=&hasta=` — `{pendientes, enviados, fallidos, por_destino,
+    por_causa}` contados por `actualizado_en` en el período. `desde`/`hasta` son obligatorios (la API no impone un
+    período de negocio; la vista propone un rango técnico inicial de 30 días, siempre cambiable).
+- **Persistencia y auditoría.** `avisos_intervenciones_manuales` es append-only y guarda `actor (sub/rol)`, hora,
+  resultado, `http_status` y `causa_visible`; el envío masivo añade una entrada agregada
+  `webhook.envio_masivo_iniciado/completado` con `lote_id` y conteo. La vía manual **nunca** toca
+  `avisos_salientes.intentos`; si el fallo manual deja el aviso `pendiente`, el worker puede seguir reintentándolo.
+- **Causa sin secretos.** La causa visible se normaliza a `destino_no_disponible`, `timeout`, `firma_no_disponible`,
+  `http_5xx`, `http_4xx`, `red` o `desconocido`. Nunca se expone la api key, el JWT, el cuerpo ni una URL con secreto;
+  el detalle técnico completo queda solo en los logs del servidor.
+
+**Demostración de entrega HTTP real.** Con `destino: real` y una URL alcanzable (por ejemplo
+`POST /v1/integracion/saliente/mock`), la entrega recorre los **adaptadores reales** (`PublicadorHttp` con `httpx`) a
+través de la API y el receptor registra la petición con las cabeceras `X-Qtpillo-*`; el resultado se ve en Envíos. Esto
+acredita **HTTP efectivo** y el recorrido de los adaptadores por la API. La selección `destino: mock` (publicador
+in-process) **no** constituye evidencia de HTTP. Esta prueba **no** acredita interoperabilidad con el servicio externo
+SSDD/Dei.
+
 **GAP.** El contrato saliente es una propuesta de QTPillo sin validar con SSDD/Dei; la autenticación del destino real y
-el intercambio de claves públicas se acuerdan antes de habilitarlo.
+el intercambio de claves públicas se acuerdan antes de habilitarlo. La demostración desplegada requiere una URL
+alcanzable publicada por `publicar_configuracion`; sin ella, la demo end-to-end se declara incompleta (no se finge con
+el mock in-process).

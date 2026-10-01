@@ -8,7 +8,21 @@ import { environment } from '../../../../environments/environment';
 import { resolverDato, resolverRespuesta } from '../admin.logica';
 import { SELECT_AUDITORIA, TAMANO_PAGINA_AUDITORIA_INTEGRACION, rangoIso, type ResultadoAuditoria } from '../admin/auditoria.logica';
 import { clasificarSalud, type EstadoSalud, type ModoDemo, type OpcionOcultable } from './integracion.logica';
-import { leerConteos, leerPagina, parametrosListado, type ConteosEnvios, type PaginaEnvios } from './envios.logica';
+import {
+  leerConteos,
+  leerEstadisticas,
+  leerHistorial,
+  leerPagina,
+  leerResultadoEnvio,
+  leerResultadoLote,
+  parametrosListado,
+  type ConteosEnvios,
+  type EstadisticasEnvios,
+  type HistorialItem,
+  type PaginaEnvios,
+  type ResultadoEnvio,
+  type ResultadoLote,
+} from './envios.logica';
 
 /** Solo las acciones de integración: `integracion.*` (espejo REST) y `mcp.*` (servidor MCP). */
 export const FILTRO_ACCIONES_INTEGRACION = 'accion.like.integracion.%,accion.like.mcp.%';
@@ -230,14 +244,88 @@ export class IntegracionService {
     return leerConteos(dato);
   }
 
-  private async pedirAvisos(url: string, apiKey: string, jwtValidador: string | null): Promise<unknown> {
+  /** Envío manual individual de un aviso `pendiente`. */
+  async enviarAviso(apiKey: string, jwtValidador: string | null, avisoId: string): Promise<ResultadoEnvio> {
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/${encodeURIComponent(avisoId)}/enviar`,
+      apiKey,
+      jwtValidador,
+      { metodo: 'POST', cuerpo: {} },
+    );
+    const resultado = leerResultadoEnvio(dato);
+    if (!resultado) throw new Error('contrato_invalido');
+    return resultado;
+  }
+
+  /** Reintento manual recuperable de un aviso fallido. */
+  async reintentarAviso(apiKey: string, jwtValidador: string | null, avisoId: string): Promise<ResultadoEnvio> {
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/${encodeURIComponent(avisoId)}/reintentar`,
+      apiKey,
+      jwtValidador,
+      { metodo: 'POST', cuerpo: {} },
+    );
+    const resultado = leerResultadoEnvio(dato);
+    if (!resultado) throw new Error('contrato_invalido');
+    return resultado;
+  }
+
+  /** Envío masivo confirmado; el backend exige `confirmado:true` y devuelve el resultado por aviso. */
+  async enviarMasivo(apiKey: string, jwtValidador: string | null, avisoIds: readonly string[]): Promise<ResultadoLote> {
+    const dato = await this.pedirAvisos(`${this.apiUrl}/v1/integracion/avisos/enviar`, apiKey, jwtValidador, {
+      metodo: 'POST',
+      cuerpo: { aviso_ids: avisoIds, confirmado: true },
+    });
+    return leerResultadoLote(dato);
+  }
+
+  /** Historial automático + manual de un aviso, distinguido por origen. */
+  async historialAviso(apiKey: string, jwtValidador: string | null, avisoId: string): Promise<HistorialItem[]> {
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/${encodeURIComponent(avisoId)}/historial`,
+      apiKey,
+      jwtValidador,
+    );
+    return leerHistorial(dato);
+  }
+
+  /** Estadísticas operativas del período elegido; `desde`/`hasta` son obligatorios en la API. */
+  async estadisticasAvisos(
+    apiKey: string,
+    jwtValidador: string | null,
+    desde: string,
+    hasta: string,
+  ): Promise<EstadisticasEnvios> {
+    const parametros = new URLSearchParams({ desde, hasta });
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/estadisticas?${parametros.toString()}`,
+      apiKey,
+      jwtValidador,
+    );
+    return leerEstadisticas(dato);
+  }
+
+  private async pedirAvisos(
+    url: string,
+    apiKey: string,
+    jwtValidador: string | null,
+    opciones: { readonly metodo?: string; readonly cuerpo?: unknown } = {},
+  ): Promise<unknown> {
     if (!this.apiUrl) throw new Error('transporte_sin_configurar');
     const cabeceras: Record<string, string> = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
     if (jwtValidador) cabeceras[CABECERA_VALIDADOR] = `Bearer ${jwtValidador}`;
-    const respuesta = await fetch(url, { headers: cabeceras, credentials: 'omit', cache: 'no-store' });
-    const cuerpo: unknown = await respuesta.json().catch(() => null);
-    if (!respuesta.ok) throw new Error(codigoDeError(cuerpo, respuesta.status));
-    return cuerpo;
+    const cuerpo = opciones.cuerpo === undefined ? undefined : JSON.stringify(opciones.cuerpo);
+    if (cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
+    const respuesta = await fetch(url, {
+      method: opciones.metodo ?? 'GET',
+      headers: cabeceras,
+      body: cuerpo,
+      credentials: 'omit',
+      cache: 'no-store',
+    });
+    const respuestaCuerpo: unknown = await respuesta.json().catch(() => null);
+    if (!respuesta.ok) throw new Error(codigoDeError(respuestaCuerpo, respuesta.status));
+    return respuestaCuerpo;
   }
 }
 

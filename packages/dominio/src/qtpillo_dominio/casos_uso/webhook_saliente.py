@@ -9,11 +9,18 @@ Dominio puro (solo `json`, `uuid`, `pydantic` y `qtpillo_contratos`; puertos `Pr
 
 La firma del aviso acredita el cuerpo saliente y es distinta de la firma del evento de custodia; si no puede
 producirse, el aviso se registra como no enviable y no se transmite. Un fallo de entrega nunca revierte la decisión.
+
+Vía manual (CA-avisos-envio-manual): además del ciclo automático (tres intentos del worker, intactos), una persona
+autorizada puede enviar o reintentar un aviso por una vía separada y auditada. `no_enviado` deja de ser terminal:
+significa «falló; recuperable por acción humana explícita». La vía manual **no** consume ni amplía los tres intentos
+automáticos y un aviso `enviado` nunca se reenvía por vía ordinaria. `es_reintentable_manualmente`,
+`clasificar_origen_intento` y `causa_visible_desde` son puras y no filtran secretos.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -49,6 +56,28 @@ CABECERA_AVISO_ID = "X-Qtpillo-Aviso-Id"
 CABECERA_FIRMA = "X-Qtpillo-Firma"
 CABECERA_HASH = "X-Qtpillo-Hash-Cuerpo"
 
+# --- vía manual (CA-avisos-envio-manual) -------------------------------------------------------------------------
+# El reintento manual es una intervención humana auditada, separada del presupuesto automático (tres intentos del
+# worker). `no_enviado` deja de ser un callejón sin salida: significa «falló; recuperable por acción humana
+# explícita». La vía manual nunca consume ni amplía los intentos automáticos y nunca reenvía un aviso `enviado`.
+ORIGEN_AUTO = "auto"
+ORIGEN_MANUAL = "manual"
+ORIGENES_INTENTO = (ORIGEN_AUTO, ORIGEN_MANUAL)
+ACCIONES_MANUALES = ("enviar", "reintentar", "envio_masivo")
+CAUSAS_VISIBLES = (
+    "destino_no_disponible",
+    "timeout",
+    "firma_no_disponible",
+    "http_5xx",
+    "http_4xx",
+    "red",
+    "desconocido",
+)
+_PATRON_HTTP_5XX = re.compile(r"http[_\- ]?5\d\d")
+_PATRON_HTTP_4XX = re.compile(r"http[_\- ]?4\d\d")
+_ERRORES_4XX = frozenset({"contrato_invalido", "cabeceras_incompletas"})
+
+
 
 def es_notificable(estado: str | None) -> bool:
     """`True` solo para los estados finales que representan una decisión humana notificable."""
@@ -73,6 +102,53 @@ def mensaje_a_firmar(hash_hex: str) -> bytes:
 def cabecera_firma(kid: str, huella: str, firma_b64: str) -> str:
     """Valor de `X-Qtpillo-Firma`: `ed25519 kid=<id> huella=<hex64> sig=<b64>`."""
     return f"ed25519 kid={kid} huella={huella} sig={firma_b64}"
+
+
+# --- vía manual (CA-avisos-envio-manual) -------------------------------------------------------------------------
+
+
+def es_reintentable_manualmente(resultado: str, intentos_auto: int = 0) -> bool:
+    """`True` si una persona autorizada puede intervenir el aviso por la vía manual.
+
+    Solo `pendiente` (fallo previo) y `no_enviado` (falló; recuperable por acción humana explícita) son
+    reintentables. Un aviso `enviado` nunca se ofrece para reenvío ordinario. `intentos_auto` se recibe para
+    dejar explícito que el presupuesto automático **no** condiciona la vía manual: un aviso con tres automáticos
+    agotados sigue siendo reintentable.
+    """
+    del intentos_auto  # el tope automático no limita la intervención manual
+    return resultado in (RESULTADO_PENDIENTE, RESULTADO_NO_ENVIADO)
+
+
+def clasificar_origen_intento(origen: str) -> str:
+    """Normaliza el origen de un registro de historial a `auto` o `manual`; rechaza cualquier otro valor."""
+    if origen not in ORIGENES_INTENTO:
+        raise ValueError(f"origen de intento desconocido: {origen!r}")
+    return origen
+
+
+def causa_visible_desde(error: str | None) -> str:
+    """Causa comprensible del fallo, derivada del último error y **sin** eco de secretos ni cuerpos.
+
+    Devuelve siempre una de `CAUSAS_VISIBLES`. Un error desconocido —o que pudiera contener una credencial, una
+    URL con secreto o un cuerpo— cae en `desconocido`: la función nunca devuelve el texto de entrada.
+    """
+    texto = (error or "").strip().lower()
+    if not texto:
+        return "desconocido"
+    if "firma" in texto:
+        return "firma_no_disponible"
+    if "timeout" in texto or "timed out" in texto:
+        return "timeout"
+    if "destino_no_disponible" in texto:
+        return "destino_no_disponible"
+    if _PATRON_HTTP_5XX.search(texto):
+        return "http_5xx"
+    if _PATRON_HTTP_4XX.search(texto) or texto in _ERRORES_4XX:
+        return "http_4xx"
+    if "red" in texto or "network" in texto or "connection" in texto:
+        return "red"
+    return "desconocido"
+
 
 
 # --- bloques -----------------------------------------------------------------------------------------------------
@@ -300,15 +376,20 @@ def crear_aviso_si_notificable(
 
 
 __all__ = [
+    "ACCIONES_MANUALES",
     "BACKOFF_SEGUNDOS",
     "CABECERA_AVISO_ID",
     "CABECERA_FIRMA",
     "CABECERA_HASH",
+    "CAUSAS_VISIBLES",
     "DESTINOS",
     "ES_NOTIFICABLES",
     "ES_NO_NOTIFICABLES",
     "MAP_ACCION",
     "MAX_INTENTOS",
+    "ORIGENES_INTENTO",
+    "ORIGEN_AUTO",
+    "ORIGEN_MANUAL",
     "RESULTADO_ENVIADO",
     "RESULTADO_NO_ENVIADO",
     "RESULTADO_PENDIENTE",
@@ -324,8 +405,11 @@ __all__ = [
     "bloque_vehiculo",
     "cabecera_firma",
     "canonizar_cuerpo",
+    "causa_visible_desde",
+    "clasificar_origen_intento",
     "construir_cuerpo_aviso",
     "crear_aviso_si_notificable",
     "es_notificable",
+    "es_reintentable_manualmente",
     "mensaje_a_firmar",
 ]
