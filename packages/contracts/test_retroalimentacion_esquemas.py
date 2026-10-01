@@ -1,6 +1,6 @@
 """Esquemas de la retroalimentación del equipo: la solicitud (argumento de registrar_retroalimentacion, copia literal
-en el lote 115, vigilada por retroalimentacion_contracts.py), la lectura del expediente (retroalimentaciones_reporte) y
-la métrica por campo y fuente (metricas_retroalimentacion, lote 116). Cerrados, versionados, compatibles con
+en el lote 116, vigilada por retroalimentacion_contracts.py), la lectura del expediente (retroalimentaciones_reporte) y
+la métrica por campo y fuente (metricas_retroalimentacion, lote 117). Cerrados, versionados, compatibles con
 pg_jsonschema (draft-7) y con la matriz campo × objetivo × veredicto × valor de la spec: el servidor fija el valor del
 sistema y la fuente, la placa del sistema nunca se copia y solo la lectura del expediente lleva la placa corregida."""
 import copy

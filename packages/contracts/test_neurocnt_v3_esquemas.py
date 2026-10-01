@@ -1,4 +1,4 @@
-"""Contratos del evaluador NeuroCNT con casos de referencia (lote 120): la solicitud v3, el interruptor
+"""Contratos del evaluador NeuroCNT con casos de referencia (lote 121): la solicitud v3, el interruptor
 neurocnt_casos_referencia.v1 y la concordancia por versión del prompt. La v3 es la v2 más el apartado opcional
 casos_referencia (dato no confiable, sin ids) y coexiste con v1 y v2; todo es compatible con pg_jsonschema."""
 import copy

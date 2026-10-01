@@ -144,10 +144,10 @@ const PASO_DESPLAZAMIENTO = 40;
         (click)="mostrarOverlays.set(!mostrarOverlays())"
         data-testid="toggle-overlays"
       >
-        <ng-icon name="lucideEye" size="20" strokeWidth="1.5" aria-hidden="true" /><span class="texto-boton">Capas</span>
+        <ng-icon name="lucideEye" size="20" strokeWidth="1.5" aria-hidden="true" /><span class="qx-visually-hidden">Capas</span>
       </button>
       <button type="button" (click)="ayudaSolicitada.emit()" aria-label="¿Cómo usar el visor?" title="¿Cómo usar el visor?" data-testid="btn-ayuda-visor">
-        <ng-icon name="lucideCircleHelp" size="20" strokeWidth="1.5" aria-hidden="true" /><span class="texto-boton">¿Cómo usar el visor?</span>
+        <ng-icon name="lucideCircleHelp" size="20" strokeWidth="1.5" aria-hidden="true" /><span class="qx-visually-hidden">¿Cómo usar el visor?</span>
       </button>
       @if (pestana() === 'mapa' && actual()?.mapas.length) {
         @if ((actual()?.mapas.length ?? 0) > 1) {
@@ -342,8 +342,8 @@ const PASO_DESPLAZAMIENTO = 40;
     .herramientas { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-1); padding-bottom: 1px; font-size: var(--qx-size-sm); }
     .extras { display: flex; flex-direction: column; gap: 6px; }
     .alternar-extras { display: none; }
-    .texto-boton { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    .herramientas button, .herramientas select { min-height: 30px; min-width: 30px; display: inline-flex; align-items: center; gap: 4px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-sm); }
+    button, select { border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; }
+    .herramientas button, .herramientas select { min-height: 30px; min-width: 30px; display: inline-flex; align-items: center; gap: 4px; padding: 0 var(--qx-space-2); font-size: var(--qx-size-sm); }
     .herramientas button:disabled { opacity: 0.5; cursor: not-allowed; }
     [role='switch'][aria-checked='true'] { border-color: var(--qx-text-link); color: var(--qx-text-link); }
     .zoom { min-width: 3.5rem; text-align: center; font-variant-numeric: tabular-nums; }
@@ -358,20 +358,20 @@ const PASO_DESPLAZAMIENTO = 40;
     .enlace { margin-left: var(--qx-space-1); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; font-size: inherit; }
     .instruccion-original { margin: 2px 0 0; }
     .leyenda, .miniaturas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--qx-space-1); }
-    .leyenda button { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-xs); }
+    .leyenda button { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--qx-space-2); font-size: var(--qx-size-xs); }
     .leyenda button[aria-pressed='true'] { border-color: var(--qx-text); font-weight: var(--qx-weight-bold); }
     .muestra { width: 14px; height: 10px; border: 2px solid var(--qx-border); border-radius: 2px; }
     [data-tipo='objetivo'] .muestra { border-color: var(--qx-blue); }
     [data-tipo='deteccion'] .muestra { border-style: dashed; }
     [data-tipo='dispositivo'] .muestra { border-color: var(--qx-purple); }
     [data-tipo='hecho'] .muestra { border-color: var(--qx-orange); border-style: dashed; }
-    .miniaturas button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--qx-space-1); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-xs); }
+    .miniaturas button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--qx-space-1); font-size: var(--qx-size-xs); }
     .miniaturas button[aria-pressed='true'] { border-color: var(--qx-text-link); }
     .miniaturas img { width: 96px; height: 64px; object-fit: contain; background: var(--qx-bg-sunken); }
     .determinante { padding: 0 4px; border-radius: var(--qx-radius-sm); background: var(--qx-info-bg); color: var(--qx-info); }
     @media (max-width: 767.98px) {
       [role='tab'], .herramientas button, .herramientas select, .leyenda button, .alternar-extras { min-width: var(--qx-tap-min); min-height: var(--qx-tap-min); }
-      .alternar-extras { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-link); font: inherit; font-size: var(--qx-size-sm); cursor: pointer; }
+      .alternar-extras { display: inline-flex; align-items: center; align-self: flex-start; padding: 0 var(--qx-space-2); color: var(--qx-text-link); font: inherit; }
       .extras:not(.abiertos) { display: none; }
     }
   `,

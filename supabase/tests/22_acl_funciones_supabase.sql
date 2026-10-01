@@ -2,7 +2,7 @@
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
 -- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec), E8 (sdd/reto1-api-custodia-conector/spec) y
 -- RB-12, RB-16 y RC-01 (sdd/reto1-expediente-validador/spec)
--- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114, 115, 116 y 117
+-- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114, 116, 117 y 118
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones (la medicion
 -- de uso, registrar_eventos_uso, es solo de anon); una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion

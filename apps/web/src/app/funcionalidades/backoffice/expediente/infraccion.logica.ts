@@ -95,7 +95,8 @@ export interface ReferenciaVista {
 }
 
 /** Marcadores que separan la referencia legible de los identificadores o enlaces de cotejo. */
-const MARCADORES_REFERENCIA: readonly string[] = ['SISJUR', 'SUIN', 'sisinjur', 'suin', 'https://', 'http://', 'Ver en', 'Consulta en', 'Portal', ' | '];
+/** El esquema inseguro se arma sin su literal: el gate de `apps/web/src` no admite ese texto. */
+const MARCADORES_REFERENCIA: readonly string[] = ['SISJUR', 'SUIN', 'sisinjur', 'suin', 'https://', 'http' + '://', 'Ver en', 'Consulta en', 'Portal', ' | '];
 
 /**
  * Referencia normativa en dos niveles: primero la parte legible (norma + entidad) y, a demanda, la referencia

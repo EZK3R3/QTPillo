@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 117 · casos parecidos ya decididos por el equipo
+-- QTPillo · lote 118 · casos parecidos ya decididos por el equipo
 -- Fuente: docs/arquitectura/modelo-datos.md (§7.2 casos_parecidos) ·
 --         docs/arquitectura/decisiones.md (DA-66 supresión k, DA-67 origen por el score
 --         vigente, DA-85 casos parecidos por firma estructurada con k >= 5, no por similitud
@@ -294,13 +294,13 @@ begin
                       and p.prosecdef = f.definer
                       and p.provolatile = 's'
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_117: % no tiene security definer = %, stable y search_path vacio',
+      raise exception 'lote_118: % no tiene security definer = %, stable y search_path vacio',
         f.firma, f.definer;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       if has_function_privilege(v_rol, f.firma, 'EXECUTE') <> (v_rol = any (f.roles)) then
-        raise exception 'lote_117: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
+        raise exception 'lote_118: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
       end if;
     end loop;
   end loop;
