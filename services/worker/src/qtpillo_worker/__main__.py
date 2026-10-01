@@ -354,6 +354,11 @@ def _argumentos(argv: Sequence[str] | None) -> argparse.Namespace:
         help=("corre una sola pasada del job de avisos salientes (reconciliación + reintentos "
               "pendientes), imprime un JSON sin secretos y sale; no toma corridas de la cola"),
     )
+    parser.add_argument(
+        "--clip", metavar="REPORTE_ID", default=None,
+        help=("procesa un clip (CA-worker-video-clip) por reporte_id con la configuración del "
+              "entorno, imprime un JSON sin secretos y sale; no toma corridas de la cola de foto"),
+    )
     return parser.parse_args(argv)
 
 
@@ -368,6 +373,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         persistir_contexto_geotemporal_reporte=postgres.persistir_contexto_geotemporal_reporte,
     )
     storage = SupabaseStorage(config.supabase_url, config.service_role_key)
+    if args.clip:
+        # Enchufe mínimo del worker de video (CA-worker-video-clip): una corrida
+        # puntual por reporte_id, aislada de la cola de foto. JSON sin PII.
+        from .video_clip import ejecutar_procesamiento_clip
+        from .video_clip.persistencia import RepositorioClips
+
+        resultado = ejecutar_procesamiento_clip(
+            args.clip, repositorio=RepositorioClips(config.database_url), storage=storage,
+        )
+        print(json.dumps({
+            "modo": "clip-once",
+            "estado": resultado.estado,
+            "etapa": resultado.etapa,
+            "codigo": resultado.codigo,
+            "reintentable": resultado.reintentable,
+            "reutilizada": resultado.reutilizada,
+            "fotogramas": len(resultado.fotogramas),
+        }, sort_keys=True))
+        return 0 if resultado.estado == "procesado" else 1
     dinov2 = DinoV2Inferencia(config.dinov2_modelo_dir) if config.dinov2_modelo_dir else None
     entorno = config.entorno
     config_neurocnt = cargar_configuracion_neurocnt()
