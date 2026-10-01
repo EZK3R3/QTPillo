@@ -18,6 +18,7 @@ import httpx
 
 from qtpillo_dominio.casos_uso.evidencias import BUCKET_ORIGINALES, BUCKETS_EVIDENCIAS
 from qtpillo_dominio.casos_uso.ingesta_clip import BUCKET_CLIPS_ORIGINALES
+from qtpillo_dominio.casos_uso.video_temporal import BUCKETS_FIRMABLES
 from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.identidad import Usuario
 from qtpillo_dominio.puertos import ResultadoSubida
@@ -87,7 +88,7 @@ class FirmadorUrlsStorage:
         self._cliente = cliente or httpx.Client(timeout=TIMEOUT_FIRMA)
 
     def firmar(self, bucket: str, ruta: str, ttl_segundos: int) -> str:
-        if bucket not in BUCKETS_EVIDENCIAS:
+        if bucket not in BUCKETS_FIRMABLES:
             raise ErrorDominio("respuesta_invalida", "dependencia")
         try:
             respuesta = self._cliente.post(

@@ -38,6 +38,16 @@ LISTA_ACCESO_EVIDENCIA: ListaBlanca = {
     "acceso_denegado": ("acceso_denegado", "prohibido"),
     "motivo_no_codificado": ("motivo_invalido", "invalido"),
 }
+LISTA_VIDEO_TEMPORAL: ListaBlanca = {
+    "acceso_denegado": ("no_autorizado", "prohibido"),
+    "reporte_sin_clip": ("video_no_disponible", "no_encontrado"),
+    "sin_fotogramas": ("sin_fotogramas", "no_encontrado"),
+    "video_no_disponible": ("video_no_disponible", "no_encontrado"),
+    "video_vencido": ("video_vencido", "no_encontrado"),
+    "video_en_proceso": ("video_en_proceso", "conflicto"),
+    "solicitud_inexistente": ("video_no_disponible", "no_encontrado"),
+    "fotograma_inexistente": ("video_no_disponible", "no_encontrado"),
+}
 LISTA_DECISION: ListaBlanca = {
     "decision_sin_identidad": ("decision_sin_identidad", "no_autenticado"),
     "decision_no_autorizada": ("decision_no_autorizada", "prohibido"),
@@ -112,6 +122,7 @@ __all__ = [
     "LISTA_FIRMA",
     "LISTA_SELLO",
     "LISTA_VACIA",
+    "LISTA_VIDEO_TEMPORAL",
     "ListaBlanca",
     "PATRON_PREFIJO",
     "detalle_limite",

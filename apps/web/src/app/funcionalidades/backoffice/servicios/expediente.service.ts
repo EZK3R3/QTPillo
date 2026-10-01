@@ -204,6 +204,8 @@ export interface ExpedienteCompleto {
   readonly catalogo?: Lectura<Readonly<Record<string, InfraccionCatalogo>>>;
   readonly claves?: readonly ClaveFirmaVista[];
   readonly picoPlaca?: DatosPicoPlaca | null;
+  /** true si el reporte tiene un clip de video (habilita el visor de secuencia anonimizada). */
+  readonly tieneClip?: boolean;
 }
 
 const vacio = <T>(datos: T): Lectura<T> => ({ datos, disponible: false });
@@ -246,7 +248,7 @@ export class ExpedienteService {
     if (error) throw error;
     if (!r) return null;
 
-    const [evidencias, clasificaciones, custodia, auditoria, integridad, decisiones, score, corridas, contexto, neurocnt, vehiculosRes] =
+    const [evidencias, clasificaciones, custodia, auditoria, integridad, decisiones, score, corridas, contexto, neurocnt, vehiculosRes, clipRes] =
       await Promise.all([
         c
           .from('evidencias')
@@ -303,6 +305,7 @@ export class ExpedienteService {
           .order('creado_en', { ascending: false })
           .limit(5),
         this.vehiculos(id),
+        c.from('reportes_clips').select('reporte_id').eq('reporte_id', id).maybeSingle(),
       ]);
     if (evidencias.error) throw evidencias.error;
     if (custodia.error) throw custodia.error;
@@ -538,6 +541,7 @@ export class ExpedienteService {
       catalogo,
       claves,
       picoPlaca: datosPicoPlaca,
+      tieneClip: !clipRes.error && !!clipRes.data,
     };
   }
 

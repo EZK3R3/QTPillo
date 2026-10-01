@@ -43,6 +43,7 @@ import { ResumenCasoComponent } from './expediente/resumen-caso.component';
 import { alertasPrimerVistazo, contextoCadena, resumenCaso } from './expediente/resumen.logica';
 import { TrazabilidadAnalisisComponent } from './expediente/trazabilidad-analisis.component';
 import { VehiculoObjetivoComponent } from './expediente/vehiculo-objetivo.component';
+import { VisorSecuenciaComponent } from './expediente/visor-secuencia/visor-secuencia.component';
 import { compararTipos, evidenciaPrincipal, hechoPorClave, objetivoDelExpediente } from './expediente/vehiculo.logica';
 import { abrirMotivoOriginal } from './motivo-original.component';
 import { NavegacionBackofficeComponent } from './navegacion-backoffice.component';
@@ -109,6 +110,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
     MetadatosCapturaComponent,
     ContextoHechoComponent,
     TrazabilidadAnalisisComponent,
+    VisorSecuenciaComponent,
   ],
   host: { '(document:keydown)': 'alTeclaGlobal($event)' },
   template: `
@@ -174,6 +176,13 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                     />
                   } @placeholder {
                     <qx-esqueleto [lineas]="1" alto="360px" />
+                  }
+                  @if (d.tieneClip) {
+                    @defer (on viewport; on idle) {
+                      <qx-visor-secuencia [reporteId]="d.reporte.id" />
+                    } @placeholder {
+                      <qx-esqueleto [lineas]="3" alto="72px" />
+                    }
                   }
                 </section>
 

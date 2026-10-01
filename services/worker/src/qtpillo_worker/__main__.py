@@ -359,6 +359,15 @@ def _argumentos(argv: Sequence[str] | None) -> argparse.Namespace:
         help=("procesa un clip (CA-worker-video-clip) por reporte_id con la configuración del "
               "entorno, imprime un JSON sin secretos y sale; no toma corridas de la cola de foto"),
     )
+    parser.add_argument(
+        "--video-temporal", metavar="SOLICITUD_ID", default=None,
+        help=("genera el video anonimizado temporal de una solicitud (CA-backoffice-visor-secuencia), "
+              "imprime un JSON sin secretos y sale; no toma corridas de la cola de foto"),
+    )
+    parser.add_argument(
+        "--purgar-videos", action="store_true",
+        help=("purga las copias temporales de video vencidas, imprime un JSON sin secretos y sale"),
+    )
     return parser.parse_args(argv)
 
 
@@ -392,6 +401,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             "fotogramas": len(resultado.fotogramas),
         }, sort_keys=True))
         return 0 if resultado.estado == "procesado" else 1
+    if args.video_temporal or args.purgar_videos:
+        # Enchufe mínimo del video temporal (CA-backoffice-visor-secuencia): generación puntual o
+        # purga de vencidos, aisladas de la cola de foto. JSON sin PII.
+        from .video_temporal import (
+            DependenciasVideoTemporal,
+            RepositorioVideoTemporal,
+            generar_video_temporal,
+            purgar_videos_vencidos,
+        )
+
+        deps = DependenciasVideoTemporal(
+            repositorio=RepositorioVideoTemporal(config.database_url), storage=storage
+        )
+        if args.purgar_videos:
+            purgados = purgar_videos_vencidos(deps)
+            print(json.dumps({"modo": "purgar-videos", "purgados": purgados}, sort_keys=True))
+            return 0
+        informe = generar_video_temporal(args.video_temporal, deps)
+        print(json.dumps({"modo": "video-temporal", **informe}, sort_keys=True))
+        return 0 if informe.get("estado") == "listo" else 1
     dinov2 = DinoV2Inferencia(config.dinov2_modelo_dir) if config.dinov2_modelo_dir else None
     entorno = config.entorno
     config_neurocnt = cargar_configuracion_neurocnt()

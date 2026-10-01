@@ -18,11 +18,14 @@ from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
 from qtpillo_dominio.modelos import (
     AccesoEvidencia,
+    AccesoFotograma,
+    AccesoVideoTemporal,
     DatosRecibo,
     DecisionBase,
     EventoCustodia,
     RegistroAuditoria,
     ResultadoCalendario,
+    SolicitudVideoTemporal,
 )
 
 AHORA = datetime(2026, 9, 15, 12, 0, 0, tzinfo=UTC)
@@ -126,6 +129,11 @@ class RepositorioUsuarioFalso:
     reporte_creado: ReporteCreadoV1 | Exception | None = None
     reporte_clip: tuple[ReporteCreadoV1, bool] | Exception | None = None
     acceso: AccesoEvidencia | Exception | None = None
+    secuencia: dict | Exception | None = None
+    acceso_fotograma: AccesoFotograma | Exception | None = None
+    solicitud_video: SolicitudVideoTemporal | Exception | None = None
+    acceso_video: AccesoVideoTemporal | Exception | None = None
+    estado_video: tuple | Exception | None = None
     llamadas: list[tuple] = field(default_factory=list)
     orden: list[str] = field(default_factory=list)
 
@@ -150,6 +158,45 @@ class RepositorioUsuarioFalso:
             raise self.acceso
         assert self.acceso is not None
         return self.acceso
+
+    # ------------------------------------------------ secuencia y video temporal (CA-backoffice-visor-secuencia)
+
+    def leer_secuencia_clip(self, usuario: Usuario, reporte_id: UUID) -> dict:
+        self.llamadas.append(("leer_secuencia_clip", usuario, reporte_id))
+        if isinstance(self.secuencia, Exception):
+            raise self.secuencia
+        if self.secuencia is None:
+            return {"estado_clip": "no_encontrado", "duracion_s": 0.0, "fotogramas": []}
+        return self.secuencia
+
+    def registrar_acceso_fotograma_clip(self, usuario: Usuario, fotograma_id: UUID) -> AccesoFotograma:
+        self.llamadas.append(("registrar_acceso_fotograma_clip", usuario, fotograma_id))
+        self.orden.append("acceso")
+        if isinstance(self.acceso_fotograma, Exception):
+            raise self.acceso_fotograma
+        assert self.acceso_fotograma is not None
+        return self.acceso_fotograma
+
+    def solicitar_video_temporal(self, usuario: Usuario, reporte_id: UUID) -> SolicitudVideoTemporal:
+        self.llamadas.append(("solicitar_video_temporal", usuario, reporte_id))
+        if isinstance(self.solicitud_video, Exception):
+            raise self.solicitud_video
+        assert self.solicitud_video is not None
+        return self.solicitud_video
+
+    def url_video_temporal(self, usuario: Usuario, solicitud_id: UUID) -> AccesoVideoTemporal:
+        self.llamadas.append(("url_video_temporal", usuario, solicitud_id))
+        if isinstance(self.acceso_video, Exception):
+            raise self.acceso_video
+        assert self.acceso_video is not None
+        return self.acceso_video
+
+    def estado_video_temporal(self, usuario: Usuario, reporte_id: UUID, solicitud_id: UUID | None = None) -> tuple:
+        self.llamadas.append(("estado_video_temporal", usuario, reporte_id, solicitud_id))
+        if isinstance(self.estado_video, Exception):
+            raise self.estado_video
+        assert self.estado_video is not None
+        return self.estado_video
 
 
 @dataclass

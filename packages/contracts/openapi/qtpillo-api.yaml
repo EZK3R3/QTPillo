@@ -901,6 +901,26 @@ components:
       - conteos
       title: EstadisticasIntegracionV1
       type: object
+    EstadoVideoTemporalV1:
+      description: Respuesta de `GET /v1/reportes/{id}/video-temporal/estado`.
+      properties:
+        estado:
+          title: Estado
+          type: string
+        expira_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Expira En
+        solicitud_id:
+          title: Solicitud Id
+          type: string
+      required:
+      - solicitud_id
+      - estado
+      - expira_en
+      title: EstadoVideoTemporalV1
+      type: object
     EventosDetalleItem:
       additionalProperties: false
       properties:
@@ -1090,6 +1110,48 @@ components:
       minimum: 0.0
       title: F1
       type: number
+    FotogramaSecuencia:
+      description: 'Un fotograma de la secuencia: identidad, posición temporal y URL firmada corta.'
+      properties:
+        alto_px:
+          title: Alto Px
+          type: integer
+        ancho_px:
+          title: Ancho Px
+          type: integer
+        id:
+          title: Id
+          type: string
+        indice:
+          title: Indice
+          type: integer
+        origen:
+          title: Origen
+          type: string
+        t_ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: T Ms
+        tipo:
+          title: Tipo
+          type: string
+        url_firmada:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Url Firmada
+      required:
+      - id
+      - tipo
+      - indice
+      - origen
+      - t_ms
+      - ancho_px
+      - alto_px
+      - url_firmada
+      title: FotogramaSecuencia
+      type: object
     FraudeItem:
       additionalProperties: false
       properties:
@@ -2288,6 +2350,32 @@ components:
       minLength: 1
       title: ScoreId
       type: string
+    SecuenciaClipV1:
+      description: Respuesta de `GET /v1/reportes/{id}/secuencia`; 200 incluso sin fotogramas (nunca el original).
+      properties:
+        estado_clip:
+          title: Estado Clip
+          type: string
+        fotogramas:
+          items:
+            $ref: '#/components/schemas/FotogramaSecuencia'
+          title: Fotogramas
+          type: array
+        mensaje:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mensaje
+        reporte_id:
+          title: Reporte Id
+          type: string
+      required:
+      - reporte_id
+      - estado_clip
+      - mensaje
+      - fotogramas
+      title: SecuenciaClipV1
+      type: object
     SelloId:
       maxLength: 36
       minLength: 1
@@ -2336,6 +2424,20 @@ components:
       - estado_notificado
       - decidido_en
       title: Sobre
+      type: object
+    SolicitudVideoTemporalV1:
+      description: Respuesta de `POST /v1/reportes/{id}/video-temporal` (202).
+      properties:
+        estado:
+          title: Estado
+          type: string
+        solicitud_id:
+          title: Solicitud Id
+          type: string
+      required:
+      - solicitud_id
+      - estado
+      title: SolicitudVideoTemporalV1
       type: object
     Sugerencia:
       maxLength: 120
@@ -2436,6 +2538,24 @@ components:
       - ttl_segundos
       - expira_en
       title: UrlEvidenciaV1
+      type: object
+    UrlVideoTemporalV1:
+      description: Respuesta de `GET /v1/reportes/{id}/video-temporal/url` (solo listo y vigente).
+      properties:
+        expira_en:
+          title: Expira En
+          type: string
+        ttl_segundos:
+          title: Ttl Segundos
+          type: integer
+        url:
+          title: Url
+          type: string
+      required:
+      - url
+      - ttl_segundos
+      - expira_en
+      title: UrlVideoTemporalV1
       type: object
     VerificacionExpedienteV1:
       additionalProperties: false
@@ -4774,6 +4894,263 @@ paths:
       summary: Recibe un original y emite su recibo
       tags:
       - reportes
+  /v1/reportes/{reporte_id}/secuencia:
+    get:
+      operationId: obtenerSecuenciaClip
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecuenciaClipV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Secuencia visual de los fotogramas anonimizados de un clip
+      tags:
+      - videos
+  /v1/reportes/{reporte_id}/video-temporal:
+    post:
+      operationId: solicitarVideoTemporal
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolicitudVideoTemporalV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande),
+            clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Solicita (o reutiliza) la generación del video anonimizado temporal
+      tags:
+      - videos
+  /v1/reportes/{reporte_id}/video-temporal/estado:
+    get:
+      operationId: obtenerEstadoVideoTemporal
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      - description: Solicitud concreta; sin él, la activa del reporte.
+        in: query
+        name: solicitud_id
+        required: false
+        schema:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          description: Solicitud concreta; sin él, la activa del reporte.
+          title: Solicitud Id
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoVideoTemporalV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Estado de la solicitud de video temporal del reporte
+      tags:
+      - videos
+  /v1/reportes/{reporte_id}/video-temporal/url:
+    get:
+      operationId: obtenerUrlVideoTemporal
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      - description: Solicitud `listo` y vigente.
+        in: query
+        name: solicitud_id
+        required: true
+        schema:
+          description: Solicitud `listo` y vigente.
+          format: uuid
+          title: Solicitud Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlVideoTemporalV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '410':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: URL firmada de vida corta del video anonimizado listo y vigente
+      tags:
+      - videos
   /v1/salud:
     get:
       operationId: salud

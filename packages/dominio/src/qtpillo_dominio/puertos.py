@@ -24,7 +24,9 @@ from uuid import UUID
 from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
 from qtpillo_dominio.modelos import (
     AccesoEvidencia,
+    AccesoFotograma,
     AccesoOAuth,
+    AccesoVideoTemporal,
     ClienteOAuth,
     ConfirmacionDecision,
     ConfirmacionPendiente,
@@ -37,6 +39,7 @@ from qtpillo_dominio.modelos import (
     ReporteCreadoV1,
     ResultadoCalendario,
     RotacionOAuth,
+    SolicitudVideoTemporal,
     TransaccionOAuth,
 )
 
@@ -65,6 +68,34 @@ class RepositorioUsuario(Protocol):
         (idempotencia por sha256) y reemitió la fila existente. Errores conocidos → los mismos de
         `crear_reporte` más `clip_original_invalido` y `reporte_ya_recibido`.
         """
+        ...
+
+    # ------------------------------------------------------------ secuencia y video temporal (CA-backoffice-visor-secuencia)
+
+    def leer_secuencia_clip(self, usuario: Usuario, reporte_id: UUID) -> Mapping[str, object]:
+        """Lee `reportes_clips.estado/duracion_s` y los `clips_fotogramas` del reporte (RLS validador).
+
+        Devuelve `{estado_clip, duracion_s, fotogramas: [{id, tipo, indice, ancho_px, alto_px}]}`;
+        nunca la ruta del original. `estado_clip='no_encontrado'` cuando el reporte no tiene clip.
+        """
+        ...
+
+    def registrar_acceso_fotograma_clip(self, usuario: Usuario, fotograma_id: UUID) -> AccesoFotograma:
+        """`rpc/registrar_acceso_fotograma_clip`; errores → `acceso_denegado`, `evidencia_no_encontrada`."""
+        ...
+
+    def solicitar_video_temporal(self, usuario: Usuario, reporte_id: UUID) -> SolicitudVideoTemporal:
+        """`rpc/solicitar_video_temporal`; errores → `acceso_denegado`, `sin_fotogramas`, `video_no_disponible`."""
+        ...
+
+    def url_video_temporal(self, usuario: Usuario, solicitud_id: UUID) -> AccesoVideoTemporal:
+        """`rpc/url_video_temporal`; errores → `video_vencido`, `video_en_proceso`, `video_no_disponible`."""
+        ...
+
+    def estado_video_temporal(
+        self, usuario: Usuario, reporte_id: UUID, solicitud_id: UUID | None = None
+    ) -> tuple[str, str, datetime | None]:
+        """Estado de la solicitud activa (o de `solicitud_id` si se indica): `(id, estado, expira_en)`."""
         ...
 
 

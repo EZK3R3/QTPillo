@@ -91,6 +91,35 @@ class AccesoEvidencia:
 
 
 @dataclass(frozen=True)
+class AccesoFotograma:
+    """Respuesta de `registrar_acceso_fotograma_clip()`: bucket/ruta del fotograma y TTL corto."""
+
+    bucket: str
+    ruta_storage: str
+    ttl_segundos: int
+
+
+@dataclass(frozen=True)
+class SolicitudVideoTemporal:
+    """Solicitud de video anonimizado temporal devuelta por `solicitar_video_temporal()`."""
+
+    solicitud_id: UUID
+    estado: str
+    expira_en: datetime | None
+    reutilizada: bool
+
+
+@dataclass(frozen=True)
+class AccesoVideoTemporal:
+    """Respuesta de `url_video_temporal()`: bucket/ruta, TTL corto y vencimiento lógico."""
+
+    bucket: str
+    ruta_storage: str
+    ttl_segundos: int
+    expira_en: datetime
+
+
+@dataclass(frozen=True)
 class EventoCustodia:
     """Evento `decision_registrada` devuelto por `registrar_decision_api`: id, secuencia y hash cabeza."""
 
@@ -253,7 +282,9 @@ __all__ = [
     "PATRON_CURSOR",
     "PATRON_OBJETO_AUDITORIA",
     "AccesoEvidencia",
+    "AccesoFotograma",
     "AccesoOAuth",
+    "AccesoVideoTemporal",
     "ClienteOAuth",
     "ConfirmacionDecision",
     "ConfirmacionPendiente",
@@ -282,6 +313,7 @@ __all__ = [
     "ResultadoCalendario",
     "RotacionOAuth",
     "SelloDecision",
+    "SolicitudVideoTemporal",
     "TransaccionOAuth",
     "UrlEvidenciaV1",
     "VerificacionExpedienteV1",
