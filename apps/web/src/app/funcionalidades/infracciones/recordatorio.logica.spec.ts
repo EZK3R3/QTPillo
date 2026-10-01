@@ -30,6 +30,7 @@ const regla = (parcial: Partial<ReglaPicoPlaca>): ReglaPicoPlaca => ({
   exenciones: [],
   fuente_normativa: 'Sintética',
   verificado: false,
+  aplica: true,
   ...parcial,
 });
 const REGLAS = [regla({}), regla({ tipo_vehiculo: 'moto', posicion_digito: 'primero' })];

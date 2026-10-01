@@ -31,6 +31,7 @@ const filaReal = (tipo: TipoVehiculo, pos: 'ultimo' | 'primero', dia: number, di
   exenciones: ['electrico', 'hibrido'],
   fuente_normativa: FUENTE_21,
   verificado: false,
+  aplica: true,
 });
 const REGLAS_REALES: ReglaPicoPlaca[] = [
   filaReal('carro', 'ultimo', 1, [1, 7]),
@@ -240,6 +241,49 @@ describe('reglas sintéticas', () => {
       diasNoHabiles: [],
     });
     expect(r.motivo).toBe('tipo_no_regulado');
+  });
+});
+
+describe('aplicabilidad operativa (aplica)', () => {
+  const base = filaReal('carro', 'ultimo', 3, [4, 6]); // miércoles, vigente 2026-08-03 … 2026-12-31
+  const elMiercoles = { tipoVehiculo: 'carro' as const, fechaHora: '2026-09-16T10:00', ciudad: MEDELLIN, diasNoHabiles: [] as readonly DiaNoHabil[] };
+
+  it('una regla verificada y vigente con aplica=false se excluye de la lectura', () => {
+    expect(evaluarPicoPlaca({ ...elMiercoles, placa: 'ABC124', reglas: [{ ...base, verificado: true, aplica: true }] }).motivo).toBe('aplica');
+    const noAplicable = evaluarPicoPlaca({ ...elMiercoles, placa: 'ABC124', reglas: [{ ...base, verificado: true, aplica: false }] });
+    expect(noAplicable.motivo).toBe('sin_regla_vigente');
+    expect(noAplicable.aplica).toBe(false);
+  });
+
+  it('sin el campo aplica (fixtures viejos) la regla se trata como aplicable', () => {
+    const sinCampo = { ...base, aplica: undefined as unknown as boolean };
+    expect(evaluarPicoPlaca({ ...elMiercoles, placa: 'ABC124', reglas: [sinCampo] }).motivo).toBe('aplica');
+  });
+
+  it('con dos reglas del mismo día, la no aplicable no decide: gana la aplicable', () => {
+    const noAplicable = { ...base, vigente_desde: '2026-09-01', vigente_hasta: null, digitos: [9], aplica: false };
+    const aplicable = { ...base, vigente_desde: '2026-08-03', vigente_hasta: null, digitos: [4, 6], aplica: true };
+    const r = evaluarPicoPlaca({ ...elMiercoles, placa: 'ABC124', reglas: [noAplicable, aplicable] });
+    expect(r.motivo).toBe('aplica');
+    expect(r.regla?.aplica).toBe(true);
+    // El dígito 9 solo vive en la regla excluida: no restringe.
+    expect(evaluarPicoPlaca({ ...elMiercoles, placa: 'ABC129', reglas: [noAplicable, aplicable] }).motivo).toBe('digito_no_restringido');
+  });
+
+  it('la aplicabilidad no altera aplica_dias_no_habiles ni la verificación', () => {
+    const festivo: DiaNoHabil = { fecha: '2026-09-16', ciudad_id: null, descripcion: 'Festivo', fuente_normativa: 'X', verificado: true };
+    const r = evaluarPicoPlaca({
+      ...elMiercoles,
+      placa: 'ABC124',
+      reglas: [{ ...base, aplica: false, aplica_dias_no_habiles: true, verificado: true }],
+      diasNoHabiles: [festivo],
+    });
+    expect(r.motivo).toBe('sin_regla_vigente');
+  });
+
+  it('la vista semanal hereda la exclusión: un día con única regla no aplicable queda sin regla', () => {
+    const semana = semanaDePicoPlaca('2026-09-16', '05001', 'carro', [{ ...base, aplica: false }], []);
+    expect(semana.find((d) => d.diaSemana === 3)?.regla).toBeUndefined();
   });
 });
 

@@ -26,6 +26,7 @@ const REGLAS: ReglaPicoPlaca[] = [1, 2, 3, 4, 5].map((dia) => ({
   exenciones: [],
   fuente_normativa: 'Sintética',
   verificado: false,
+  aplica: true,
 }));
 
 function montar() {

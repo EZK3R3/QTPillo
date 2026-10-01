@@ -761,7 +761,7 @@ export class ExpedienteService {
       c
         .from('reglas_pico_placa')
         .select(
-          'ciudad_id, tipo_vehiculo, vigente_desde, vigente_hasta, dia_semana, posicion_digito, digitos, hora_inicio, hora_fin, aplica_dias_no_habiles, exenciones, fuente_normativa, verificado',
+          'ciudad_id, tipo_vehiculo, vigente_desde, vigente_hasta, dia_semana, posicion_digito, digitos, hora_inicio, hora_fin, aplica_dias_no_habiles, exenciones, fuente_normativa, verificado, aplica',
         )
         .eq('ciudad_id', ciudadId)
         .eq('tipo_vehiculo', tipo),

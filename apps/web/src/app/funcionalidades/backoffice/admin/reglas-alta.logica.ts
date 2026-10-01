@@ -3,7 +3,8 @@
  * Angular ni red: el borrador de pantalla (camelCase) se valida en el navegador, se compara con la
  * lista visible y se traduce a la fila snake_case que inserta `AdminService.crearRegla`. La base
  * vuelve a comprobar cada restricción (`reglas_pp_*`); forzar `verificado: false` es literal del CA:
- * toda regla nueva nace sin cotejar.
+ * toda regla nueva nace sin cotejar y aplicable (`aplica: true`), porque la aplicabilidad es una
+ * decisión operativa posterior.
  */
 
 export const TIPOS_VEHICULO = ['carro', 'moto', 'taxi', 'bus', 'camion', 'bicicleta', 'otro'] as const;
@@ -124,7 +125,8 @@ export function hayDuplicada(reglas: readonly ReglaExistente[], borrador: Borrad
 /**
  * Fila snake_case exacta del INSERT. Las claves coinciden con las columnas de `reglas_pico_placa`
  * y `verificado` se fuerza a `false`: una regla sin dígitos solo es válida sin verificar
- * (`reglas_pp_digitos_no_vacio`). `vigente_hasta` vacío es `null` (vigencia abierta).
+ * (`reglas_pp_digitos_no_vacio`). `aplica` se fuerza a `true`: toda regla nace aplicable.
+ * `vigente_hasta` vacío es `null` (vigencia abierta).
  */
 export interface NuevaReglaInput {
   readonly ciudad_id: string;
@@ -140,6 +142,7 @@ export interface NuevaReglaInput {
   readonly aplica_dias_no_habiles: boolean;
   readonly exenciones: string[];
   readonly verificado: false;
+  readonly aplica: true;
 }
 
 export function aFilaRegla(borrador: BorradorRegla): NuevaReglaInput {
@@ -157,5 +160,6 @@ export function aFilaRegla(borrador: BorradorRegla): NuevaReglaInput {
     aplica_dias_no_habiles: borrador.aplicaDiasNoHabiles,
     exenciones: parsearExenciones(borrador.exencionesTexto),
     verificado: false,
+    aplica: true,
   };
 }

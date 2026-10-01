@@ -3682,6 +3682,7 @@ export type Database = {
       }
       reglas_pico_placa: {
         Row: {
+          aplica: boolean
           aplica_dias_no_habiles: boolean
           ciudad_id: string
           creado_en: string
@@ -3699,6 +3700,7 @@ export type Database = {
           vigente_hasta: string | null
         }
         Insert: {
+          aplica?: boolean
           aplica_dias_no_habiles?: boolean
           ciudad_id: string
           creado_en?: string
@@ -3716,6 +3718,7 @@ export type Database = {
           vigente_hasta?: string | null
         }
         Update: {
+          aplica?: boolean
           aplica_dias_no_habiles?: boolean
           ciudad_id?: string
           creado_en?: string

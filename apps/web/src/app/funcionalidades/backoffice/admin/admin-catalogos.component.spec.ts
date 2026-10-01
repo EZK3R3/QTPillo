@@ -48,7 +48,7 @@ const LITERALES: LiteralAdmin[] = [
   },
 ];
 const REGLAS: ReglaAdmin[] = [
-  { id: 'r1', ciudadId: '05001', ciudad: 'Medellín', tipoVehiculo: 'particular', diaSemana: 1, posicionDigito: 'ultimo', digitos: [6, 9], horaInicio: '05:00:00', horaFin: '20:00:00', vigenteDesde: '2026-01-01', vigenteHasta: null, verificado: true },
+  { id: 'r1', ciudadId: '05001', ciudad: 'Medellín', tipoVehiculo: 'particular', diaSemana: 1, posicionDigito: 'ultimo', digitos: [6, 9], horaInicio: '05:00:00', horaFin: '20:00:00', vigenteDesde: '2026-01-01', vigenteHasta: null, verificado: true, aplica: true },
 ];
 
 /** Siete reglas, para ejercitar el máximo visible de 5 y la expansión. */
@@ -65,6 +65,7 @@ const REGLAS_SIETE: ReglaAdmin[] = ['lunes', 'martes', 'miércoles', 'jueves', '
   vigenteDesde: '2026-01-01',
   vigenteHasta: null,
   verificado: i % 2 === 0,
+  aplica: true,
 }));
 
 /** Siete literales del mismo código, para ejercitar el máximo visible de 5 y la expansión. */
@@ -258,8 +259,54 @@ describe('AdminCatalogosComponent', () => {
     await esperarA(() => servicio.actualizarRegla.mock.calls.length > 0, 'la actualización de la regla');
     await esperarA(() => porTestid('admin-aviso') !== null && servicio.reglas.mock.calls.length === 2 && porTestid('tabla-reglas') !== null, 'el aviso y la recarga');
     expect(servicio.actualizarRegla).toHaveBeenCalledTimes(1);
-    expect(servicio.actualizarRegla).toHaveBeenCalledWith('r1', false);
+    expect(servicio.actualizarRegla).toHaveBeenCalledWith('r1', { verificado: false });
     expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+  });
+
+  it('«Aplica» escribe solo su campo y conserva verificado y fechas', async () => {
+    const { porTestid, esperarA, servicio, alternar } = await montar();
+    const aplica = porTestid<HTMLButtonElement>('aplica-regla-r1');
+    expect(aplica?.getAttribute('aria-checked')).toBe('true');
+    expect(aplica?.textContent?.trim()).toBe('Sí');
+
+    await alternar('Aplica regla de Medellín lunes');
+    await esperarA(() => servicio.actualizarRegla.mock.calls.length > 0, 'la actualización de aplicabilidad');
+    await esperarA(() => porTestid('admin-aviso') !== null && servicio.reglas.mock.calls.length === 2, 'el aviso y la recarga');
+    expect(servicio.actualizarRegla).toHaveBeenCalledTimes(1);
+    expect(servicio.actualizarRegla).toHaveBeenCalledWith('r1', { aplica: false });
+    expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('success');
+  });
+
+  it('alternar aplicabilidad y verificación son ejes independientes', async () => {
+    const { esperarA, servicio, alternar } = await montar();
+    await alternar('Aplica regla de Medellín lunes');
+    await esperarA(() => servicio.actualizarRegla.mock.calls.length === 1, 'la primera escritura');
+    await alternar('Verificada la regla de Medellín lunes');
+    await esperarA(() => servicio.actualizarRegla.mock.calls.length === 2, 'la segunda escritura');
+    expect(servicio.actualizarRegla.mock.calls).toEqual([
+      ['r1', { aplica: false }],
+      ['r1', { verificado: false }],
+    ]);
+  });
+
+  it('un fallo al guardar la aplicabilidad conserva el último estado confirmado, avisa y permite reintentar', async () => {
+    const servicio = servicioFalso();
+    servicio.actualizarRegla.mockRejectedValueOnce({ code: '42501', message: 'new row violates row-level security policy for table "reglas_pico_placa"' });
+    const { porTestid, esperarA, alternar } = await montar(true, servicio);
+
+    await alternar('Aplica regla de Medellín lunes');
+    await esperarA(() => porTestid('admin-aviso') !== null, 'el aviso del fallo');
+    expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('danger');
+    expect(porTestid('admin-aviso')?.textContent).toContain('ADM-ROL');
+    // La recarga tras el fallo repinta el último estado confirmado (sigue «Sí»), no el valor no guardado.
+    await esperarA(() => porTestid('aplica-regla-r1')?.getAttribute('aria-checked') === 'true', 'el estado confirmado');
+    expect(porTestid<HTMLButtonElement>('aplica-regla-r1')?.textContent?.trim()).toBe('Sí');
+
+    // Reintento con éxito: la persona puede volver a intentarlo.
+    servicio.actualizarRegla.mockResolvedValue(undefined);
+    await alternar('Aplica regla de Medellín lunes');
+    await esperarA(() => servicio.actualizarRegla.mock.calls.length === 2, 'el reintento');
+    expect(servicio.actualizarRegla).toHaveBeenLastCalledWith('r1', { aplica: false });
   });
 
   it('abre con 5 literales y un control que declara el total', async () => {
@@ -359,6 +406,7 @@ describe('AdminCatalogosComponent', () => {
           vigenteDesde: '2027-01-05',
           vigenteHasta: null,
           verificado: false,
+          aplica: true,
         },
       ]);
       await completarAlta();
@@ -381,6 +429,7 @@ describe('AdminCatalogosComponent', () => {
           aplica_dias_no_habiles: false,
           exenciones: [],
           verificado: false,
+          aplica: true,
         }),
       );
       expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('success');
@@ -443,6 +492,7 @@ describe('AdminCatalogosComponent', () => {
         vigenteDesde: '2027-01-05',
         vigenteHasta: null,
         verificado: true,
+        aplica: true,
       };
       const { porTestid, pulsar, servicio, dialogo, completarAlta } = await montar(true, servicioFalso({ reglas: [existente] }));
       await completarAlta({ tipo: 'carro', dia: '1', desde: '2027-01-05' });
