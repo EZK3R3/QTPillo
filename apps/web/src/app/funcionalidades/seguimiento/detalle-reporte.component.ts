@@ -17,6 +17,7 @@ import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
 import { InvitacionCuentaComponent } from '../cuenta/invitacion-cuenta.component';
 import { alTransitarCuenta } from '../cuenta/transicion-cuenta';
 import { explicarEstado } from './linea-tiempo';
+import { PreferenciaEntrenamientoComponent } from './preferencia-entrenamiento.component';
 import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.service';
 
 /**
@@ -31,7 +32,7 @@ import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.s
 @Component({
   selector: 'qx-detalle-reporte',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, AvisoComponent, CaptchaComponent, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, InvitacionCuentaComponent],
+  imports: [RouterLink, NgIcon, AvisoComponent, CaptchaComponent, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, InvitacionCuentaComponent, PreferenciaEntrenamientoComponent],
   viewProviders: [provideIcons({ lucideChevronLeft })],
   template: `
     <section class="qx-container-narrow" data-testid="pantalla-detalle-reporte" [attr.data-estado-carga]="carga()">
@@ -102,6 +103,10 @@ import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.s
                 <li><span class="marca" aria-hidden="true"></span><span class="texto">Aún no hay movimientos que mostrar.</span></li>
               }
             </ol>
+
+            @if (d.fila.reporte_id; as reporteId) {
+              <qx-preferencia-entrenamiento [reporteId]="reporteId" />
+            }
           }
         }
       }

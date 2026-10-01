@@ -10583,8 +10583,27 @@ _TEXTOS = {
             "if": {
               "properties": {
                 "campo": {
+                  "const": "placa"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "ocr"
+                }
+              }
+            }
+          },
+          {
+            "$comment": "Color y marca son los observados por el VLM (vehiculos_reporte.color_obs y marca_obs), nunca la ficha registral.",
+            "if": {
+              "properties": {
+                "campo": {
                   "enum": [
-                    "placa",
                     "color",
                     "marca"
                   ]
@@ -10597,7 +10616,7 @@ _TEXTOS = {
             "then": {
               "properties": {
                 "fuente": {
-                  "const": "ocr"
+                  "const": "vlm"
                 }
               }
             }
@@ -11643,7 +11662,7 @@ _TEXTOS = {
       }
     }
   ],
-  "description": "Un reporte real en el dataset de entrenamiento: objeto casos/v1/<seudonimo>.json del bucket privado de Cloudflare R2, escrito por python -m qtpillo_worker.exportar_dataset_cli con la materia que entrega public.casos_entrenamiento_pendientes() (lote 120, solo qtpillo_worker) más el seudónimo, el nivel y las fotos. seudonimo = HMAC-SHA256(QTPILLO_DATASET_SAL, reporte_id) en hexadecimal; la sal vive fuera de la base. Nivel completo cuando el aviso aceptado es 2026-10-v4 o posterior y las fotos no están excluidas: lleva las derivadas redactadas (fotos/v1/<seudonimo>/<orden>.jpg) y la placa del OCR y la corregida. Nivel reducido con aviso 2026-09-v3 o anterior, o con las fotos excluidas: sin fotos, sin placa y sin texto libre (ni las claves fotos y placa ni una placa corregida en la retroalimentación). En ningún nivel el original, coordenadas, la dirección, el relato, comentarios, el motivo de la decisión, rutas de Storage ni ids reales: los vehículos se nombran por su posición en la lista y el territorio es la ciudad, la comuna y el barrio.",
+  "description": "Un reporte real en el dataset de entrenamiento: objeto casos/v1/<seudonimo>.json del bucket privado de Cloudflare R2, escrito por python -m qtpillo_worker.exportar_dataset_cli con la materia que entrega public.casos_entrenamiento_pendientes() (lote 134, solo qtpillo_worker) más el seudónimo, el nivel y las fotos. seudonimo = HMAC-SHA256(QTPILLO_DATASET_SAL, reporte_id) en hexadecimal; la sal vive fuera de la base. Nivel completo cuando el aviso aceptado es 2026-10-v4 o posterior y las fotos no están excluidas: lleva las derivadas redactadas (fotos/v1/<seudonimo>/<orden>.jpg) y la placa del OCR y la corregida. Nivel reducido con aviso 2026-09-v3 o anterior, o con las fotos excluidas: sin fotos, sin placa y sin texto libre (ni las claves fotos y placa ni una placa corregida en la retroalimentación). En ningún nivel el original, coordenadas, la dirección, el relato, comentarios, el motivo de la decisión, rutas de Storage ni ids reales: los vehículos se nombran por su posición en la lista y el territorio es la ciudad, la comuna y el barrio.",
   "properties": {
     "aviso_version": {
       "description": "Versión del aviso de privacidad que aceptó el reporte (avisos_legales.version).",
@@ -12338,7 +12357,7 @@ _TEXTOS = {
       "type": "object"
     },
     "vehiculos": {
-      "description": "Vehículos detectados con su caja; posicion (1..n) es el nombre del vehículo dentro del caso.",
+      "description": "Vehículos detectados con su caja; posicion (1..n) es el nombre del vehículo dentro del caso. color y marca son los observados por el VLM en la foto (vehiculos_reporte.color_obs y marca_obs); ningún dato registral (RUNT, comparación con la ficha) cabe en el caso.",
       "items": {
         "additionalProperties": false,
         "properties": {
@@ -12361,7 +12380,8 @@ _TEXTOS = {
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Color observado por el VLM; null sin observación."
           },
           "es_objetivo": {
             "type": "boolean"
@@ -12379,7 +12399,8 @@ _TEXTOS = {
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Marca observada por el VLM; null sin observación."
           },
           "posicion": {
             "maximum": 20,
@@ -12438,7 +12459,7 @@ _TEXTOS = {
   "$id": "https://qtpillo.quipux.com/schemas/manifiesto_entrenamiento.v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 120). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
+  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 134). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
   "properties": {
     "casos": {
       "description": "Ordenados por clave, sin repetirla.",

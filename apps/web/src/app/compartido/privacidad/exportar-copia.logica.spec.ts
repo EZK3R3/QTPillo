@@ -59,7 +59,7 @@ describe('construirCopia', () => {
     expect(copia.generado_en).toBe('2026-09-28T02:30:00.000Z');
     expect(copia.origen).toBe('https://app.qtpillo.com');
     expect(copia.sesion).toEqual({ tipo: 'anonima' });
-    expect(copia.consentimiento).toEqual({ version: '2', aceptado_en: '2026-09-27T20:00:00.000Z' });
+    expect(copia.consentimiento).toEqual({ version: '2', aceptado_en: '2026-09-27T20:00:00.000Z', excluir_fotos_entrenamiento: false });
     expect(copia.privacidad).toEqual({ medicion: false, decidido_en: '2026-09-27T20:15:30.000Z', version_politica: '1.0' });
     expect(copia.preferencias).toEqual({
       'qtpillo.tema': 'oscuro',

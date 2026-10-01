@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qtpillo.quipux.com/schemas/manifiesto_entrenamiento.v1.json",
   "title": "manifiesto_entrenamiento.v1",
-  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 120). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
+  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 134). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "creado_en", "herramienta_version", "contrato_caso", "huella_sal", "casos", "totales"],

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideImagePlus, lucideSend, lucideTrash2 } from '@ng-icons/lucide';
 
@@ -7,7 +7,8 @@ import { MAX_DESCRIPCION, TIPOS_VEHICULO, type DatosRevision, type FotoCapturada
 
 /**
  * Revisión antes de enviar: miniaturas sin recorte (se pueden quitar), tipo de vehículo y
- * descripción opcionales. Una acción principal: enviar.
+ * descripción opcionales y la elección de excluir las fotos del entrenamiento (`revision-entrenamiento`), que parte de
+ * la de la tarjeta de consentimiento y se cambia solo para este reporte. Una acción principal: enviar.
  */
 @Component({
   selector: 'qx-revision-reporte',
@@ -72,6 +73,14 @@ import { MAX_DESCRIPCION, TIPOS_VEHICULO, type DatosRevision, type FotoCapturada
         </div>
       </div>
 
+      <label class="entrenamiento" data-testid="revision-entrenamiento" [attr.data-excluir]="excluir()">
+        <input type="checkbox" data-testid="chk-revision-excluir-fotos" [checked]="excluir()" (change)="excluir.set(marcado($event))" />
+        <span>
+          <strong>Excluir mis fotos del entrenamiento</strong>
+          <span class="estado">{{ excluir() ? 'Las fotos de este reporte no se usarán para entrenar ni mejorar el sistema.' : 'Las fotos difuminadas de este reporte ayudarán a entrenar y mejorar el sistema.' }}</span>
+        </span>
+      </label>
+
       <qx-boton bloque [grande]="true" testid="btn-enviar" [ocupado]="enviando()" [deshabilitado]="!fotos().length" (pulsado)="enviarReporte()">
         <ng-icon name="lucideSend" size="20" strokeWidth="1.5" aria-hidden="true" />Enviar reporte
       </qx-boton>
@@ -97,9 +106,12 @@ import { MAX_DESCRIPCION, TIPOS_VEHICULO, type DatosRevision, type FotoCapturada
     .chip { position: relative; display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-4); border: 1px solid var(--qx-border); border-radius: var(--qx-radius-pill); color: var(--qx-text-body); cursor: pointer; transition: background-color 150ms, border-color 150ms; }
     .chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
     .chip.elegido { border-color: var(--qx-text-link); background: var(--qx-bg-subtle); color: var(--qx-text-link); font-weight: var(--qx-weight-bold); }
-    .chip:has(input:focus-visible) { box-shadow: var(--qx-focus-ring); }
+    .chip:has(input:focus-visible), .entrenamiento:has(input:focus-visible) { box-shadow: var(--qx-focus-ring); }
     .campo { display: flex; flex-direction: column; }
     textarea { padding: var(--qx-space-3); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); resize: vertical; }
+    .entrenamiento { display: flex; gap: var(--qx-space-3); padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); cursor: pointer; }
+    .entrenamiento input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--qx-text-link); }
+    .estado { display: block; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .pie { display: flex; justify-content: space-between; gap: var(--qx-space-3); margin-top: var(--qx-space-1); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
   `,
 })
@@ -107,6 +119,8 @@ export class RevisionReporteComponent {
   readonly fotos = input.required<readonly FotoCapturada[]>();
   readonly limite = input(3);
   readonly enviando = input(false);
+  /** Elección guardada con la aceptación del aviso: la casilla parte de ella. */
+  readonly excluirPorDefecto = input(false);
 
   readonly quitar = output<string>();
   readonly otraFoto = output<void>();
@@ -119,6 +133,7 @@ export class RevisionReporteComponent {
   ];
   protected readonly tipo = signal<TipoVehiculo | null>(null);
   protected readonly descripcion = signal('');
+  protected readonly excluir = linkedSignal(() => this.excluirPorDefecto());
   protected readonly restantes = computed(() => this.max - this.descripcion().length);
   /** La foto principal vino de la galería (modo demo): el reporte se declara `origen_captura = galeria`. */
   protected readonly deGaleria = computed(() => this.fotos()[0]?.metadatos?.via === 'galeria');
@@ -127,7 +142,11 @@ export class RevisionReporteComponent {
     this.descripcion.set((evento.target as HTMLTextAreaElement).value.slice(0, this.max));
   }
 
+  protected marcado(evento: Event): boolean {
+    return (evento.target as HTMLInputElement).checked;
+  }
+
   protected enviarReporte(): void {
-    this.enviar.emit({ tipo_vehiculo: this.tipo(), descripcion: this.descripcion() });
+    this.enviar.emit({ tipo_vehiculo: this.tipo(), descripcion: this.descripcion(), excluir_fotos_entrenamiento: this.excluir() });
   }
 }

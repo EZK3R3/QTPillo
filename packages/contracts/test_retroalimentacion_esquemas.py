@@ -1,6 +1,6 @@
 """Esquemas de la retroalimentación del equipo: la solicitud (argumento de registrar_retroalimentacion, copia literal
-en el lote 116, vigilada por retroalimentacion_contracts.py), la lectura del expediente (retroalimentaciones_reporte) y
-la métrica por campo y fuente (metricas_retroalimentacion, lote 117). Cerrados, versionados, compatibles con
+en el lote 130, vigilada por retroalimentacion_contracts.py), la lectura del expediente (retroalimentaciones_reporte) y
+la métrica por campo y fuente (metricas_retroalimentacion, lote 131). Cerrados, versionados, compatibles con
 pg_jsonschema (draft-7) y con la matriz campo × objetivo × veredicto × valor de la spec: el servidor fija el valor del
 sistema y la fuente, la placa del sistema nunca se copia y solo la lectura del expediente lleva la placa corregida."""
 import copy
@@ -285,6 +285,14 @@ def test_retro_lectura_rechaza_placa_del_sistema_y_restos_tras_anonimizar(cambio
     assert rechaza(EXPEDIENTE, lectura(item(**cambios))), cambios
 
 
+def test_retro_color_y_marca_son_lo_observado_por_el_vlm():
+    color = item(campo="color", fuente="vlm", veredicto="incorrecto", valor_sistema={"color": "gris"},
+                 valor_corregido={"color": "plateado"}, placa_distancia=None, placa_forma_valida=None)
+    assert acepta(EXPEDIENTE, lectura(color))
+    assert rechaza(EXPEDIENTE, lectura({**color, "fuente": "ocr"}))
+    assert rechaza(METRICAS, metricas(fila("marca", "ocr")))
+
+
 def test_retro_lectura_anonimizada_sin_placa_ni_comentario_y_vacia_son_validas():
     anonimizada = item(anonimizada=True, comentario=None, valor_corregido=None, placa_distancia=None)
     assert acepta(EXPEDIENTE, lectura(anonimizada))
@@ -303,7 +311,7 @@ def test_retro_ejemplo_de_lectura_coherente_con_la_solicitud():
 
 # --- métricas -------------------------------------------------------------------------------------
 
-PARES = {"placa": {"ocr"}, "color": {"ocr"}, "marca": {"ocr"}, "tipo_vehiculo": {"analisis", "declarado", "dispositivo"},
+PARES = {"placa": {"ocr"}, "color": {"vlm"}, "marca": {"vlm"}, "tipo_vehiculo": {"analisis", "declarado", "dispositivo"},
          "vehiculo_objetivo": {"analisis"}, "infraccion": {"vlm", "motor_reglas", "neurocnt"},
          "hecho_visual": {"neurocnt_percepcion"}, "evaluacion_autenticidad": {"pixelguard"}, "senal": {"pixelguard"},
          "contexto": {"contexto"}, "otro": {"sistema"}}

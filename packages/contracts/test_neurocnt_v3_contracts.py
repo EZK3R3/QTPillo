@@ -4,7 +4,7 @@ from jsonschema import Draft7Validator
 import neurocnt_v3_contracts as nc
 
 
-def test_las_copias_del_lote_123_son_exactas():
+def test_las_copias_del_lote_135_son_exactas():
     nc.check()
 
 

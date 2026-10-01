@@ -192,7 +192,7 @@ describe('CentroPrivacidadService', () => {
       expect(archivo).toBe(nombre);
       const copia = JSON.parse(texto);
       expect(copia.origen).toBe('https://app.qtpillo.example');
-      expect(copia.consentimiento).toEqual({ version: '2', aceptado_en: '2026-09-27T20:00:00.000Z' });
+      expect(copia.consentimiento).toEqual({ version: '2', aceptado_en: '2026-09-27T20:00:00.000Z', excluir_fotos_entrenamiento: false });
       expect(copia.preferencias).toEqual({ 'qtpillo.tema': 'oscuro' });
       expect(copia.cola.pendientes).toBe(2);
       expect(copia.sesion).toEqual({ tipo: 'anonima' });

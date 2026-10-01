@@ -1,6 +1,6 @@
 import { scoreCardSintetica } from '../../../compartido/ui/score-card.fixtures';
 import { leerGuardrails } from '../propuestas.logica';
-import { HECHOS, ORIGINAL, PICO_PLACA, REPORTE, SCORE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
+import { HECHOS, ORIGINAL, PICO_PLACA, SCORE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
 import {
   SIN_PROPUESTA,
   afirmacionRegistro,
@@ -38,7 +38,8 @@ describe('tarjetasAfirmacion', () => {
     const [a] = t.afirmaciones;
     expect(a).toMatchObject({ valor: 'C.14', fuente: 'Regla consultada', confianza: 1, tono: 'aviso' });
     expect(a?.marcas).toEqual(['Regla sin cotejar', '1 código propuesto más']);
-    expect(a?.objetivo).toEqual({ campo: 'infraccion', objetivo_tipo: 'clasificacion', objetivo_id: 'p-motor', objetivo_clave: null });
+    expect(a?.objetivo).toEqual({ campo: 'infraccion', objetivo_tipo: 'clasificacion', objetivo_id: 'p-motor', objetivo_clave: null, objetivo_evidencia_id: null });
+    expect(a?.sistema).toEqual({ codigo: 'C.14', literal: null });
 
     const solo = porTipo(tarjetasAfirmacion(expedienteCompleto({ propuestas: [propuesta({ guardrails: leerGuardrails({ texto_en_imagen: true }) })] }), {}, null), 'infraccion');
     expect(solo.afirmaciones[0]).toMatchObject({ valor: 'C.02 literal a', descripcion: 'Estacionar un vehículo en sitios prohibidos (sintético).', fuente: 'Análisis visual adicional', confianza: 0.84, tono: 'aviso' });
@@ -65,14 +66,16 @@ describe('tarjetasAfirmacion', () => {
     const t = porTipo(tarjetasAfirmacion(expedienteCompleto({ vehiculos: [VEHICULO] }), {}, null), 'vehiculo');
     const [tipo, placa] = t.afirmaciones;
     expect(tipo).toMatchObject({ valor: 'Automóvil', descripcion: '4 fuentes coinciden', tono: 'ok' });
-    expect(tipo?.objetivo).toEqual({ campo: 'tipo_vehiculo', objetivo_tipo: 'vehiculo', objetivo_id: 'v1', objetivo_clave: null });
+    expect(tipo?.objetivo).toEqual({ campo: 'tipo_vehiculo', objetivo_tipo: 'vehiculo', objetivo_id: 'v1', objetivo_clave: null, objetivo_evidencia_id: null });
+    expect(tipo?.sistema).toEqual({ tipo: 'carro' });
     expect(placa).toMatchObject({ valor: 'EOM273', formato: 'placa', confianza: 0.93, fuente: 'Lectura automática de la placa' });
-    expect(placa?.objetivo).toEqual({ campo: 'placa', objetivo_tipo: 'vehiculo', objetivo_id: 'v1', objetivo_clave: null });
+    expect(placa?.objetivo).toEqual({ campo: 'placa', objetivo_tipo: 'vehiculo', objetivo_id: 'v1', objetivo_clave: null, objetivo_evidencia_id: null });
+    expect(placa?.sistema?.placa).toBeTruthy();
   });
 
   it('vehículo sin lectura del análisis: tipo declarado como objetivo del reporte y placa con su estado real', () => {
     const t = porTipo(tarjetasAfirmacion(expedienteCompleto(), {}, null), 'vehiculo');
-    expect(t.afirmaciones[0]?.objetivo).toEqual({ campo: 'tipo_vehiculo', objetivo_tipo: 'reporte', objetivo_id: REPORTE, objetivo_clave: 'declarado' });
+    expect(t.afirmaciones[0]?.objetivo).toEqual({ campo: 'tipo_vehiculo', objetivo_tipo: 'reporte', objetivo_id: null, objetivo_clave: 'declarado', objetivo_evidencia_id: null });
     expect(t.afirmaciones[1]).toMatchObject({ valor: 'La placa todavía no se ha leído', formato: 'texto', objetivo: null });
 
     const discrepa = porTipo(tarjetasAfirmacion(expedienteCompleto({ vehiculos: [{ ...VEHICULO, tipoVehiculo: 'moto' }] }), {}, null), 'vehiculo');
@@ -133,12 +136,51 @@ describe('tarjetasAfirmacion', () => {
     const conRegistro = porTipo(tarjetasAfirmacion(expedienteCompleto({ vehiculos: [{ ...VEHICULO, comparacionVehiculo: comparacion('discrepa', 'coincide') }] }), {}, null), 'vehiculo');
     expect(conRegistro.afirmaciones.map((a) => a.clave)).toEqual(['tipo', 'placa', 'registro']);
     expect(conRegistro.afirmaciones[2]?.valor).toBe('Color: rojo ≠ blanco');
+    expect(afirmacionRegistro(comparacion('discrepa', 'coincide'), ['color', 'marca'])).toBeNull();
+    expect(afirmacionRegistro(comparacion('discrepa', 'coincide'), ['color'])).toMatchObject({ valor: 'Coincide con el registro', descripcion: 'Marca (registro simulado)' });
+  });
+
+  it('color y marca observados por el modelo de visión: afirmaciones propias con objetivo el vehículo y su cotejo', () => {
+    const comparacion = (color: 'coincide' | 'discrepa' | 'indeterminado', marca: 'coincide' | 'discrepa' | 'indeterminado', fuente = 'mock'): ComparacionVehiculo => ({
+      color: { observado: 'rojo', registral: color === 'coincide' ? 'rojo' : 'blanco', resultado: color },
+      marca: { observado: marca === 'indeterminado' ? null : 'Mazda', registral: marca === 'discrepa' ? 'Renault' : 'Mazda', resultado: marca },
+      clase: null,
+      fuente_ficha: fuente,
+    });
+    const observado = { ...VEHICULO, colorObs: 'Marrón ', colorObsConf: 0.81, marcaObs: 'mazda', marcaObsConf: null, comparacionVehiculo: comparacion('discrepa', 'coincide') };
+    const t = porTipo(tarjetasAfirmacion(expedienteCompleto({ vehiculos: [observado] }), {}, null), 'vehiculo');
+    expect(t.afirmaciones.map((a) => a.clave)).toEqual(['tipo', 'placa', 'color', 'marca']);
+    const [, , color, marca] = t.afirmaciones;
+    expect(color).toMatchObject({
+      rotulo: 'Color observado',
+      valor: 'Marrón',
+      fuente: 'Análisis de imagen',
+      confianza: 0.81,
+      tono: 'aviso',
+      descripcion: 'En el registro simulado: blanco · revisa la evidencia; no demuestra falsedad',
+      objetivo: { campo: 'color', objetivo_tipo: 'vehiculo', objetivo_id: 'v1', objetivo_clave: null, objetivo_evidencia_id: null },
+      sistema: { color: 'marron' },
+    });
+    expect(marca).toMatchObject({ rotulo: 'Marca observada', valor: 'Mazda', descripcion: 'Coincide con el registro simulado', tono: 'neutro', sistema: { marca: 'mazda' } });
+    const sinCotejo = porTipo(tarjetasAfirmacion(expedienteCompleto({ vehiculos: [{ ...VEHICULO, colorObs: 'rojo', marcaObs: '  ' }] }), {}, null), 'vehiculo');
+    expect(sinCotejo.afirmaciones.map((a) => [a.clave, a.descripcion])).toEqual([
+      ['tipo', expect.any(String)],
+      ['placa', null],
+      ['color', null],
+    ]);
+    const indeterminado = porTipo(
+      tarjetasAfirmacion(expedienteCompleto({ vehiculos: [{ ...VEHICULO, colorObs: 'rojo', comparacionVehiculo: comparacion('indeterminado', 'indeterminado', 'runt') }] }), {}, null),
+      'vehiculo',
+    );
+    expect(indeterminado.afirmaciones.map((a) => [a.clave, a.descripcion])).toContainEqual(['color', 'Sin cotejo registral']);
+    expect(indeterminado.afirmaciones.at(-1)).toMatchObject({ clave: 'registro', valor: 'Sin cotejo registral', objetivo: null });
   });
 
   it('hechos clave con su objetivo; sin hechos o sin lectura, mensaje honesto', () => {
     const t = porTipo(tarjetasAfirmacion(expedienteCompleto(), {}, null), 'hechos');
     expect(t.afirmaciones.map((a) => [a.rotulo, a.valor, a.confianza])).toEqual([['Posición del vehículo', 'sobre el andén', 0.91]]);
-    expect(t.afirmaciones[0]?.objetivo).toEqual({ campo: 'hecho_visual', objetivo_tipo: 'hecho', objetivo_id: 'h-posicion', objetivo_clave: 'vehiculo.posicion' });
+    expect(t.afirmaciones[0]?.objetivo).toEqual({ campo: 'hecho_visual', objetivo_tipo: 'hecho', objetivo_id: 'h-posicion', objetivo_clave: null, objetivo_evidencia_id: null });
+    expect(t.afirmaciones[0]?.sistema).toEqual({ hechoClave: 'vehiculo.posicion', hechoValor: 'anden' });
     const indeterminado = porTipo(tarjetasAfirmacion(expedienteCompleto({ hechos: { datos: [{ ...HECHOS[0]!, indeterminado: true, valor: null }], disponible: true } }), {}, null), 'hechos');
     expect(indeterminado.afirmaciones[0]).toMatchObject({ valor: 'indeterminado', confianza: null });
     expect(porTipo(tarjetasAfirmacion(expedienteCompleto({ hechos: { datos: [], disponible: true } }), {}, null), 'hechos').vacia).toBe(true);
@@ -154,7 +196,7 @@ describe('tarjetasAfirmacion', () => {
     expect(a?.medidor).toEqual({ valor: 62, umbralBajo: 30, umbralAlto: 80, etiqueta: 'Revisión media', tono: 'warning' });
     expect(a?.valor).toBe('62/100');
     expect(a?.tono).toBe('aviso');
-    expect(a?.objetivo).toEqual({ campo: 'evaluacion_autenticidad', objetivo_tipo: 'score', objetivo_id: SCORE, objetivo_clave: null });
+    expect(a?.objetivo).toEqual({ campo: 'evaluacion_autenticidad', objetivo_tipo: 'score', objetivo_id: SCORE, objetivo_clave: null, objetivo_evidencia_id: null });
 
     const sugerida = porTipo(tarjetasAfirmacion(expedienteCompleto({ score: { id: SCORE, card: { ...card, revision_sugerida: true } } }), {}, null), 'evaluacion');
     expect(sugerida.afirmaciones[0]?.marcas).toEqual(['Revisión sugerida']);
@@ -210,8 +252,9 @@ describe('tarjetasAfirmacion', () => {
     const tarjetas = tarjetasAfirmacion(expedienteCompleto({ vehiculos: [VEHICULO], score: { id: SCORE, card: scoreCardSintetica([ORIGINAL], [80]) } }), {}, PICO);
     expect(objetivosAfirmaciones(tarjetas).map((o) => o.campo)).toEqual(['infraccion', 'tipo_vehiculo', 'placa', 'evaluacion_autenticidad', 'hecho_visual']);
     for (const o of objetivosAfirmaciones(tarjetas)) {
-      expect(o.objetivo_id.length).toBeGreaterThan(0);
-      if (o.objetivo_clave !== null) expect(o.objetivo_clave).toMatch(/^[a-z][a-z0-9_.]{1,59}$/);
+      expect(o.objetivo_id?.length).toBeGreaterThan(0);
+      expect(o.objetivo_clave).toBeNull();
+      expect(o.objetivo_evidencia_id).toBeNull();
     }
   });
 

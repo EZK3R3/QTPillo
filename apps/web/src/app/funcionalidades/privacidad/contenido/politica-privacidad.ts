@@ -12,11 +12,12 @@ export const DOCUMENTO: DocumentoLegal = {
   id: 'politica-privacidad',
   titulo: 'Política de tratamiento de datos personales de QTPillo',
   version: VERSION_POLITICA_PRIVACIDAD,
-  vigenteDesde: '2026-09-29',
+  vigenteDesde: '2026-10-01',
   esencial: [
     'Usamos tus datos para recibir tu reporte, comprobar que la evidencia es auténtica y que la autoridad de tránsito decida si inicia un proceso. Ninguna infracción se aprueba sin que una persona la revise.',
     'La inteligencia artificial ayuda a revisar, pero no sanciona. Si el sistema no logra comprobar las fotos o ya las había recibido, cierra el reporte sin revisión de una persona.',
     'Quien revisa ve las fotos con los rostros y las placas de terceros ocultos.',
+    'También usamos tu reporte, con las fotos difuminadas, para entrenar y mejorar el sistema. Puedes excluir tus fotos al reportar o después, desde «Mis reportes».',
     'Puedes reportar sin crear una cuenta. Si creas una, usamos tu correo para que entres, confirmes que es tuyo y recuperes el acceso. Nadie puede ver tu contraseña, ni siquiera nuestro equipo.',
     'Guardamos tus datos por los plazos de esta política. Por ejemplo, las fotos originales se borran 90 días después de la decisión final.',
     'Puedes conocer, actualizar, rectificar y suprimir tus datos, y revocar tu autorización. Respondemos las consultas en 10 días hábiles y los reclamos en 15 días hábiles.',
@@ -75,6 +76,7 @@ Esta política desarrolla la Ley 1581 de 2012 y el Decreto 1377 de 2013, compila
 - El resultado del análisis automático de la evidencia y la propuesta de código de infracción.
 - La decisión de la persona que revisa y su motivo.
 - El contexto del lugar y la hora: datos públicos del clima y del tipo de vía en ese punto, que el sistema consulta para revisar la evidencia.
+- Las correcciones que hace el personal que revisa a lo que propuso el sistema: la placa, el tipo, el color y la marca del vehículo, el código de la infracción y los hechos que se ven en la foto.
 
 ### Datos de otras personas que aparecen en las fotos
 
@@ -120,10 +122,11 @@ Esta política desarrolla la Ley 1581 de 2012 y el Decreto 1377 de 2013, compila
 - Leer en voz alta el contenido de QTPillo cuando lo pides.
 - Si creas una cuenta: confirmar que el correo es tuyo, dejarte entrar con tu contraseña, ayudarte a crear una nueva si la olvidas y avisarte cuando cambien tu contraseña o tu correo.
 - Producir estadísticas agregadas sin datos personales, como las de «QTPillo en cifras». Solo publicamos una cifra cuando agrupa al menos 5 reportes.
+- Entrenar y mejorar el sistema, por ejemplo la lectura de placas y la propuesta del código, con una copia de tu reporte: las fotos difuminadas, la placa leída del vehículo reportado, los datos del reporte y las correcciones del personal. Esa copia lleva un seudónimo en lugar de tu identificación y nunca incluye la foto original, tu ubicación exacta, la descripción que escribes ni tus datos de contacto.
 - Medir el uso de la aplicación de forma anónima, solo si lo autorizas.
 - Atender tus peticiones, consultas y reclamos, y cumplir obligaciones legales.
 
-No vendemos tus datos, no los usamos para publicidad y no los usamos para fines distintos a los de esta política. No usamos tus fotos para entrenar modelos de inteligencia artificial.
+No vendemos tus datos, no los usamos para publicidad y no los usamos para fines distintos a los de esta política.
 
 ## Decisiones con apoyo de inteligencia artificial
 
@@ -136,6 +139,13 @@ No vendemos tus datos, no los usamos para publicidad y no los usamos para fines 
 - La aplicación no te muestra el detalle del análisis automático, para evitar que alguien lo use para aprender a engañar al sistema. Si quieres conocer la información que tenemos sobre tu reporte, incluido ese resultado, puedes hacer una consulta.
 - La inteligencia artificial nunca sanciona. La autoridad de tránsito decide si inicia un proceso.
 
+## Excluir tus fotos del entrenamiento
+
+- Es opcional. Puedes excluir tus fotos al reportar, con la casilla «Excluir mis fotos del entrenamiento», o después, desde «Mis reportes», en el detalle de cada reporte.
+- Si las excluyes, retiramos las fotos y la placa de la copia para entrenar y mejorar el sistema: solo quedan datos del reporte sin fotos, sin placa y sin texto.
+- La exclusión no se puede deshacer y no cambia el trámite de tu reporte.
+- Los reportes enviados con una autorización anterior a la que menciona el entrenamiento solo se usan sin fotos, sin placa y sin texto.
+
 ## Con quién compartimos tus datos
 
 ### Encargados que tratan datos por nuestra cuenta
@@ -144,6 +154,7 @@ No vendemos tus datos, no los usamos para publicidad y no los usamos para fines 
 - **Supabase**, sobre la infraestructura de Amazon Web Services en la región us-east-2 (Estados Unidos): base de datos, cuentas y almacenamiento de las fotos. Si creas una cuenta, guarda tu correo y tu contraseña protegida.
 - **Hostinger** (Estados Unidos): aloja los servidores donde funcionan la aplicación, los servicios de consulta, la voz de QTPillo y el análisis de las fotos.
 - **Resend** (Resend, Inc., Estados Unidos, región us-east-1): envía los correos de tu cuenta desde no-reply@qtpillo.com. Recibe tu correo electrónico y el contenido de cada mensaje: el código, el enlace o el aviso. Los correos no llevan imágenes ni seguimiento: no se registra si los abres ni si haces clic en sus enlaces.
+- **Cloudflare** (Cloudflare, Inc.), con su servicio de almacenamiento R2: guarda la copia para entrenar y mejorar el sistema, en un almacenamiento privado y sin acceso público.
 - **Servicio de inteligencia artificial de Quipux**, a través de su propia pasarela: recibe la versión difuminada de la foto, la descripción que escribes y, para revisar si la foto fue generada con inteligencia artificial, la foto original, que no conserva después de analizarla.
 
 ### Otros servicios que reciben datos
@@ -166,7 +177,7 @@ No vendemos tus datos, no los usamos para publicidad y no los usamos para fines 
 
 - Tus datos se guardan en Estados Unidos, en los servidores de Supabase, y se procesan también en los de Hostinger, en ese mismo país. Los correos de tu cuenta salen por Resend, también en Estados Unidos. La Superintendencia de Industria y Comercio incluye a Estados Unidos en su lista de países con nivel adecuado de protección de datos (Circular Externa 005 de 2017 y Título V de la Circular Única, versión del 29 de septiembre de 2022).
 - Cuando un proveedor trata datos por nuestra cuenta, hay una transmisión. La ley permite hacerla sin informarte ni pedir tu autorización si existe un contrato de transmisión con el contenido que exige el Decreto 1377 de 2013 (artículos 24 y 25). Aun así, te contamos quiénes son y te pedimos tu autorización.
-- La ley prohíbe transferir datos a países sin nivel adecuado de protección, salvo excepciones como la autorización expresa del titular (Ley 1581 de 2012, artículo 26). Algunos servicios de inteligencia artificial y los servicios públicos de clima y de mapas pueden tratar datos en otros países: por eso el aviso que aceptas al reportar incluye tu autorización expresa para ese envío.
+- La ley prohíbe transferir datos a países sin nivel adecuado de protección, salvo excepciones como la autorización expresa del titular (Ley 1581 de 2012, artículo 26). Algunos servicios de inteligencia artificial, Cloudflare R2 y los servicios públicos de clima y de mapas pueden tratar datos en otros países: por eso el aviso que aceptas al reportar incluye tu autorización expresa para ese envío.
 
 ## Tus derechos
 
@@ -177,6 +188,7 @@ Según la Ley 1581 de 2012 (artículo 8), tienes derecho a:
 - Saber, si lo pides, cómo hemos usado tus datos.
 - Presentar quejas ante la Superintendencia de Industria y Comercio por infracciones a la ley de protección de datos.
 - Revocar tu autorización o pedir que suprimamos tus datos.
+- Excluir tus fotos del entrenamiento, al reportar o después.
 - Acceder gratis a tus datos.
 
 Si pides suprimir tus datos, borramos o anonimizamos lo que no debamos conservar por una obligación legal. La huella de las fotos y la cadena de custodia se conservan para que el expediente siga siendo verificable: no incluyen tu nombre, tu correo, la ubicación ni la placa, solo un código interno de la cuenta que hizo cada paso.
@@ -238,6 +250,7 @@ En el Centro de privacidad puedes ver lo que QTPillo guarda en tu teléfono, des
 - **Datos sin borrado automático:** las versiones difuminadas y las miniaturas de las fotos, los datos técnicos que acompañan cada foto (fecha, ubicación exacta y marca y modelo del teléfono), los resultados del análisis automático, la huella del dispositivo y el vínculo del reporte con tu sesión o tu cuenta. Se conservan mientras funcione el piloto. El responsable informará en la versión definitiva de esta política cuándo se borran, salvo lo que la ley obligue a conservar.
 - **Apodo del perfil**, si existe: se borra 30 días después del cierre de tu último reporte.
 - **Dirección IP y agente de usuario** en los registros de auditoría: se anonimizan a los 90 días y se borran a los 365 días.
+- **Copia para entrenar y mejorar el sistema:** mientras funcione el piloto. Cuando borramos los datos de un reporte por los plazos anteriores, retiramos también su copia; si excluyes tus fotos, retiramos las fotos y la placa.
 - **Huellas de las fotos y cadena de custodia:** se conservan sin plazo para que el expediente siga siendo verificable. No incluyen tu nombre, tu correo, la ubicación ni la placa; solo un código interno de la cuenta que hizo cada paso.
 - **Tu cuenta** (tu correo, tu contraseña protegida y las versiones que aceptaste): mientras mantengas la cuenta o hasta que pidas suprimirla.
 - **Correos de tu cuenta:** el código y el enlace vencen en 1 hora. Resend conserva los registros de cada envío según sus propias reglas.
@@ -286,11 +299,11 @@ La Superintendencia de Industria y Comercio (SIC) vigila el cumplimiento de la l
 
 ## Vigencia y cambios
 
-- Esta política rige desde el 29 de septiembre de 2026. Versión 1.2.
+- Esta política rige desde el 1 de octubre de 2026. Versión 1.3.
 - La base de datos de QTPillo estará vigente mientras funcione el piloto y, después, durante los plazos de conservación de esta política.
 - Si hacemos un cambio sustancial, te lo comunicamos antes de aplicarlo (Decreto 1377 de 2013, artículo 13). Si el cambio afecta las finalidades, te pediremos que autorices otra vez.
 - Normas: [Ley 1581 de 2012](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=49981), [Decreto 1377 de 2013](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=53646) y [Decreto 1074 de 2015](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=76608).`,
 };
 
 /** SHA-256 (UTF-8, hexadecimal) de `DOCUMENTO.contenido`. */
-export const HUELLA_SHA256 = '8fa59fa180849eb6f4e36e1811307cb30448b4c370572fdece5cefeedb509c31';
+export const HUELLA_SHA256 = 'f3d5af48fb391d56d3ac0c0859b51e73a60d717dc967f3fa55e0e70f7bb5fe21';

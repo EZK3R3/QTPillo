@@ -52,6 +52,8 @@ import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA, type AccionDecision, type Contexto
 import { comparacionDeTipos, tarjetasAfirmacion } from './expediente/afirmaciones.logica';
 import { AlertasChipsComponent } from './expediente/alertas-chips.component';
 import { CabeceraExpedienteComponent } from './expediente/cabecera-expediente.component';
+import { CasosParecidosComponent } from './expediente/casos-parecidos.component';
+import { origenCasosParecidos } from './expediente/casos-parecidos.logica';
 import { ContextoHechoComponent } from './expediente/contexto-hecho.component';
 import { FichaInfraccionComponent } from './expediente/ficha-infraccion.component';
 import {
@@ -75,6 +77,9 @@ import { PanelAfirmacionesComponent } from './expediente/panel-afirmaciones.comp
 import { PicoPlacaExplicadoComponent } from './expediente/pico-placa-explicado.component';
 import { explicarPicoPlaca } from './expediente/picoplaca.logica';
 import { ResumenCasoComponent } from './expediente/resumen-caso.component';
+import { RetroalimentacionEquipoComponent } from './expediente/retroalimentacion-equipo.component';
+import { RetroalimentacionEstado } from './expediente/retroalimentacion.estado';
+import { resumenRetro } from './expediente/retroalimentacion.logica';
 import { alertasChips, alertasPrimerVistazo, contextoCadena, resumenCaso } from './expediente/resumen.logica';
 import { TrazabilidadAnalisisComponent } from './expediente/trazabilidad-analisis.component';
 import { VehiculoObjetivoComponent } from './expediente/vehiculo-objetivo.component';
@@ -125,7 +130,10 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
 @Component({
   selector: 'qx-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [RetroalimentacionEstado],
   imports: [
+    CasosParecidosComponent,
+    RetroalimentacionEquipoComponent,
     RouterLink,
     NgIcon,
     NavegacionBackofficeComponent,
@@ -230,6 +238,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
                       } @empty {
                         <p class="nota" data-testid="sin-propuestas">Sin propuestas registradas: clasifica manualmente con la evidencia y el catálogo.</p>
                       }
+                      <qx-casos-parecidos [reporteId]="d.reporte.id" [origen]="origenCasos()" />
                       @if (!d.soportesDisponibles) {
                         <p class="nota">No pudimos consultar los soportes normativos en este momento.</p>
                       }
@@ -353,9 +362,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
 
                 <qx-plegable clave="retroalimentacion" testid="grupo-expediente" prefijo="grupo" [titulo]="g.retroalimentacion.titulo" [ancla]="g.retroalimentacion.ancla" [atajo]="g.retroalimentacion.atajo" [icono]="iconoGrupo.retroalimentacion" [resumen]="resumenes()?.retroalimentacion ?? ''" [abierto]="grupos().retroalimentacion" (abiertoChange)="ponerGrupo('retroalimentacion', $event)">
                   <ng-template qxContenidoPlegable>
-                    <p class="nota" data-testid="retro-vacia">
-                      Todavía no hay retroalimentación del equipo sobre este expediente. Aquí se verá si alguien del equipo confirmó o corrigió lo que propuso el sistema.
-                    </p>
+                    <qx-retroalimentacion-equipo />
                   </ng-template>
                 </qx-plegable>
 
@@ -368,7 +375,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
             </div>
 
             <div class="barra-decision" data-testid="barra-decision">
-              <qx-decision [contexto]="contexto()" [propuestas]="d.propuestas" [reglaSinCotejar]="sinCotejar()" (registrada)="alRegistrar($event)" (volverBandeja)="volverABandeja()" />
+              <qx-decision [contexto]="contexto()" [propuestas]="d.propuestas" [reglaSinCotejar]="sinCotejar()" [codigoSugerido]="retro.codigoSugerido()" (registrada)="alRegistrar($event)" (volverBandeja)="volverABandeja()" />
             </div>
           }
         }
@@ -382,6 +389,8 @@ export class ExpedienteComponent {
   readonly id = input.required<string>();
 
   private readonly servicio = inject(ExpedienteService);
+  /** Retroalimentación del equipo de ESTE expediente (lectura al abrir; escritura solo con «Guardar»). */
+  protected readonly retro = inject(RetroalimentacionEstado);
   private readonly originalServicio = inject(EvidenciaOriginalService);
   private readonly sesion = inject(SesionService);
   private readonly bandeja = inject(BandejaService);
@@ -478,9 +487,11 @@ export class ExpedienteComponent {
   });
   protected readonly resumenes = computed(() => {
     const d = this.datos();
-    return d ? resumenesGrupos(d) : null;
+    return d ? { ...resumenesGrupos(d), retroalimentacion: resumenRetro(this.retro.items(), this.retro.disponible) } : null;
   });
   protected readonly principal = computed(() => evidenciaPrincipal(this.datos()?.originales ?? []));
+  /** Origen con el que se buscan los casos parecidos (el de la corrida vigente; DA-67). */
+  protected readonly origenCasos = computed(() => origenCasosParecidos(this.datos()?.traza?.datos?.corridas ?? []));
   protected readonly objetivo = computed(() => {
     const d = this.datos();
     return d ? objetivoDelExpediente(d) : null;
@@ -861,6 +872,7 @@ export class ExpedienteComponent {
       this.estadoCarga.set('listo');
       void this.verificarFirmas(datos);
       if (!silencioso || anterior?.reporte.id !== datos.reporte.id) {
+        void this.retro.cargar(datos.reporte.id, datos.reporte.esPropio === true);
         this.cerrarOriginal();
         this.liberarUrls();
         this.evidenciaVisor.set(this.determinanteId() ?? datos.originales[0]?.id ?? null);

@@ -151,6 +151,18 @@ def test_caso_completo_rechaza_datos_personales_y_formas_ajenas(ruta, valor):
     assert rechaza(CASO, caso), ruta
 
 
+@pytest.mark.parametrize("ruta", [("vehiculos", 0), (), ("salidas",), ("reporte",), ("placa",)])
+@pytest.mark.parametrize("clave", ["runt_snapshot", "comparacion_vehiculo", "color_registral", "marca_registral"])
+def test_caso_sin_datos_registrales(ruta, clave):
+    """color y marca son los observados por el VLM; nada de la ficha del RUNT ni de la comparación cabe en el caso."""
+    caso = copy.deepcopy(ejemplo(CASO))
+    destino = caso
+    for paso in ruta:
+        destino = destino[paso]
+    destino[clave] = {"clase": "AUTOMOVIL"}
+    assert rechaza(CASO, caso), (ruta, clave)
+
+
 def test_caso_valor_corregido_del_vehiculo_por_posicion_nunca_por_id():
     caso = copy.deepcopy(ejemplo(CASO))
     caso["retroalimentacion"] = [{"campo": "vehiculo_objetivo", "fuente": "analisis", "clave": None,

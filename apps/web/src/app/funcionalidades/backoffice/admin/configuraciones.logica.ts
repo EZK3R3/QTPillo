@@ -5,7 +5,7 @@ import {
   type NombreEsquema,
 } from '../../../compartido/contratos/validador-esquema';
 
-/** Las diez claves del CHECK `configuraciones_clave_dominio`, en el orden de la pantalla. */
+/** Las once claves del CHECK `configuraciones_clave_dominio`, en el orden de la pantalla. */
 export const CLAVES_CONFIGURACION = [
   'pipeline',
   'pesos_senales',
@@ -17,6 +17,7 @@ export const CLAVES_CONFIGURACION = [
   'metas_reto',
   'dataset_limites',
   'integracion_demo',
+  'neurocnt_casos_referencia',
 ] as const;
 
 export type ClaveConfiguracion = (typeof CLAVES_CONFIGURACION)[number];
@@ -32,6 +33,7 @@ export const ESQUEMA_POR_CLAVE: Readonly<Record<ClaveConfiguracion, NombreEsquem
   metas_reto: 'metas_reto.v1',
   dataset_limites: 'dataset_limites.v1',
   integracion_demo: 'integracion_demo.v1',
+  neurocnt_casos_referencia: 'neurocnt_casos_referencia.v1',
 };
 
 export const ETIQUETA_CLAVE: Readonly<Record<ClaveConfiguracion, string>> = {
@@ -45,6 +47,7 @@ export const ETIQUETA_CLAVE: Readonly<Record<ClaveConfiguracion, string>> = {
   metas_reto: 'Metas del reto',
   dataset_limites: 'Límite por muestra del corpus',
   integracion_demo: 'Modo demo de la consola de integración',
+  neurocnt_casos_referencia: 'Casos de referencia de la evaluación normativa',
 };
 
 /** Claves que un perfil de ejecución referencia: rigen al publicar un perfil, no al publicarse. */

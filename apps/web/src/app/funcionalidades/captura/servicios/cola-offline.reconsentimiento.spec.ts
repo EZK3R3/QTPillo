@@ -114,6 +114,15 @@ describe('reestampar (lógica pura)', () => {
     expect(reestampada && esperaPorLimite(reestampada)).toBe(true);
   });
 
+  it('RD-02: una entrada sin elección toma «excluir» del aviso que se acepta; la que ya la lleva la conserva', () => {
+    const { aviso_legal_id: id, consentimiento_hash: hash } = VIGENTE;
+    expect(reestampar(entrada('sin-eleccion'), UID, id, hash, true)?.payload.excluir_fotos_entrenamiento).toBe(true);
+    expect(reestampar(entrada('sin-eleccion'), UID, id, hash, false)?.payload).not.toHaveProperty('excluir_fotos_entrenamiento');
+    const conEleccion = entrada('con-eleccion');
+    const incluida = { ...conEleccion, payload: { ...conEleccion.payload, excluir_fotos_entrenamiento: false } };
+    expect(reestampar(incluida, UID, id, hash, true)?.payload.excluir_fotos_entrenamiento).toBe(false);
+  });
+
   it('no cambia la de otra sesión, la que se está enviando ni la que ya lleva el par aceptado (aunque esté rechazada)', () => {
     const { aviso_legal_id: id, consentimiento_hash: hash } = VIGENTE;
     expect(reestampar(entrada('otra', { uid: OTRO }), UID, id, hash)).toBeNull();

@@ -1,7 +1,7 @@
 -- =============================================================================
--- QTPillo · test 121 · aviso 2026-10-v4 y exclusion de las fotos del entrenamiento
+-- QTPillo · test 133 · aviso 2026-10-v4 y exclusion de las fotos del entrenamiento
 -- Cubre RD-01, RD-03, RD-04 y RD-05 (sdd/reto1-expediente-validador/spec; DA-68, DA-86, DA-88)
--- · valida lote 121
+-- · valida lote 133
 -- Garantia: 2026-10-v4 es el unico aviso vigente, con el titulo y el texto revisado byte a
 -- byte (su huella es la de referencia), y 2026-09-v3 queda cerrado sin borrarse, sin intervalo
 -- sin aviso; v4 declara la finalidad de entrenar y mejorar el sistema con las fotos difuminadas,
@@ -21,7 +21,7 @@
 -- con skip y corre en Supabase con la copia literal.
 -- =============================================================================
 begin;
-select plan(1);
+select plan(83);
 
 -- Preparacion exclusiva de pruebas: membresias para ejecutar como los roles de conexion y un
 -- limite de ingesta holgado; se revierten con el ROLLBACK final.
@@ -370,7 +370,7 @@ select is((select array_agg(k order by k) from jsonb_object_keys(pg_temp.j('excl
           'la respuesta tiene las propiedades de preferencia_entrenamiento.v1');
 select case when current_setting('qtpillo.harness', true) = 'true'
   then skip('pg_jsonschema no disponible en arnes; lo comprueba Supabase', 1)
-  else ok(extensions.json_matches_schema('{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://qtpillo.quipux.com/schemas/preferencia_entrenamiento.v1.json","title":"preferencia_entrenamiento.v1","description":"Uso de las fotos de un reporte en el entrenamiento, para su autor: salida de public.preferencia_entrenamiento(p_reporte_id) y de public.excluir_reporte_entrenamiento(p_reporte_id), que solo ejecuta el autor (también con su sesión anónima). fotos_excluidas solo pasa de false a true (via captura si se eligió al reportar, mis_reportes si se excluyó después). fotos_en_entrenamiento es true cuando el aviso aceptado declara la finalidad (2026-10-v4 o posterior) y las fotos no están excluidas. retiro_fotos dice si las fotos de un reporte ya exportado esperan su retiro del dataset o ya se retiraron; no_aplica si nunca se exportaron.","type":"object","additionalProperties":false,"required":["version","reporte_id","fotos_excluidas","excluidas_en","via","fotos_en_entrenamiento","retiro_fotos"],"properties":{"version":{"type":"integer","const":1},"reporte_id":{"type":"string","minLength":36,"maxLength":36,"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"fotos_excluidas":{"type":"boolean"},"excluidas_en":{"anyOf":[{"type":"string","minLength":1,"maxLength":40,"format":"date-time"},{"type":"null"}]},"via":{"anyOf":[{"type":"string","enum":["captura","mis_reportes"]},{"type":"null"}]},"fotos_en_entrenamiento":{"type":"boolean"},"retiro_fotos":{"type":"string","enum":["no_aplica","pendiente","completado"]}},"allOf":[{"if":{"required":["fotos_excluidas"],"properties":{"fotos_excluidas":{"const":true}}},"then":{"properties":{"excluidas_en":{"type":"string"},"via":{"type":"string"},"fotos_en_entrenamiento":{"const":false}}},"else":{"properties":{"excluidas_en":{"type":"null"},"via":{"type":"null"},"retiro_fotos":{"const":"no_aplica"}}}}]}'::json, pg_temp.j(c)::json),
+  else ok(extensions.json_matches_schema('{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://qtpillo.quipux.com/schemas/preferencia_entrenamiento.v1.json","title":"preferencia_entrenamiento.v1","description":"Uso de las fotos de un reporte en el entrenamiento, para su autor: salida de public.preferencia_entrenamiento(p_reporte_id) y de public.excluir_reporte_entrenamiento(p_reporte_id), que solo ejecuta el autor (también con su sesión anónima). fotos_excluidas solo pasa de false a true (via captura si se eligió al reportar, mis_reportes si se excluyó después). fotos_en_entrenamiento es true cuando el aviso aceptado declara la finalidad (2026-10-v4 o posterior) y las fotos no están excluidas. retiro_fotos dice si las fotos de un reporte ya exportado esperan su retiro del dataset o ya se retiraron; no_aplica si nunca se exportaron.","type":"object","additionalProperties":false,"required":["version","reporte_id","fotos_excluidas","excluidas_en","via","fotos_en_entrenamiento","retiro_fotos"],"properties":{"version":{"type":"integer","const":1},"reporte_id":{"type":"string","minLength":36,"maxLength":36,"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"fotos_excluidas":{"type":"boolean"},"excluidas_en":{"anyOf":[{"type":"string","minLength":1,"maxLength":40,"format":"date-time"},{"type":"null"}]},"via":{"anyOf":[{"type":"string","enum":["captura","mis_reportes"]},{"type":"null"}]},"fotos_en_entrenamiento":{"type":"boolean"},"retiro_fotos":{"type":"string","enum":["no_aplica","pendiente","completado"]}},"allOf":[{"if":{"required":["fotos_excluidas"],"properties":{"fotos_excluidas":{"const":true}}},"then":{"properties":{"excluidas_en":{"type":"string"},"via":{"type":"string"},"fotos_en_entrenamiento":{"const":false}}},"else":{"properties":{"excluidas_en":{"type":"null"},"via":{"type":"null"},"retiro_fotos":{"const":"no_aplica"}}}}]}'::json::json, pg_temp.j(c)::json),
           c || ' cumple preferencia_entrenamiento.v1') end
   from unnest(array['pref_a1_antes', 'excl_a1', 'excl_a6']) as c;
 

@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 122 · exportación del dataset de entrenamiento
+-- QTPillo · lote 134 · exportación del dataset de entrenamiento
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.9 operación, §7.2 exportación) ·
 --         docs/arquitectura/decisiones.md (DA-67 origen, DA-86 dataset en dos niveles sin fotos
 --         ni placa en el reducido y seudónimo fuera de la base, DA-87 R2 con la red fuera de la
@@ -9,8 +9,8 @@
 --             vehiculos_reporte, contexto_reporte), 09 (antifraude.scores,
 --             antifraude.senales_antifraude), 10 (auditoria_log), 11 (decisiones), 28
 --             (neurocnt_ejecuciones, extracciones_visuales, hechos_visuales), 116
---             (vehiculos_reporte.color_obs y marca_obs), 118
---             (retroalimentaciones), 121 (aviso 2026-10-v4, entrenamiento_fotos_excluidas)
+--             comparador_vehiculo (vehiculos_reporte.color_obs y marca_obs), 130
+--             (retroalimentaciones), 133 (aviso 2026-10-v4, entrenamiento_fotos_excluidas)
 -- Idempotente: sí (create type/table/index if not exists; create or replace con la misma
 --              firma; drop trigger if exists + create; revoke y grant repetibles; sin datos)
 -- =============================================================================
@@ -113,7 +113,7 @@ create index if not exists exportaciones_entrenamiento_estado_idx
 comment on table public.exportaciones_entrenamiento is
   'QTPillo: corridas del exportador del dataset de entrenamiento a Cloudflare R2 (DA-86, DA-87). '
   'Sin ids de casos: los totales y el sha256 del manifiesto. Solo la escriben las funciones '
-  'del lote 122, que ejecuta qtpillo_worker.';
+  'del lote 134, que ejecuta qtpillo_worker.';
 
 create table if not exists public.casos_entrenamiento_exportados (
   reporte_id                 uuid primary key references public.reportes(id),
@@ -790,13 +790,13 @@ declare
 begin
   foreach v_tab in array array['public.exportaciones_entrenamiento', 'public.casos_entrenamiento_exportados'] loop
     if not exists (select 1 from pg_catalog.pg_class c where c.oid = v_tab::regclass and c.relrowsecurity) then
-      raise exception 'lote_122: % sin RLS', v_tab;
+      raise exception 'lote_134: % sin RLS', v_tab;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       foreach v_priv in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE'] loop
         if has_table_privilege(v_rol, v_tab, v_priv) then
-          raise exception 'lote_122: % tiene % sobre %', v_rol, v_priv, v_tab;
+          raise exception 'lote_134: % tiene % sobre %', v_rol, v_priv, v_tab;
         end if;
       end loop;
     end loop;
@@ -821,20 +821,20 @@ begin
                       and p.prosecdef = f.definer
                       and p.provolatile = f.volatilidad
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_122: % no tiene security definer = %, volatilidad % y search_path vacio',
+      raise exception 'lote_134: % no tiene security definer = %, volatilidad % y search_path vacio',
         f.firma, f.definer, f.volatilidad;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       if has_function_privilege(v_rol, f.firma, 'EXECUTE') <> (f.worker and v_rol = 'qtpillo_worker') then
-        raise exception 'lote_122: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
+        raise exception 'lote_134: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
       end if;
     end loop;
   end loop;
 
   if not exists (select 1 from pg_catalog.pg_trigger t
                   where t.tgrelid = 'public.reportes'::regclass and t.tgname = 'trg_entrenamiento_retiro') then
-    raise exception 'lote_122: falta trg_entrenamiento_retiro';
+    raise exception 'lote_134: falta trg_entrenamiento_retiro';
   end if;
 end
 $$;

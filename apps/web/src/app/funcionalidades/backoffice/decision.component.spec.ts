@@ -448,4 +448,17 @@ describe('DecisionComponent', () => {
       expect(servicio.registrar).not.toHaveBeenCalled();
     });
   });
+
+  it('la corrección propia de la infracción precarga el código al aprobar, sin confirmarlo ni enviarlo', async () => {
+    const { fixture, porTestid, refrescar, servicio } = await montar();
+    fixture.componentRef.setInput('codigoSugerido', { codigo: 'C.02', literal: 'a' });
+    await refrescar();
+    porTestid<HTMLButtonElement>('btn-aprobar')?.click();
+    await refrescar();
+    await vi.waitFor(() => expect(porTestid<HTMLSelectElement>('select-codigo')?.value).toBe('C.02'));
+    await refrescar();
+    expect(porTestid<HTMLSelectElement>('select-literal')?.value).toBe('a');
+    expect(porTestid<HTMLInputElement>('chk-confirmo-codigo')?.checked).toBe(false);
+    expect(servicio.registrar).not.toHaveBeenCalled();
+  });
 });

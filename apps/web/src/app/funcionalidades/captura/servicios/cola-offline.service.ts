@@ -87,13 +87,16 @@ export function esperaPorLimite(entrada: EntradaCola): boolean {
  * La entrada con el consentimiento aceptado (`aviso_legal_id` y `consentimiento_hash` del payload), o `null` si no
  * cambia: es de otra sesión (el consentimiento es personal), se está enviando o ya lleva ese par. Una rechazada por
  * consentimiento vuelve a `pendiente` sin espera; cualquier otra conserva su estado, sus intentos y su espera, y solo
- * cambia el payload. Una rechazada que ya lleva el par aceptado no se toca: reintentarla repetiría el rechazo.
+ * cambia el payload. Una rechazada que ya lleva el par aceptado no se toca: reintentarla repetiría el rechazo. Una
+ * entrada creada sin la elección de excluir las fotos del entrenamiento (con un aviso que no la ofrecía) toma la del
+ * aviso que se acepta ahora si es excluir; una que ya la lleva la conserva.
  */
-export function reestampar(entrada: EntradaCola, uid: string, avisoLegalId: string, consentimientoHash: string): EntradaCola | null {
+export function reestampar(entrada: EntradaCola, uid: string, avisoLegalId: string, consentimientoHash: string, excluirFotos = false): EntradaCola | null {
   const { payload } = entrada;
   if (entrada.uid !== uid || entrada.estado === 'enviando') return null;
   if (payload.aviso_legal_id === avisoLegalId && payload.consentimiento_hash === consentimientoHash) return null;
-  const reestampada: EntradaCola = { ...entrada, payload: { ...payload, aviso_legal_id: avisoLegalId, consentimiento_hash: consentimientoHash } };
+  const eleccion = excluirFotos && payload.excluir_fotos_entrenamiento === undefined ? { excluir_fotos_entrenamiento: true } : {};
+  const reestampada: EntradaCola = { ...entrada, payload: { ...payload, aviso_legal_id: avisoLegalId, consentimiento_hash: consentimientoHash, ...eleccion } };
   if (entrada.estado !== 'error' || entrada.ultimo_tipo !== 'consentimiento') return reestampada;
   return { ...reestampada, estado: 'pendiente', ultimo_codigo: null, ultimo_tipo: null, ultimo_mensaje: null, proximo_intento_en: 0 };
 }
@@ -251,7 +254,7 @@ export class ColaOfflineService {
    * pestaña, así que la entrada que se estaba enviando se reestampa con el estado en que la dejó ese envío (si terminó
    * rechazada por consentimiento, vuelve a `pendiente`).
    */
-  async reconsentir(avisoLegalId: string, consentimientoHash: string): Promise<number> {
+  async reconsentir(avisoLegalId: string, consentimientoHash: string, excluirFotos = false): Promise<number> {
     let n = 0;
     await this.ejecutor(
       NOMBRE_CERROJO,
@@ -259,7 +262,7 @@ export class ColaOfflineService {
         const uid = this.sesion.uid();
         if (!uid) return;
         for (const entrada of await this.almacen.listar()) {
-          const reestampada = reestampar(entrada, uid, avisoLegalId, consentimientoHash);
+          const reestampada = reestampar(entrada, uid, avisoLegalId, consentimientoHash, excluirFotos);
           if (!reestampada) continue;
           await this.almacen.guardar(reestampada);
           n++;

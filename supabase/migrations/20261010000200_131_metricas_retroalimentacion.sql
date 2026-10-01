@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 119 · métricas de la retroalimentación del equipo
+-- QTPillo · lote 131 · métricas de la retroalimentación del equipo
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.7 retroalimentación, §7.2 métricas) ·
 --         docs/arquitectura/decisiones.md (DA-12, DA-67 origen por el score vigente, DA-79
 --         evaluación continua y sesgo de verificación, DA-84 acierto por campo y fuente sin
@@ -7,7 +7,7 @@
 --         packages/contracts/schemas/metricas_retroalimentacion.v1.json
 -- Depende de: 02 (origen_dato), 03 (app_es_validador, app_es_anonimo), 11 (decisiones),
 --             114 (metricas_guardas, metricas_universo,
---             reportes_recibido_idx), 118 (retroalimentaciones, campo_retroalimentacion,
+--             reportes_recibido_idx), 130 (retroalimentaciones, campo_retroalimentacion,
 --             fuente_sugerencia, veredicto_retroalimentacion)
 -- Idempotente: sí (create or replace con la misma firma, revoke y grant repetibles; sin datos)
 -- =============================================================================
@@ -86,7 +86,7 @@ comment on function public.metricas_guardas(public.origen_dato, date, date, text
 -- 2. metricas_retroalimentacion
 -- -----------------------------------------------------------------------------
 -- «Nadie la reemplazó» usa retroalimentaciones_reemplaza_uq y el filtro por reporte
--- retroalimentaciones_reporte_idx (lote 118).
+-- retroalimentaciones_reporte_idx (lote 130).
 create or replace function public.metricas_retroalimentacion(
   p_origen    public.origen_dato,
   p_desde     date,
@@ -249,12 +249,12 @@ begin
                     and p.prosecdef
                     and p.provolatile = 's'
                     and p.proconfig = array['search_path=""']) then
-    raise exception 'lote_119: % no es security definer, stable y con search_path vacio', v_firma;
+    raise exception 'lote_131: % no es security definer, stable y con search_path vacio', v_firma;
   end if;
   foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                'qtpillo_worker', 'qtpillo_simulador'] loop
     if has_function_privilege(v_rol, v_firma, 'EXECUTE') <> (v_rol = 'authenticated') then
-      raise exception 'lote_119: EXECUTE de % sobre % no es el esperado', v_rol, v_firma;
+      raise exception 'lote_131: EXECUTE de % sobre % no es el esperado', v_rol, v_firma;
     end if;
   end loop;
   if exists (select 1 from pg_catalog.pg_proc p
@@ -262,7 +262,7 @@ begin
               where p.oid = v_firma::regprocedure
                 and a.grantee = 0
                 and a.privilege_type = 'EXECUTE') then
-    raise exception 'lote_119: PUBLIC conserva EXECUTE sobre %', v_firma;
+    raise exception 'lote_131: PUBLIC conserva EXECUTE sobre %', v_firma;
   end if;
   -- metricas_guardas: misma seguridad que en el lote 114 y sin EXECUTE para nadie.
   if not exists (select 1 from pg_catalog.pg_proc p
@@ -270,18 +270,18 @@ begin
                     and p.prosecdef and p.provolatile = 's'
                     and p.proconfig = array['search_path=""']
                     and pg_catalog.pg_get_functiondef(p.oid) like '%app_es_anonimo()%') then
-    raise exception 'lote_119: metricas_guardas no exige cuenta no anonima';
+    raise exception 'lote_131: metricas_guardas no exige cuenta no anonima';
   end if;
   foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                'qtpillo_worker', 'qtpillo_simulador'] loop
     if has_function_privilege(v_rol, 'public.metricas_guardas(public.origen_dato,date,date,text)', 'EXECUTE') then
-      raise exception 'lote_119: % ejecuta metricas_guardas', v_rol;
+      raise exception 'lote_131: % ejecuta metricas_guardas', v_rol;
     end if;
   end loop;
   if (select count(*) from pg_catalog.pg_proc p
         join pg_catalog.pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname = 'metricas_guardas') <> 1 then
-    raise exception 'lote_119: metricas_guardas debe tener una sola firma';
+    raise exception 'lote_131: metricas_guardas debe tener una sola firma';
   end if;
 end
 $$;

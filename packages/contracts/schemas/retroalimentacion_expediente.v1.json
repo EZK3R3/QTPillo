@@ -314,6 +314,29 @@
           }
         },
         {
+          "$comment": "Color y marca son los observados por el VLM (vehiculos_reporte.color_obs y marca_obs), nunca la ficha registral.",
+          "if": {
+            "required": [
+              "campo"
+            ],
+            "properties": {
+              "campo": {
+                "enum": [
+                  "color",
+                  "marca"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "fuente": {
+                "const": "vlm"
+              }
+            }
+          }
+        },
+        {
           "$comment": "Una retroalimentación anonimizada ya no tiene placa corregida ni comentario.",
           "if": {
             "required": [

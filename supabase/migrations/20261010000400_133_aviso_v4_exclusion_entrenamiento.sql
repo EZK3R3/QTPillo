@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 121 · aviso 2026-10-v4 y exclusión de las fotos del entrenamiento
+-- QTPillo · lote 133 · aviso 2026-10-v4 y exclusión de las fotos del entrenamiento
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.1 avisos_legales, §5.4 reportes, §7.2
 --         crear_reporte) · docs/arquitectura/decisiones.md (DA-68 aviso versionado con huella y
 --         reconsentimiento, DA-86 dataset en dos niveles, DA-88 finalidad de entrenamiento con
@@ -330,7 +330,7 @@ grant execute on function public.crear_reporte(uuid, jsonb, numeric, timestamptz
 -- -----------------------------------------------------------------------------
 -- Solo el autor, también con su sesión anónima. Un reporte ajeno o inexistente responde lo
 -- mismo (42501), así que la función no revela qué reportes existen. retiro_fotos lee el
--- registro de exportación del lote 122 cuando existe (plpgsql resuelve la tabla al ejecutar
+-- registro de exportación del lote 134 cuando existe (plpgsql resuelve la tabla al ejecutar
 -- la sentencia, no al crear la función).
 create or replace function public.preferencia_entrenamiento(p_reporte_id uuid)
 returns jsonb
@@ -390,7 +390,7 @@ comment on function public.preferencia_entrenamiento(uuid) is
 -- -----------------------------------------------------------------------------
 -- Idempotente: si ya estaba excluido devuelve la preferencia sin cambiar nada ni auditar
 -- otra vez. El retiro de las fotos ya exportadas lo encola trg_entrenamiento_retiro (lote
--- 122) en la misma transacción.
+-- 134) en la misma transacción.
 create or replace function public.excluir_reporte_entrenamiento(p_reporte_id uuid)
 returns jsonb
 language plpgsql
@@ -459,28 +459,28 @@ begin
     from public.avisos_legales a
    where a.vigente_hasta is null;
   if v_vigentes <> 1 or v_version is distinct from '2026-10-v4' then
-    raise exception 'lote_121: el unico aviso vigente debe ser 2026-10-v4 (vigentes: %, version: %)',
+    raise exception 'lote_133: el unico aviso vigente debe ser 2026-10-v4 (vigentes: %, version: %)',
       v_vigentes, v_version;
   end if;
   if v_sha is distinct from '8fae2211db6d6cc3fe2a285dbd0ce9b6a0cf983c7a9130d1abc8d0560c34f505' then
-    raise exception 'lote_121: la huella del aviso 2026-10-v4 no es la del texto revisado (%)', v_sha;
+    raise exception 'lote_133: la huella del aviso 2026-10-v4 no es la del texto revisado (%)', v_sha;
   end if;
   if exists (select 1 from public.avisos_legales a
               where a.version = '2026-09-v3' and a.vigente_hasta is null) then
-    raise exception 'lote_121: el aviso 2026-09-v3 sigue vigente';
+    raise exception 'lote_133: el aviso 2026-09-v3 sigue vigente';
   end if;
 
   if (select count(*) from pg_catalog.pg_proc p
         join pg_catalog.pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname = 'crear_reporte') <> 1 then
-    raise exception 'lote_121: crear_reporte debe tener una sola firma';
+    raise exception 'lote_133: crear_reporte debe tener una sola firma';
   end if;
   foreach v_rol in array array['anon', 'authenticated', 'qtpillo_api', 'qtpillo_worker',
                                'qtpillo_simulador'] loop
     if has_function_privilege(v_rol,
          'public.crear_reporte(uuid,jsonb,numeric,timestamptz,jsonb,public.tipo_vehiculo,text,uuid,text,text,jsonb,public.origen_captura,text,text,jsonb,boolean)',
          'EXECUTE') <> (v_rol = 'authenticated') then
-      raise exception 'lote_121: EXECUTE de % sobre crear_reporte no es el del lote 96', v_rol;
+      raise exception 'lote_133: EXECUTE de % sobre crear_reporte no es el del lote 96', v_rol;
     end if;
   end loop;
 
@@ -496,12 +496,12 @@ begin
                       and p.prosecdef
                       and p.provolatile = f.volatilidad
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_121: % no es security definer, % y con search_path vacio', f.firma, f.volatilidad;
+      raise exception 'lote_133: % no es security definer, % y con search_path vacio', f.firma, f.volatilidad;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       if has_function_privilege(v_rol, f.firma, 'EXECUTE') <> (v_rol = any (f.roles)) then
-        raise exception 'lote_121: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
+        raise exception 'lote_133: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
       end if;
     end loop;
   end loop;
@@ -509,7 +509,7 @@ begin
   if not exists (select 1 from pg_catalog.pg_trigger t
                   where t.tgrelid = 'public.reportes'::regclass
                     and t.tgname = 'trg_reportes_exclusion_entrenamiento') then
-    raise exception 'lote_121: falta trg_reportes_exclusion_entrenamiento';
+    raise exception 'lote_133: falta trg_reportes_exclusion_entrenamiento';
   end if;
 end
 $$;

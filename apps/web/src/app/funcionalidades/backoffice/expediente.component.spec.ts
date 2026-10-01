@@ -11,6 +11,7 @@ import { vi } from 'vitest';
 
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
 import { ErrorApi, type MotivoOriginal } from '../../compartido/clientes/api-custodia.logica';
+import { TRANSPORTE_CONTRATO, type TransporteContrato } from '../../compartido/clientes/rpc-contrato';
 import { SesionService, type RolUsuario } from '../../compartido/clientes/sesion.service';
 import { EvidenceViewerComponent } from '../../compartido/ui/evidence-viewer.component';
 import { leerDetecciones } from '../../compartido/ui/evidence-viewer.logica';
@@ -250,6 +251,8 @@ interface Opciones {
    * de cada sección; `null` deja el navegador sin preferencia (abre en Simplificada).
    */
   vista?: ModoVista | null;
+  /** Doble de las funciones con contrato (retroalimentación, casos parecidos); por defecto, no disponibles. */
+  transporte?: TransporteContrato;
 }
 
 async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
@@ -287,6 +290,7 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
       { provide: Dialog, useValue: dialog },
       { provide: BandejaService, useValue: { seleccionId: signal<string | null>(null) } },
       { provide: SesionService, useValue: { rol: signal<RolUsuario>(opciones.rol ?? 'validador'), cerrarSesion: vi.fn(async () => undefined) } },
+      ...(opciones.transporte ? [{ provide: TRANSPORTE_CONTRATO, useValue: opciones.transporte }] : []),
     ],
     deferBlockBehavior: DeferBlockBehavior.Manual,
   });
@@ -388,6 +392,25 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     // Decisión: cuatro acciones habilitadas y aviso de regla sin cotejar.
     expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([false, false, false, false]);
     expect(porTestid('aviso-regla-sin-cotejar')).not.toBeNull();
+  });
+
+  it('RB-01: abrir el expediente solo lee la retroalimentación y los casos parecidos; «Opinar» aparece y nada se registra', async () => {
+    const llamadas: string[] = [];
+    const transporte: TransporteContrato = {
+      disponible: true,
+      llamar: async (funcion) => {
+        llamadas.push(funcion);
+        if (funcion === 'retroalimentaciones_reporte') return { version: 1, reporte_id: REPORTE, generado_en: '2026-10-01T14:05:00Z', items: [] };
+        throw Object.assign(new Error('casos_parecidos_reporte_inexistente: x'), { code: 'P0001' });
+      },
+    };
+    const { porTestid, refrescar } = await montar(expediente(), { transporte });
+    await vi.waitFor(async () => {
+      await refrescar();
+      expect(porTestid('btn-retro-tarjeta-infraccion')).not.toBeNull();
+    });
+    expect(new Set(llamadas)).toEqual(new Set(['retroalimentaciones_reporte', 'casos_parecidos']));
+    expect(porTestid('retro-vacia')).not.toBeNull();
   });
 
   it('N-04: accesos al cargar = número de redactadas; abrir el mapa forense suma uno; reabrirlo no suma', async () => {

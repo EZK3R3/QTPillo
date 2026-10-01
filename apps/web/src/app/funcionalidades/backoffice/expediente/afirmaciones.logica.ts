@@ -9,11 +9,12 @@ import {
   reglaSinCotejar,
 } from '../propuestas.logica';
 import type { ExpedienteCompleto } from '../servicios/expediente.service';
-import { presentarComparacion, type ComparacionVehiculo } from './comparacion-vehiculo.logica';
+import { presentarComparacion, type AtributoVehiculo, type ComparacionVehiculo, type FilaComparacion } from './comparacion-vehiculo.logica';
 import type { IdGrupo } from './grupos.logica';
 import { fichasInfraccion } from './infraccion.logica';
 import type { ExplicacionPicoPlaca } from './picoplaca.logica';
 import type { TonoResumen } from './resumen.logica';
+import type { ObjetivoRetro, ValorSistemaRetro } from './retroalimentacion.logica';
 import {
   ETIQUETA_FAMILIA,
   compararTipos,
@@ -26,36 +27,16 @@ import {
 /**
  * Panel de afirmaciones de la mesa de decisión (DA-82): lo que el sistema afirma de este caso, en tarjetas cortas —
  * infracción propuesta, vehículo y placa, hechos clave, evaluación de la evidencia, cadena y, si aplica, pico y placa
- * en una línea—, cada una con el apartado donde vive el detalle. Cada afirmación que el equipo podrá confirmar o
- * corregir lleva su `objetivo` tipado `{ campo, objetivo_tipo, objetivo_id, objetivo_clave }`: la fila del sistema a
- * la que se refiere, listo para la retroalimentación del validador (el valor y la fuente los fija el servidor, nunca
- * el navegador). Sin dato, la tarjeta no desaparece: dice «Sin propuesta» y por qué.
+ * en una línea—, cada una con el apartado donde vive el detalle. Cada afirmación que el equipo puede confirmar o
+ * corregir lleva su `objetivo` con la forma de `retroalimentacion_solicitud.v1` (la fila del sistema a la que se
+ * refiere; el valor y la fuente los fija el servidor, nunca el navegador) y su `sistema`, que solo precarga el editor.
+ * El color y la marca OBSERVADOS por el modelo de visión son afirmaciones propias (objetivo, el vehículo); la línea de
+ * registro (comparación con la ficha) no admite retroalimentación. Sin dato, la tarjeta no desaparece: dice «Sin
+ * propuesta» y por qué.
  */
 
-/** Campo de la retroalimentación (enum `campo_retroalimentacion` del diseño del lote 115). */
-export type CampoRetroalimentacion =
-  | 'placa'
-  | 'tipo_vehiculo'
-  | 'color'
-  | 'marca'
-  | 'vehiculo_objetivo'
-  | 'infraccion'
-  | 'hecho_visual'
-  | 'evaluacion_autenticidad'
-  | 'senal'
-  | 'contexto'
-  | 'otro';
-
-/** Tipo de fila a la que apunta (enum `objetivo_retroalimentacion` del diseño del lote 115). */
-export type TipoObjetivoRetroalimentacion = 'vehiculo' | 'clasificacion' | 'hecho' | 'senal' | 'score' | 'reporte';
-
-export interface ObjetivoAfirmacion {
-  readonly campo: CampoRetroalimentacion;
-  readonly objetivo_tipo: TipoObjetivoRetroalimentacion;
-  readonly objetivo_id: string;
-  /** Clave dentro del objetivo (`^[a-z][a-z0-9_.]{1,59}$`), p. ej. `vehiculo.posicion` o `declarado`; `null` si no aplica. */
-  readonly objetivo_clave: string | null;
-}
+/** Objetivo de la retroalimentación de una afirmación (forma de `retroalimentacion_solicitud.v1`). */
+export type ObjetivoAfirmacion = ObjetivoRetro;
 
 export type TipoTarjeta = 'infraccion' | 'vehiculo' | 'hechos' | 'evaluacion' | 'cadena' | 'picoplaca';
 
@@ -82,6 +63,8 @@ export interface Afirmacion {
   /** Avisos cortos de la afirmación («Regla sin cotejar», «Revisión sugerida»…). */
   readonly marcas: readonly string[];
   readonly objetivo: ObjetivoAfirmacion | null;
+  /** Valor del sistema que precarga el editor de retroalimentación (la base copia el suyo al registrar). */
+  readonly sistema: ValorSistemaRetro | null;
 }
 
 export interface TarjetaAfirmacion {
@@ -111,8 +94,28 @@ const base = (a: Partial<Afirmacion> & Pick<Afirmacion, 'clave' | 'rotulo' | 'va
   medidor: null,
   marcas: [],
   objetivo: null,
+  sistema: null,
   ...a,
 });
+
+/** Objetivo que es una fila (vehículo, clasificación, hecho o score): con id, sin clave ni evidencia. */
+const fila = (campo: ObjetivoRetro['campo'], objetivo_tipo: 'vehiculo' | 'clasificacion' | 'hecho' | 'score', objetivo_id: string): ObjetivoRetro => ({
+  campo,
+  objetivo_tipo,
+  objetivo_id,
+  objetivo_clave: null,
+  objetivo_evidencia_id: null,
+});
+
+/** «Marrón » → «marron»: el vocabulario de color del contrato va en minúsculas y sin tildes. */
+const vocabulario = (texto: string): string =>
+  texto
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+const mayuscula = (texto: string): string => (texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : texto);
 
 const tarjeta = (t: Partial<TarjetaAfirmacion> & Pick<TarjetaAfirmacion, 'tipo' | 'titulo' | 'grupo'>): TarjetaAfirmacion => ({
   vacia: false,
@@ -186,7 +189,8 @@ function tarjetaInfraccion(d: ExpedienteCompleto): TarjetaAfirmacion {
         confianza: preferida.confianza,
         tono: marcas.length && (reglaSinCotejar(d.propuestas) || hayGuardrailActivo(preferida)) ? 'aviso' : 'neutro',
         marcas,
-        objetivo: { campo: 'infraccion', objetivo_tipo: 'clasificacion', objetivo_id: preferida.id, objetivo_clave: null },
+        objetivo: fila('infraccion', 'clasificacion', preferida.id),
+        sistema: { codigo: preferida.codigo, literal: preferida.literal },
       }),
     ],
   });
@@ -200,9 +204,9 @@ function tarjetaVehiculo(d: ExpedienteCompleto): TarjetaAfirmacion {
     return tarjeta({ ...comun, vacia: true, mensajeVacio: 'Ninguna fuente identificó el vehículo: revísalo en la imagen.' });
   }
   const objetivoTipo: ObjetivoAfirmacion | null = vehiculo
-    ? { campo: 'tipo_vehiculo', objetivo_tipo: 'vehiculo', objetivo_id: vehiculo.id, objetivo_clave: null }
+    ? fila('tipo_vehiculo', 'vehiculo', vehiculo.id)
     : d.reporte.tipoDeclarado
-      ? { campo: 'tipo_vehiculo', objetivo_tipo: 'reporte', objetivo_id: d.reporte.id, objetivo_clave: 'declarado' }
+      ? { campo: 'tipo_vehiculo', objetivo_tipo: 'reporte', objetivo_id: null, objetivo_clave: 'declarado', objetivo_evidencia_id: null }
       : null;
   const tipo = base({
     clave: 'tipo',
@@ -217,6 +221,7 @@ function tarjetaVehiculo(d: ExpedienteCompleto): TarjetaAfirmacion {
           : 'Sin fuentes',
     tono: comparacion.discrepancia ? 'aviso' : comparacion.lecturas.length > 1 ? 'ok' : 'neutro',
     objetivo: objetivoTipo,
+    sistema: { tipo: vehiculo ? (vehiculo.tipoVehiculo ?? null) : d.reporte.tipoDeclarado },
   });
   const lectura = presentarLecturaPlaca(vehiculo, d.vehiculosConsultaFallida);
   const placa = base({
@@ -226,20 +231,65 @@ function tarjetaVehiculo(d: ExpedienteCompleto): TarjetaAfirmacion {
     formato: lectura.estado === 'obtenida' ? 'placa' : 'texto',
     fuente: lectura.estado === 'obtenida' ? 'Lectura automática de la placa' : null,
     confianza: lectura.estado === 'obtenida' ? lectura.confianza : null,
-    objetivo: vehiculo ? { campo: 'placa', objetivo_tipo: 'vehiculo', objetivo_id: vehiculo.id, objetivo_clave: null } : null,
+    objetivo: vehiculo ? fila('placa', 'vehiculo', vehiculo.id) : null,
+    sistema: lectura.estado === 'obtenida' ? { placa: lectura.texto } : null,
   });
-  const registro = afirmacionRegistro(vehiculo?.comparacionVehiculo ?? null);
-  return tarjeta({ ...comun, afirmaciones: registro ? [tipo, placa, registro] : [tipo, placa] });
+  const filas = presentarComparacion(vehiculo?.comparacionVehiculo ?? null);
+  const ficha = vehiculo?.comparacionVehiculo?.fuente_ficha === 'mock' ? 'registro simulado' : 'registro';
+  const observados = vehiculo
+    ? [
+        afirmacionObservada('color', vehiculo.id, vehiculo.colorObs, vehiculo.colorObsConf, filas, ficha),
+        afirmacionObservada('marca', vehiculo.id, vehiculo.marcaObs, vehiculo.marcaObsConf, filas, ficha),
+      ].flatMap((a) => (a ? [a] : []))
+    : [];
+  const propios = observados.map((a) => a.clave as AtributoVehiculo);
+  const registro = afirmacionRegistro(vehiculo?.comparacionVehiculo ?? null, propios);
+  return tarjeta({ ...comun, afirmaciones: [tipo, placa, ...observados, ...(registro ? [registro] : [])] });
+}
+
+/**
+ * Color o marca OBSERVADOS por el modelo de visión sobre la redactada (solo con dato): su objetivo es el vehículo y
+ * su descripción dice cómo quedó frente a la ficha registral (la decidió el servidor; una diferencia nunca demuestra
+ * falsedad).
+ */
+function afirmacionObservada(
+  atributo: 'color' | 'marca',
+  vehiculoId: string,
+  observado: string | null | undefined,
+  confianza: number | null | undefined,
+  filas: readonly FilaComparacion[],
+  ficha: string,
+): Afirmacion | null {
+  const texto = observado?.trim();
+  if (!texto) return null;
+  const cotejo = filas.find((f) => f.atributo === atributo);
+  return base({
+    clave: atributo,
+    rotulo: atributo === 'color' ? 'Color observado' : 'Marca observada',
+    valor: mayuscula(texto),
+    descripcion: !cotejo
+      ? null
+      : cotejo.resultado === 'coincide'
+        ? `Coincide con el ${ficha}`
+        : cotejo.resultado === 'discrepa'
+          ? `En el ${ficha}: ${cotejo.registral ?? 'sin dato'} · revisa la evidencia; no demuestra falsedad`
+          : 'Sin cotejo registral',
+    fuente: ETIQUETA_FUENTE.vlm,
+    confianza: confianza ?? null,
+    tono: cotejo?.resultado === 'discrepa' ? 'aviso' : 'neutro',
+    objetivo: { campo: atributo, objetivo_tipo: 'vehiculo', objetivo_id: vehiculoId, objetivo_clave: null, objetivo_evidencia_id: null },
+    sistema: atributo === 'color' ? { color: vocabulario(texto) } : { marca: texto },
+  });
 }
 
 /**
  * Comparación registral del vehículo objetivo en una línea (la decidió el servidor; aquí solo se presenta): lo que
  * difiere, «Coincide con el registro» o «Sin cotejo registral». La ficha simulada se dice como tal y una diferencia
- * nunca se presenta como prueba de falsedad. Sin objetivo de retroalimentación en este corte: el color y la marca
- * observados serán afirmaciones propias (`color`, `marca`, objetivo el vehículo).
+ * nunca se presenta como prueba de falsedad. No admite retroalimentación (la ficha no es una sugerencia del sistema);
+ * los atributos de `excluir` ya tienen su línea propia (color y marca observados) y no se repiten aquí.
  */
-export function afirmacionRegistro(comparacion: ComparacionVehiculo | null): Afirmacion | null {
-  const filas = presentarComparacion(comparacion);
+export function afirmacionRegistro(comparacion: ComparacionVehiculo | null, excluir: readonly AtributoVehiculo[] = []): Afirmacion | null {
+  const filas = presentarComparacion(comparacion).filter((f) => !excluir.includes(f.atributo));
   if (!comparacion || !filas.length) return null;
   const ficha = comparacion.fuente_ficha === 'mock' ? 'registro simulado' : 'registro';
   const difieren = filas.filter((f) => f.resultado === 'discrepa');
@@ -275,7 +325,8 @@ function tarjetaHechos(d: ExpedienteCompleto): TarjetaAfirmacion {
         valor: descrito.valor,
         fuente: ETIQUETA_FUENTE.neurocnt,
         confianza: h.indeterminado ? null : h.confianza,
-        objetivo: { campo: 'hecho_visual', objetivo_tipo: 'hecho', objetivo_id: h.id, objetivo_clave: h.clave },
+        objetivo: fila('hecho_visual', 'hecho', h.id),
+        sistema: { hechoClave: h.clave, hechoValor: h.indeterminado ? null : h.valor },
       }),
     ];
   });
@@ -318,7 +369,7 @@ function tarjetaEvaluacion(d: ExpedienteCompleto): TarjetaAfirmacion {
         medidor: { valor: card.score, umbralBajo: card.umbral_bajo, umbralAlto: card.umbral_alto, etiqueta: banda.etiqueta, tono: banda.tono },
         tono: TONO_BANDA[banda.tono],
         marcas,
-        objetivo: { campo: 'evaluacion_autenticidad', objetivo_tipo: 'score', objetivo_id: d.score.id, objetivo_clave: null },
+        objetivo: fila('evaluacion_autenticidad', 'score', d.score.id),
       }),
     ],
   });

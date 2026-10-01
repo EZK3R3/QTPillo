@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 118 · retroalimentación del equipo sobre las sugerencias del sistema
+-- QTPillo · lote 130 · retroalimentación del equipo sobre las sugerencias del sistema
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.7 decisión humana y retroalimentación) ·
 --         docs/arquitectura/decisiones.md (DA-17 RPC auditada, DA-83 retroalimentación
 --         append-only por RPC, lectura sin ids y valor del sistema copiado por el servidor) ·
@@ -11,7 +11,8 @@
 --             clasificaciones, vehiculos_reporte, contexto_reporte), 09 (antifraude.scores,
 --             antifraude.senales_antifraude), 10 (auditoria_log, emitir_custodia), 14 y 31
 --             (revoke por defecto y ACL de funciones), 28 (neurocnt_ejecuciones,
---             extracciones_visuales, hechos_catalogo, hechos_visuales), 96 (metadatos_captura)
+--             extracciones_visuales, hechos_catalogo, hechos_visuales), 96 (metadatos_captura),
+--             116 comparador_vehiculo (vehiculos_reporte.color_obs y marca_obs: lo observado por el VLM)
 -- Idempotente: sí (create type/table/index if not exists; create or replace con la misma
 --              firma; drop trigger if exists + create; revoke y grant repetibles; sin datos)
 -- =============================================================================
@@ -34,11 +35,14 @@
 --      purgado; P0001 retroalimentacion_autoevaluacion si quien opina es el autor; P0001
 --      retroalimentacion_objetivo_invalido si el objetivo no existe, es de otro reporte o no
 --      tiene la sugerencia que se evalúa; 22023 retroalimentacion_valor_invalido si el valor
---      corregido no está en el catálogo vigente o no pertenece al reporte; P0001
+--      corregido no está en el catálogo vigente (vigente, no aplica: la corrección registra la
+--      verdad aunque hoy no se opere ese código) o no pertenece al reporte; P0001
 --      retroalimentacion_desactualizada si reemplaza_id no nombra la vigente propia del mismo
 --      campo y objetivo; P0001 retroalimentacion_limite pasadas 120 en 60 minutos.
 --   4. El valor del sistema, la fuente, el modelo, la versión del prompt y el análisis los
---      copia el servidor del objetivo; la solicitud no los admite. En placa no se copia la
+--      copia el servidor del objetivo; la solicitud no los admite. En color y marca la sugerencia
+--      es lo observado por el VLM (color_obs, marca_obs; fuente vlm, prompt
+--      atributos_vehiculo.v1), nunca la ficha registral (color, marca, runt_snapshot). En placa no se copia la
 --      placa leída: se guardan placa_distancia (distancia_edicion entre la leída y la
 --      corregida) y placa_forma_valida (el OCR produjo una placa con forma colombiana).
 --   5. Cada registro deja una fila retroalimentacion.registrada en auditoria_log con
@@ -711,8 +715,10 @@ begin
     select * into v_veh from public.vehiculos_reporte v
      where v.id = v_objetivo and v.reporte_id = v_reporte_id;
     if not found
-       or (v_campo = 'color' and v_veh.color is null)
-       or (v_campo = 'marca' and v_veh.marca is null)
+       -- Color y marca: la sugerencia es lo OBSERVADO por el VLM (color_obs, marca_obs); color y
+       -- marca son la ficha registral y nunca valen como valor del sistema.
+       or (v_campo = 'color' and nullif(btrim(v_veh.color_obs), '') is null)
+       or (v_campo = 'marca' and nullif(btrim(v_veh.marca_obs), '') is null)
        or (v_campo = 'vehiculo_objetivo' and not v_veh.es_objetivo) then
       raise exception using errcode = 'P0001',
         message = 'retroalimentacion_objetivo_invalido: el vehiculo no es de este reporte o no tiene la sugerencia';
@@ -727,18 +733,18 @@ begin
         v_sistema := case when v_veh.tipo_vehiculo is null then null
                           else jsonb_build_object('tipo', v_veh.tipo_vehiculo) end;
       when 'color' then
-        v_fuente  := 'ocr';
-        v_modelo  := v_veh.modelo_ocr_id;
-        v_texto   := lower(btrim(v_veh.color));
+        v_fuente  := 'vlm';
+        v_prompt  := 'atributos_vehiculo.v1';
+        v_texto   := lower(btrim(v_veh.color_obs));
         v_sistema := jsonb_build_object('color',
                        case when v_texto = any (array['blanco', 'negro', 'gris', 'plateado', 'rojo',
                                                       'azul', 'verde', 'amarillo', 'naranja',
                                                       'marron', 'beige', 'dorado', 'morado'])
                             then v_texto else 'otro' end);
       when 'marca' then
-        v_fuente  := 'ocr';
-        v_modelo  := v_veh.modelo_ocr_id;
-        v_texto   := btrim(v_veh.marca);
+        v_fuente  := 'vlm';
+        v_prompt  := 'atributos_vehiculo.v1';
+        v_texto   := btrim(v_veh.marca_obs);
         v_sistema := case when v_texto ~ '^[A-Za-z0-9À-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ .-]{1,29}$'
                           then jsonb_build_object('marca', v_texto) end;
       else -- vehiculo_objetivo
@@ -1047,17 +1053,17 @@ declare
 begin
   if not exists (select 1 from pg_catalog.pg_class c
                   where c.oid = 'public.retroalimentaciones'::regclass and c.relrowsecurity) then
-    raise exception 'lote_118: retroalimentaciones sin RLS';
+    raise exception 'lote_130: retroalimentaciones sin RLS';
   end if;
   if exists (select 1 from pg_catalog.pg_policies p
               where p.schemaname = 'public' and p.tablename = 'retroalimentaciones') then
-    raise exception 'lote_118: retroalimentaciones no debe tener politicas';
+    raise exception 'lote_130: retroalimentaciones no debe tener politicas';
   end if;
   foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                'qtpillo_worker', 'qtpillo_simulador'] loop
     foreach v_priv in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] loop
       if has_table_privilege(v_rol, 'public.retroalimentaciones', v_priv) then
-        raise exception 'lote_118: % tiene % sobre retroalimentaciones', v_rol, v_priv;
+        raise exception 'lote_130: % tiene % sobre retroalimentaciones', v_rol, v_priv;
       end if;
     end loop;
   end loop;
@@ -1078,13 +1084,13 @@ begin
                       and p.prosecdef = f.definer
                       and p.provolatile = f.volatilidad
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_118: % no tiene security definer = %, volatilidad % y search_path vacio',
+      raise exception 'lote_130: % no tiene security definer = %, volatilidad % y search_path vacio',
         f.firma, f.definer, f.volatilidad;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
       if has_function_privilege(v_rol, f.firma, 'EXECUTE') <> (v_rol = any (f.roles)) then
-        raise exception 'lote_118: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
+        raise exception 'lote_130: EXECUTE de % sobre % no es el esperado', v_rol, f.firma;
       end if;
     end loop;
   end loop;
@@ -1092,23 +1098,23 @@ begin
   if (select count(*) from pg_catalog.pg_proc p
         join pg_catalog.pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname = 'registrar_retroalimentacion') <> 1 then
-    raise exception 'lote_118: registrar_retroalimentacion debe tener una sola firma';
+    raise exception 'lote_130: registrar_retroalimentacion debe tener una sola firma';
   end if;
   if public.distancia_edicion('ABC12D', 'ABC120') <> 1
      or public.distancia_edicion('ABC12D', 'ABC12D') <> 0
      or public.distancia_edicion('', 'ABC') <> 3 then
-    raise exception 'lote_118: distancia_edicion no es la de Levenshtein';
+    raise exception 'lote_130: distancia_edicion no es la de Levenshtein';
   end if;
   foreach v_rol in array array['trg_retroalimentaciones_inmutable'] loop
     if not exists (select 1 from pg_catalog.pg_trigger t
                     where t.tgrelid = 'public.retroalimentaciones'::regclass and t.tgname = v_rol) then
-      raise exception 'lote_118: falta %', v_rol;
+      raise exception 'lote_130: falta %', v_rol;
     end if;
   end loop;
   if not exists (select 1 from pg_catalog.pg_trigger t
                   where t.tgrelid = 'public.reportes'::regclass
                     and t.tgname = 'trg_retroalimentacion_retencion') then
-    raise exception 'lote_118: falta trg_retroalimentacion_retencion';
+    raise exception 'lote_130: falta trg_retroalimentacion_retencion';
   end if;
 end
 $$;

@@ -1,9 +1,9 @@
 -- =============================================================================
--- QTPillo · test 99 · identidad del evaluador: idempotencia y colision · valida lotes 109 y 123
+-- QTPillo · test 99 · identidad del evaluador: idempotencia y colision · valida lotes 109 y 135
 -- Cubre RE-01 (sdd/reto1-expediente-validador/spec; DA-89) sobre el catalogo que dejan aplicado.
 -- Garantia: la fila neurocnt-evaluador-innti-dev avanza sin cambiar de clave y declara la
 -- revision y el prompt v3 con el esquema de entrada v3 (forward-only); reaplicar la guardia del
--- lote 123 es no-op (no aborta); una definicion divergente hace abortar la guardia con P0001
+-- lote 135 es no-op (no aborta); una definicion divergente hace abortar la guardia con P0001
 -- neurocnt_evaluador_identidad_incompatible;
 -- y el rollback del archivo restaura los parametros exactos (el valor divergente solo vive dentro
 -- de esta transaccion de prueba).

@@ -60,15 +60,38 @@ Cada lectura accesoria sigue degradando a «no disponible» en su apartado y en 
 
 `tarjetasAfirmacion(d, firmas, picoPlaca)` (`afirmaciones.logica.ts`) arma, en orden, las tarjetas `infraccion`
 (propuesta preferida con código, literal, fuente, confianza y avisos; o la confirmada por la persona), `vehiculo` (tipo
-con el cotejo de fuentes, placa en `qx-plate-tag` con su confianza y, si el servidor la calculó, la comparación
-registral en una línea —lo que difiere, «Coincide con el registro» o «Sin cotejo registral», con la ficha simulada
-dicha como tal—), `evaluacion` (`qx-medidor-score` con los
+con el cotejo de fuentes, placa en `qx-plate-tag` con su confianza, el color y la marca OBSERVADOS por el modelo de
+visión —cada uno con su cotejo frente a la ficha registral en la descripción— y, para lo que no tiene línea propia, la
+comparación registral en una línea —lo que difiere, «Coincide con el registro» o «Sin cotejo registral», con la ficha
+simulada dicha como tal—), `evaluacion` (`qx-medidor-score` con los
 umbrales del score card), `hechos` (hechos clave de NeuroCNT), `cadena` (integridad, cotejo de los archivos y firmas
 comprobadas; `afirmacion-cadena` con `data-integra`) y, si aplica, `picoplaca` en una línea. Sin dato la tarjeta no
-desaparece: «Sin propuesta» y por qué. «Detalle» abre su apartado. Cada afirmación que el equipo podrá confirmar o
-corregir lleva su `objetivo` `{ campo, objetivo_tipo, objetivo_id, objetivo_clave }` (infracción → `clasificacion`,
-tipo y placa → `vehiculo` o el tipo declarado del `reporte`, hecho → `hecho` con su clave, evaluación → `score`); la
-cadena, la confirmación humana y el pico y placa no llevan objetivo.
+desaparece: «Sin propuesta» y por qué. «Detalle» abre su apartado. Cada afirmación que el equipo puede confirmar o
+corregir lleva su `objetivo` con la forma de `retroalimentacion_solicitud.v1` (infracción → `clasificacion`; tipo,
+placa, color y marca → `vehiculo`, o el tipo declarado → `reporte` con `objetivo_id` null y clave `declarado`; hecho →
+`hecho`; evaluación → `score`) y su `sistema`, que solo precarga el editor; la cadena, la confirmación humana, la línea
+de registro y el pico y placa no llevan objetivo.
+
+## Retroalimentación del equipo (DA-83)
+
+`RetroalimentacionEstado` (lo provee `qx-expediente`) lee al abrir `retroalimentaciones_reporte(p_reporte_id)` —una
+lectura, ninguna escritura— y habilita opinar si la función está disponible y el reporte no es propio. Con eso, cada
+tarjeta con objetivos muestra «Opinar» (`btn-retro-tarjeta-<tipo>`): cada línea con objetivo enseña `qx-controles-retro`
+(✓ correcto, ✗ incorrecto, ✎ corregir) y su editor en línea según el campo (placa normalizada a `^[A-Z]{3}[0-9]{2}[0-9A-Z]$`
+con vista previa en `qx-plate-tag` o «Ilegible»; tipo; color del vocabulario de 14; marca; código y literal del
+catálogo vigente; hecho según su tipo o «Indeterminado»; autenticidad; comentario de hasta 500). Solo «Guardar» llama
+a `registrar_retroalimentacion(p_solicitud)`, con la solicitud validada contra su contrato y `reemplaza_id` de la
+opinión vigente propia; `retro-estado` dice guardando, guardado o error con su `RET-*` (`RET-DESACTUALIZADA` vuelve a
+leer la lista). El apartado 7 (`qx-retroalimentacion-equipo`) lista lo opinado como «Tú» u «Otra persona del equipo»,
+sin ids. Una corrección propia vigente de la infracción precarga el código de la decisión (`codigoSugerido`), sin
+confirmarlo ni enviarlo. Las funciones llegan por `TRANSPORTE_CONTRATO` (`compartido/clientes/rpc-contrato.ts`).
+
+## Casos parecidos (DA-85)
+
+`qx-casos-parecidos`, en «Infracción y contexto», lee `casos_parecidos(p_reporte_id, p_origen)` la primera vez que se
+abre el apartado (origen de la corrida vigente) y lo presenta como «Antecedentes del equipo · no es evidencia»: «En N
+casos parecidos el equipo confirmó X en M», los demás grupos, «Otros resultados», el nivel de parecido y k; suprimida,
+«Aún no hay suficientes casos parecidos». Errores `CP-*`.
 
 Las alertas son las de `alertasPrimerVistazo` sin el desfase (`alertasChips`): un chip por señal con su texto corto
 (`ETIQUETA_ALERTA`) y su referencia; el detalle desplegable trae la causa y la acción íntegras y, si el detalle vive en
@@ -82,7 +105,11 @@ un apartado (`grupoDeDestino`), «Ver en …» lo abre y le da el foco.
 | `lectura.ts` | Lectores tolerantes de los JSONB (`metadatos_captura.v1`, `exif_saneado` sin coordenadas, `contexto_reporte`, capacidades omitidas, hechos con regiones) y la distancia haversine |
 | `vista-expediente.service.ts` | Vista Simplificada o Detallada con su preferencia en `localStorage` (`leerPreferenciaVista`, fallo cerrado) |
 | `grupos.logica.ts` | Los siete apartados (`GRUPOS`: id, título, ancla, atajo y columna), su estado por vista, «expandir/contraer todo», atajos 1–7, el apartado de cada alerta y la línea de resumen de cada uno |
-| `afirmaciones.logica.ts` | Tarjetas del panel con sus objetivos tipados, el cotejo de tipos del expediente (`comparacionDeTipos`) y el pico y placa en una línea |
+| `afirmaciones.logica.ts` | Tarjetas del panel con sus objetivos y valores del sistema, el color y la marca observados, el cotejo de tipos del expediente (`comparacionDeTipos`) y el pico y placa en una línea |
+| `retroalimentacion.logica.ts` | Veredictos por campo, borrador y valor corregido, solicitud `retroalimentacion_solicitud.v1`, opinión vigente propia, presentación sin ids y errores `RET-*` |
+| `retroalimentacion.estado.ts` | Estado de la retroalimentación del expediente (lista, habilitada, guardado por objetivo, código sugerido) |
+| `controles-retro.component.ts`, `retroalimentacion-equipo.component.ts` | ✓/✗/✎ con el editor en línea, y el apartado 7 |
+| `casos-parecidos.logica.ts`, `casos-parecidos.component.ts` | Casos parecidos: presentación, origen y errores `CP-*`; la tarjeta del apartado 2 |
 | `resumen.logica.ts` | Desfase captura→recepción y su chip, tiempo relativo y globo de «recibido», origen de la captura, las cuatro tarjetas del caso, las alertas por señal, su texto corto y el filtro de los chips |
 | `vehiculo.logica.ts` | Familias de vehículo por vocabulario (base, detector, NeuroCNT), cotejo con discrepancias, objetivo (análisis > dispositivo > zona del tap), recorte de la lupa en % y hechos en palabras |
 | `infraccion.logica.ts` | Fichas por código (confirmada primero), multa del año (SMLDV y COP; «Pendiente de verificación» si no está cotejada) |
@@ -115,7 +142,21 @@ Expediente y mesa: `expediente` (`data-vista`), `expediente-cargando`, `expedien
 `btn-alerta-<n>`, `alerta-chip-detalle`, `alerta-prefijo`, `alerta-referencia`, `alerta-detalle`,
 `btn-alerta-ir-<apartado>`, `grupos-expediente`, `grupo-expediente` (`data-grupo`, `data-abierto`),
 `btn-grupo-<guia|infraccion|vehiculo|evaluacion|analisis|decisiones|retroalimentacion>`, `grupo-resumen`,
-`grupo-contenido`, `btn-alternar-grupos`, `retro-vacia`, `barra-decision`, `btn-capas-hallazgos` (visor, solo bajo 768 px).
+`grupo-contenido`, `btn-alternar-grupos`, `barra-decision`, `btn-capas-hallazgos` (visor, solo bajo 768 px).
+
+Retroalimentación: `btn-retro-tarjeta-<tipo>` (`aria-pressed`), `afirmacion-mi-opinion`, `controles-retro`
+(`data-campo`), `btn-retro-correcto`, `btn-retro-incorrecto`, `btn-retro-corregir`, `retro-mi-opinion`, `editor-retro`,
+`control-retro-veredicto`, `opcion-retro-veredicto-<veredicto>`, `input-retro-placa`, `chk-retro-ilegible`,
+`retro-placa-vista-previa`, `select-retro-tipo`, `select-retro-color`, `input-retro-marca`, `select-retro-codigo`,
+`select-retro-literal`, `select-retro-hecho`, `input-retro-hecho`, `chk-retro-indeterminado`,
+`select-retro-autenticidad`, `input-retro-comentario`, `retro-pendientes`, `btn-retro-guardar`, `btn-retro-cancelar`,
+`retro-estado` (`data-estado`: `guardando`, `guardado`, `error`), `retro-error`, `retroalimentacion-equipo`,
+`retro-item` (`data-vigente`, `data-campo`), `retro-autor`, `retro-valor`, `retro-vacia`, `retro-cargando`,
+`retro-no-disponible`, `retro-error-carga`, `retro-reporte-propio`.
+
+Casos parecidos: `afirmacion-casos-parecidos` (`data-nivel`, `data-suprimido`), `casos-parecidos-principal`,
+`casos-parecidos-k`, `casos-parecidos-aviso`, `casos-parecidos-cargando`, `casos-parecidos-error`,
+`casos-parecidos-no-disponible`.
 
 Cabecera: `expediente-cabecera`, `cabecera-numero`, `btn-copiar-expediente-cabecera`, `lnk-verificar-cabecera`,
 `cabecera-origen` (`data-demo`), `cabecera-demo`, `dato-ciudad`, `dato-tipo-declarado`, `dato-recibido`,

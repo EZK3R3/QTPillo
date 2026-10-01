@@ -128,8 +128,27 @@
               ],
               "properties": {
                 "campo": {
+                  "const": "placa"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "ocr"
+                }
+              }
+            }
+          },
+          {
+            "$comment": "Color y marca son los observados por el VLM (vehiculos_reporte.color_obs y marca_obs), nunca la ficha registral.",
+            "if": {
+              "required": [
+                "campo"
+              ],
+              "properties": {
+                "campo": {
                   "enum": [
-                    "placa",
                     "color",
                     "marca"
                   ]
@@ -139,7 +158,7 @@
             "then": {
               "properties": {
                 "fuente": {
-                  "const": "ocr"
+                  "const": "vlm"
                 }
               }
             }

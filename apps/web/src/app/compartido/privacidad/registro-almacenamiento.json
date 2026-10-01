@@ -26,7 +26,7 @@
       "patron": false,
       "almacen": "localStorage",
       "categoria": "necesaria",
-      "finalidad": "Recordar qué aviso de privacidad aceptaste y cuándo, para no pedírtelo en cada reporte.",
+      "finalidad": "Recordar qué aviso de privacidad aceptaste y cuándo, para no pedírtelo en cada reporte, y si elegiste excluir tus fotos del entrenamiento.",
       "conservacion": "Hasta que borres los datos de QTPillo en este dispositivo. Si publicamos un aviso nuevo, te pedimos aceptarlo y se reemplaza.",
       "superficie": ["portal"],
       "valor_visible": true

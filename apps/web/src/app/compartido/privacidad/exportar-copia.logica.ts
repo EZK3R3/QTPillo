@@ -46,7 +46,7 @@ export interface CopiaDispositivo {
   readonly almacenamiento: readonly FilaCopia[];
   readonly preferencias: Readonly<Record<string, unknown>>;
   readonly privacidad: { readonly medicion: boolean; readonly decidido_en: string; readonly version_politica: string } | null;
-  readonly consentimiento: { readonly version: string; readonly aceptado_en: string } | null;
+  readonly consentimiento: { readonly version: string; readonly aceptado_en: string; readonly excluir_fotos_entrenamiento: boolean } | null;
   readonly cola: { readonly pendientes: number | null; readonly entradas: readonly { readonly id: string; readonly creado_en: string; readonly estado: string }[] };
   readonly sesion: { readonly tipo: TipoSesion };
 }
@@ -79,8 +79,8 @@ function legible(texto: string): unknown {
 function consentimientoDe(texto: string | undefined): CopiaDispositivo['consentimiento'] {
   const valor = texto === undefined ? null : legible(texto);
   if (!valor || typeof valor !== 'object') return null;
-  const { version, aceptado_en } = valor as Record<string, unknown>;
-  return typeof version === 'string' && typeof aceptado_en === 'string' ? { version, aceptado_en } : null;
+  const { version, aceptado_en, excluir_fotos_entrenamiento } = valor as Record<string, unknown>;
+  return typeof version === 'string' && typeof aceptado_en === 'string' ? { version, aceptado_en, excluir_fotos_entrenamiento: excluir_fotos_entrenamiento === true } : null;
 }
 
 export function construirCopia(datos: DatosCopia): CopiaDispositivo {

@@ -147,8 +147,8 @@ select is(
 -- E1.2 y E11: la cuenta excluye las del simulador, cuya lista se fija por nombre al final.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 187,
-  'hay exactamente 187 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version, el lote 82 retiro las dos de escritura de fuentes_normativas, el lote 86 agrego dataset_muestras_select_api, por la que qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte, y el lote 96 retiro las tres de INSERT del ciudadano (reportes, evidencias, analisis) porque la ingesta entra solo por crear_reporte; una celda vacia de la matriz es una denegacion, no un olvido');
+    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 193,
+  'hay exactamente 193 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version, el lote 82 retiro las dos de escritura de fuentes_normativas, el lote 86 agrego dataset_muestras_select_api, por la que qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte, y el lote 96 retiro las tres de INSERT del ciudadano (reportes, evidencias, analisis) porque la ingesta entra solo por crear_reporte; una celda vacia de la matriz es una denegacion, no un olvido; el lote 116 (avisos salientes) suma las seis politicas de lectura de avisos_salientes y avisos_intentos para api, backoffice y worker');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score

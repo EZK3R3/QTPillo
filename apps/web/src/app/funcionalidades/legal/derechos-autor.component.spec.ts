@@ -19,7 +19,7 @@ describe('DerechosAutorComponent (/derechos-de-autor)', () => {
     expect(el.querySelectorAll('h1')).toHaveLength(1);
     expect(el.querySelector('h1')?.textContent?.trim()).toBe(DOCUMENTO.titulo);
     expect(el.querySelector('[data-testid="documento-legal"]')?.getAttribute('data-documento')).toBe('derechos-autor');
-    expect(el.querySelector('[data-testid="documento-version"]')?.textContent?.trim()).toBe('1.1');
+    expect(el.querySelector('[data-testid="documento-version"]')?.textContent?.trim()).toBe('1.2');
   });
 
   it('los documentos relacionados son enlaces internos fuera del markdown', async () => {

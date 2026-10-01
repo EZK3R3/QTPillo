@@ -1,7 +1,7 @@
 -- =============================================================================
--- QTPillo · test 118 · retroalimentacion del equipo sobre las sugerencias del sistema
+-- QTPillo · test 130 · retroalimentacion del equipo sobre las sugerencias del sistema
 -- Cubre RB-03, RB-04, RB-05, RB-06, RB-07, RB-08, RB-09, RB-10, RB-11, RB-12 y RB-13
--- (sdd/reto1-expediente-validador/spec; DA-83) · valida lote 118
+-- (sdd/reto1-expediente-validador/spec; DA-83) · valida lote 130
 -- Garantia: public.retroalimentaciones tiene RLS sin politicas y no concede ningun privilegio a
 -- los roles de cliente ni de conexion: se escribe solo con registrar_retroalimentacion(jsonb) y
 -- se lee solo con retroalimentaciones_reporte(uuid), dos RPC SECURITY DEFINER con search_path
@@ -16,8 +16,8 @@
 -- retroalimentacion_autoevaluacion sobre un reporte propio; P0001
 -- retroalimentacion_objetivo_invalido si el objetivo no existe, es de otro reporte (un uuid
 -- valido de otro expediente) o no tiene la sugerencia que se evalua; 22023
--- retroalimentacion_valor_invalido si el valor corregido no esta en el catalogo vigente o no es
--- de este reporte; P0001 retroalimentacion_desactualizada si reemplaza_id no nombra la vigente
+-- retroalimentacion_valor_invalido si el valor corregido no esta en el catalogo vigente (se exige
+-- vigente, no que el codigo aplique hoy) o no es de este reporte; P0001 retroalimentacion_desactualizada si reemplaza_id no nombra la vigente
 -- propia del mismo campo y objetivo; y P0001 retroalimentacion_limite pasadas 120 por persona en
 -- 60 minutos. El servidor copia del objetivo la fuente, el valor del sistema, el modelo, la
 -- version del prompt y el analisis; en placa no guarda la placa leida sino placa_distancia
@@ -33,7 +33,7 @@
 -- json_matches_schema con la copia literal del esquema.
 -- =============================================================================
 begin;
-select plan(232);
+select plan(235);
 
 -- Preparacion exclusiva de pruebas: membresias para ejecutar como los roles de conexion; se
 -- revierten con el ROLLBACK final.
@@ -282,17 +282,22 @@ begin
   end if;
   return v_ana;
 end $f$;
--- vehiculo(id, reporte, objetivo, tipo, placa, color, marca): ficha del analisis con la lectura
--- del OCR.
+-- vehiculo(id, reporte, objetivo, tipo, placa, color, marca, color_obs, marca_obs): ficha del
+-- analisis con la lectura del OCR, el color y la marca de la ficha registral (RUNT) y lo que
+-- observo el VLM en la imagen.
 create function pg_temp.vehiculo(p_id text, p_reporte text, p_objetivo boolean, p_tipo public.tipo_vehiculo,
-                                 p_placa text default null, p_color text default null, p_marca text default null)
+                                 p_placa text default null, p_color text default null, p_marca text default null,
+                                 p_color_obs text default null, p_marca_obs text default null)
 returns void language sql as $f$
   insert into public.vehiculos_reporte (id, reporte_id, evidencia_id, es_objetivo, bbox, tipo_vehiculo, placa,
-                                        placa_confianza, placa_legible, intento_estado, modelo_ocr_id, color, marca)
+                                        placa_confianza, placa_legible, intento_estado, modelo_ocr_id, color, marca,
+                                        color_obs, marca_obs, color_obs_conf, marca_obs_conf)
   values (p_id::uuid, p_reporte::uuid, pg_temp.evidencia(p_reporte), p_objetivo, '[0.1,0.1,0.5,0.5]'::jsonb,
           p_tipo, p_placa, case when p_placa is not null then 0.91 end, p_placa is not null,
           case when p_placa is not null then 'obtenida' else 'sin_resultado' end,
-          (select m.id from public.modelos_ia m where m.clave = 'ocr-plate-recognizer'), p_color, p_marca);
+          (select m.id from public.modelos_ia m where m.clave = 'ocr-plate-recognizer'), p_color, p_marca,
+          p_color_obs, p_marca_obs, case when p_color_obs is not null then 0.8 end,
+          case when p_marca_obs is not null then 0.7 end);
 $f$;
 -- clasificar(id, analisis, fuente, codigo, literal): propuesta de una corrida; la humana la firma
 -- el validador 2.
@@ -337,8 +342,9 @@ end $f$;
 -- Fixtures
 -- =============================================================================
 -- a1 del ciudadano 1: en revision, tipo declarado carro, el detector del dispositivo eligio
---    una moto, contexto calculado; vehiculos b1 (objetivo, ABC123, Blanco, Mazda), b2 (sin
---    lectura) y b3 (XYZ12A); propuestas c1 (VLM C.02 a), c2 (pico y placa C.14) y c3 (humana);
+--    una moto, contexto calculado; vehiculos b1 (objetivo, ABC123; ficha registral Rojo y Renault;
+--    el VLM observo Blanco y Mazda), b2 (sin lectura ni observacion, con ficha registral Azul y
+--    Chevrolet) y b3 (XYZ12A); propuestas c1 (VLM C.02 a), c2 (pico y placa C.14) y c3 (humana);
 --    hechos de NeuroCNT e1 (casco ausente) y e2 (personas 2).
 -- a2 del ciudadano 1: en revision, vehiculo b4 (objetivo, XYZ789) y propuesta c4 (VLM C.03).
 -- a3 recibido · a4 en analisis · a5 descartado por el score · a6 del validador 6 en revision.
@@ -357,8 +363,8 @@ select pg_temp.guardar('an4', pg_temp.puntuar(pg_temp.x('a4'), 80, false)::text)
 select pg_temp.guardar('an5', pg_temp.puntuar(pg_temp.x('a5'), 20)::text);
 select pg_temp.guardar('an6', pg_temp.puntuar(pg_temp.x('a6'), 80)::text);
 
-select pg_temp.vehiculo(pg_temp.x('b1'), pg_temp.x('a1'), true,  'carro', 'ABC123', 'Blanco', 'Mazda');
-select pg_temp.vehiculo(pg_temp.x('b2'), pg_temp.x('a1'), false, 'moto');
+select pg_temp.vehiculo(pg_temp.x('b1'), pg_temp.x('a1'), true,  'carro', 'ABC123', 'Rojo', 'Renault', 'Blanco ', 'Mazda');
+select pg_temp.vehiculo(pg_temp.x('b2'), pg_temp.x('a1'), false, 'moto', null, 'Azul', 'Chevrolet');
 select pg_temp.vehiculo(pg_temp.x('b3'), pg_temp.x('a1'), false, 'carro', 'XYZ12A');
 select pg_temp.vehiculo(pg_temp.x('b4'), pg_temp.x('a2'), true,  'carro', 'XYZ789');
 select pg_temp.vehiculo(pg_temp.x('b6'), pg_temp.x('a6'), true,  'carro', 'DEF456');
@@ -700,9 +706,9 @@ select matches(pg_temp.retro(2, v.sol), '^ERROR P0001: retroalimentacion_objetiv
     (pg_temp.sol(pg_temp.x('a1'), 'tipo_vehiculo', 'vehiculo', pg_temp.x('b4'), 'correcto'),
      'tipo de un vehiculo de otro expediente'),
     (pg_temp.sol(pg_temp.x('a1'), 'color', 'vehiculo', pg_temp.x('b2'), 'correcto'),
-     'color sobre un vehiculo sin color leido'),
+     'color sin color observado por el VLM, aunque la ficha registral tenga color'),
     (pg_temp.sol(pg_temp.x('a1'), 'marca', 'vehiculo', pg_temp.x('b2'), 'correcto'),
-     'marca sobre un vehiculo sin marca leida'),
+     'marca sin marca observada por el VLM, aunque la ficha registral tenga marca'),
     (pg_temp.sol(pg_temp.x('a1'), 'vehiculo_objetivo', 'vehiculo', pg_temp.x('b3'), 'correcto'),
      'vehiculo_objetivo sobre un vehiculo que no es el objetivo'),
     (pg_temp.sol(pg_temp.x('a1'), 'infraccion', 'clasificacion', pg_temp.x('c4'), 'correcto'),
@@ -748,6 +754,24 @@ select matches(pg_temp.retro(2, v.sol), '^ERROR 22023: retroalimentacion_valor_i
     (pg_temp.sol(pg_temp.x('a1'), 'hecho_visual', 'hecho', pg_temp.x('e2'), 'incorrecto', '{"valor": "dos"}'),
      'un texto en un hecho numerico')
   ) as v(sol, descripcion);
+
+-- RB-07 · la correccion exige un codigo vigente, no que hoy se opere (aplica): C.03 deja de
+-- aplicar por la via humana auditada y sigue siendo una correccion valida.
+select set_config('request.jwt.claims', json_build_object('sub', pg_temp.u(3), 'role', 'authenticated')::text, true);
+select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op', 'actualizar', 'objeto', 'infraccion', 'codigo', 'C.03',
+    'esperado', (select jsonb_build_object('descripcion', descripcion, 'fuente_normativa', fuente_normativa, 'vigente', vigente,
+                                           'verificado', verificado, 'aplica', aplica) from public.infracciones where codigo = 'C.03'),
+    'nuevo', (select jsonb_build_object('descripcion', descripcion, 'fuente_normativa', fuente_normativa, 'vigente', vigente,
+                                        'verificado', verificado, 'aplica', false) from public.infracciones where codigo = 'C.03'))));
+select set_config('request.jwt.claims', '', true);
+select is((select aplica::text || ':' || vigente::text from public.infracciones where codigo = 'C.03'), 'false:true',
+          'fixture: C.03 vigente pero sin aplicar');
+select pg_temp.guardar('inf_no_aplica', pg_temp.retro(7, pg_temp.sol(pg_temp.x('a1'), 'infraccion', 'clasificacion',
+                                                                     pg_temp.x('c1'), 'incorrecto',
+                                                                     '{"codigo": "C.03", "literal": null}')));
+select ok(pg_temp.j('inf_no_aplica') is not null,
+          'una correccion a un codigo vigente que hoy no aplica se registra: vigente, no aplica');
 
 -- =============================================================================
 -- 5. Registro: el servidor copia la sugerencia del objetivo
@@ -837,10 +861,10 @@ select is(pg_temp.copia(v.clave), v.esperado, v.descripcion)
      'tipo declarado: fuente declarado con el tipo que declaro el ciudadano'),
     ('tipo_disp', pg_temp.esperado('dispositivo', '{"tipo": "moto"}'),
      'tipo del dispositivo: la clase del detector del navegador en el vocabulario del sistema'),
-    ('color', pg_temp.esperado('ocr', '{"color": "blanco"}', 'ocr-plate-recognizer'),
-     'color: fuente ocr, normalizado al vocabulario'),
-    ('marca', pg_temp.esperado('ocr', '{"marca": "Mazda"}', 'ocr-plate-recognizer'),
-     'marca: fuente ocr con la marca leida'),
+    ('color', pg_temp.esperado('vlm', '{"color": "blanco"}', null, 'atributos_vehiculo.v1'),
+     'color: lo observado por el VLM (fuente vlm), normalizado al vocabulario; nunca la ficha registral'),
+    ('marca', pg_temp.esperado('vlm', '{"marca": "Mazda"}', null, 'atributos_vehiculo.v1'),
+     'marca: lo observado por el VLM (fuente vlm); nunca la ficha registral'),
     ('vobj', pg_temp.esperado('analisis', jsonb_build_object('vehiculo_id', pg_temp.x('b1'))),
      'vehiculo objetivo: fuente analisis con el objetivo que eligio el sistema'),
     ('inf_vlm', pg_temp.esperado('vlm', '{"codigo": "C.02", "literal": "a"}', 'vlm-innti-dev',
@@ -867,6 +891,10 @@ select is(pg_temp.copia(v.clave), v.esperado, v.descripcion)
     ('descartado', pg_temp.esperado('pixelguard', '{"autenticidad": "manipulada"}', null, null, pg_temp.v('an5')),
      'un reporte descartado por el score admite retroalimentacion: banda descartar = manipulada')
   ) as v(clave, esperado, descripcion);
+
+select ok(not exists (select 1 from public.retroalimentaciones r
+                      where r.reporte_id::text like '11500000-%' and r.valor_sistema::text ~* '(rojo|renault|azul|chevrolet)'),
+          'la ficha registral (RUNT) nunca es el valor del sistema');
 
 -- =============================================================================
 -- 6. Vigente propia y reemplazo

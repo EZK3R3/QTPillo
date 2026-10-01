@@ -15,11 +15,12 @@ const AVISO: AvisoLegal = {
 
 @Component({
   imports: [ConsentimientoComponent],
-  template: `<qx-consentimiento [aviso]="aviso()" (aceptado)="aceptados = aceptados + 1" />`,
+  template: `<qx-consentimiento [aviso]="aviso()" (aceptado)="aceptados = aceptados + 1; ultima = $event" />`,
 })
 class AnfitrionComponent {
   readonly aviso = signal(AVISO);
   aceptados = 0;
+  ultima: { readonly excluirFotosEntrenamiento: boolean } | null = null;
 }
 
 describe('ConsentimientoComponent', () => {
@@ -65,5 +66,20 @@ describe('ConsentimientoComponent', () => {
     const { fixture, el } = await montar();
     el.querySelector<HTMLButtonElement>('[data-testid="btn-consentir"]')!.click();
     expect(fixture.componentInstance.aceptados).toBe(1);
+    expect(fixture.componentInstance.ultima).toEqual({ excluirFotosEntrenamiento: false });
+  });
+
+  it('RD-02: la casilla opcional «Excluir mis fotos del entrenamiento» va desmarcada y viaja con la aceptación', async () => {
+    const { fixture, el } = await montar();
+    const casilla = el.querySelector<HTMLInputElement>('[data-testid="chk-excluir-fotos-entrenamiento"]')!;
+    expect(casilla.type).toBe('checkbox');
+    expect(casilla.checked).toBe(false);
+    expect(casilla.closest('label')?.textContent).toContain('Excluir mis fotos del entrenamiento');
+    expect(casilla.getAttribute('aria-describedby')).toBe('ayuda-entrenamiento');
+    casilla.checked = true;
+    casilla.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[data-testid="btn-consentir"]')!.click();
+    expect(fixture.componentInstance.ultima).toEqual({ excluirFotosEntrenamiento: true });
   });
 });

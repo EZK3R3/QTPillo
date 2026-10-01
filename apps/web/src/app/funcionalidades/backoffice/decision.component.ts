@@ -300,6 +300,8 @@ export class DecisionComponent {
   readonly contexto = input.required<ContextoDecision>();
   readonly propuestas = input<readonly PropuestaClasificacion[]>([]);
   readonly reglaSinCotejar = input(false);
+  /** Corrección propia vigente de la infracción (retroalimentación): solo precarga el código; nunca se envía sola. */
+  readonly codigoSugerido = input<{ readonly codigo: string; readonly literal: string | null } | null>(null);
   readonly registrada = output<DecisionRegistradaEvento>();
   readonly volverBandeja = output<void>();
 
@@ -572,6 +574,15 @@ export class DecisionComponent {
   }
 
   private prellenar(): void {
+    const sugerido = this.codigoSugerido();
+    if (sugerido) {
+      const coincide = this.propuestas().find((p) => p.codigo === sugerido.codigo && (p.literal ?? null) === sugerido.literal) ?? null;
+      this.propuestaId.set(coincide?.id ?? null);
+      this.codigo.set(sugerido.codigo);
+      this.literal.set(sugerido.literal);
+      this.confirma.set(false);
+      return;
+    }
     const propuesta = propuestaPreferida(this.propuestas());
     if (propuesta?.codigo) {
       this.propuestaId.set(propuesta.id);

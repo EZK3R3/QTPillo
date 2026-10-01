@@ -226,8 +226,12 @@ class Vehiculo(ContratoValidado):
         max_length=4,
         min_length=4,
     )
-    color: Color | None
-    marca: Marca | None
+    color: Color | None = Field(
+        ..., description='Color observado por el VLM; null sin observación.'
+    )
+    marca: Marca | None = Field(
+        ..., description='Marca observada por el VLM; null sin observación.'
+    )
 
 
 class Clasificacione(ContratoValidado):
@@ -367,7 +371,7 @@ class CasoEntrenamientoV1(ContratoValidado):
     )
     vehiculos: list[Vehiculo] = Field(
         ...,
-        description='Vehículos detectados con su caja; posicion (1..n) es el nombre del vehículo dentro del caso.',
+        description='Vehículos detectados con su caja; posicion (1..n) es el nombre del vehículo dentro del caso. color y marca son los observados por el VLM en la foto (vehiculos_reporte.color_obs y marca_obs); ningún dato registral (RUNT, comparación con la ficha) cabe en el caso.',
         max_length=20,
     )
     salidas: Salidas = Field(

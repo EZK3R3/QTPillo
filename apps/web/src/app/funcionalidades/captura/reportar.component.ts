@@ -81,7 +81,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
         }
         @case ('consentimiento') {
           @if (aviso(); as a) {
-            <qx-consentimiento [aviso]="a" (aceptado)="aceptarConsentimiento()" />
+            <qx-consentimiento [aviso]="a" (aceptado)="aceptarConsentimiento($event.excluirFotosEntrenamiento)" />
           }
         }
         @case ('captura') {
@@ -116,6 +116,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
             [fotos]="fotos()"
             [limite]="limite()"
             [enviando]="enviando()"
+            [excluirPorDefecto]="consentimiento()?.excluir_fotos_entrenamiento ?? false"
             (quitar)="quitarFoto($event)"
             (otraFoto)="paso.set('captura')"
             (enviar)="enviar($event)"
@@ -156,7 +157,7 @@ export class ReportarComponent {
 
   protected readonly paso = signal<Paso>('cargando');
   protected readonly aviso = signal<AvisoLegal | null>(null);
-  private readonly consentimiento = signal<ConsentimientoGuardado | null>(null);
+  protected readonly consentimiento = signal<ConsentimientoGuardado | null>(null);
   /** El último envío volvió rechazado por consentimiento: «Reportar otra» prepara de nuevo la captura. */
   private avisoRechazado = false;
   protected readonly fotos = signal<readonly FotoCapturada[]>([]);
@@ -222,10 +223,10 @@ export class ReportarComponent {
     }
   }
 
-  protected aceptarConsentimiento(): void {
+  protected aceptarConsentimiento(excluirFotosEntrenamiento = false): void {
     const aviso = this.aviso();
     if (!aviso) return;
-    const registro = this.consentimientos.aceptar(aviso);
+    const registro = this.consentimientos.aceptar(aviso, excluirFotosEntrenamiento);
     this.consentimiento.set(registro);
     this.medicion.registrar({ tipo: 'captura', paso: 'aviso_aceptado' });
     this.reconsentirCola(registro);
@@ -237,9 +238,9 @@ export class ReportarComponent {
    * entrada, la envía sin esperar el backoff. Si la cola falla, lo guardado sigue en el dispositivo y se reestampa la
    * próxima vez que se prepare la captura.
    */
-  private reconsentirCola(registro: Pick<ConsentimientoGuardado, 'aviso_legal_id' | 'sha256'>): void {
+  private reconsentirCola(registro: Pick<ConsentimientoGuardado, 'aviso_legal_id' | 'sha256' | 'excluir_fotos_entrenamiento'>): void {
     void this.cola
-      .reconsentir(registro.aviso_legal_id, registro.sha256)
+      .reconsentir(registro.aviso_legal_id, registro.sha256, registro.excluir_fotos_entrenamiento)
       .then((n) => {
         if (n) void this.cola.procesar({ ignorarEspera: true });
       })

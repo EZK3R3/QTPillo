@@ -1,5 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, afterRenderEffect, computed, inject, signal } from '@angular/core';
+import type { MetricasConcordanciaEvaluadorV1 } from '@contratos/generated/ts/metricas_concordancia_evaluador.v1';
+import type { MetricasRetroalimentacionV1 } from '@contratos/generated/ts/metricas_retroalimentacion.v1';
 
 import { SesionService } from '../../../compartido/clientes/sesion.service';
 import { GraficaComponent } from '../../../compartido/graficas/grafica.component';
@@ -10,13 +12,16 @@ import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.component';
 import { CargaSeccion, codigoError } from './evaluacion/carga-seccion';
+import { ConcordanciaComponent } from './evaluacion/concordancia.component';
 import { EvaluacionService } from './evaluacion/evaluacion.service';
 import { ultimasPorFamilia, type BenchmarkPorFamilia } from './evaluacion/benchmark.logica';
 import { construirMapa, type EntradasMapa, type Fuente } from './evaluacion/mapa-evidencia.logica';
+import { MetricasPersonalService } from './evaluacion/personal.service';
 import { ProduccionComponent } from './evaluacion/produccion.component';
 import type { TarjetaRespaldo } from './evaluacion/produccion.component';
 import { produccionDesdeContinua, produccionDesdeOperacion, type EvidenciaProduccion } from './evaluacion/produccion.logica';
 import { ResumenEvaluacionComponent } from './evaluacion/resumen-evaluacion.component';
+import { RetroalimentacionMetricasComponent } from './evaluacion/retroalimentacion.component';
 import { SombraComponent } from './evaluacion/sombra.component';
 import type { SombraCargada } from './evaluacion/sombra.logica';
 import { UltimaCorridaComponent } from './evaluacion/ultima-corrida.component';
@@ -56,7 +61,7 @@ import { rangoPorDefecto, type RangoFechas } from './periodo.logica';
 
 const SIN_ESTILO = { getPropertyValue: () => '' };
 
-type Pestana = 'resumen' | 'produccion' | 'sombra' | 'benchmark' | 'evolucion' | 'en-vivo' | 'corridas';
+type Pestana = 'resumen' | 'produccion' | 'personal' | 'sombra' | 'benchmark' | 'evolucion' | 'en-vivo' | 'corridas';
 
 interface DefinicionPestana {
   readonly id: Pestana;
@@ -66,6 +71,7 @@ interface DefinicionPestana {
 const PESTANAS_TODOS: readonly DefinicionPestana[] = [
   { id: 'resumen', etiqueta: 'Resumen' },
   { id: 'produccion', etiqueta: 'Producción' },
+  { id: 'personal', etiqueta: 'Según el personal' },
   { id: 'sombra', etiqueta: 'Detectores en sombra' },
   { id: 'benchmark', etiqueta: 'Benchmark' },
   { id: 'evolucion', etiqueta: 'Evolución' },
@@ -98,6 +104,7 @@ const NOTAS_FILTROS: NotasFiltros = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AvisoComponent,
+    ConcordanciaComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
     FiltrosMetricasComponent,
@@ -105,6 +112,7 @@ const NOTAS_FILTROS: NotasFiltros = {
     IngresoCorridaComponent,
     ProduccionComponent,
     ResumenEvaluacionComponent,
+    RetroalimentacionMetricasComponent,
     SombraComponent,
     TablaDatosComponent,
     UltimaCorridaComponent,
@@ -163,9 +171,16 @@ const NOTAS_FILTROS: NotasFiltros = {
           <!-- Producción llega en su propio chunk la primera vez que se abre: el Resumen no carga su código. -->
           @defer (on immediate) {
             <qx-evaluacion-produccion [fuente]="produccion.fuente()" [origen]="origen()" [recargando]="produccion.recargando()" [respaldo]="tarjetasProduccion()" />
+            <qx-evaluacion-concordancia [fuente]="concordancia.fuente()" [origen]="origen()" [recargando]="concordancia.recargando()" />
           } @placeholder {
             <qx-esqueleto [lineas]="6" alto="28px" />
           }
+        }
+      </div>
+
+      <div class="panel" id="panel-personal" [attr.role]="rol('personal')" [attr.aria-labelledby]="etiquetaPanel('personal')" [hidden]="pestana() !== 'personal'">
+        @if (visitadas().has('personal')) {
+          <qx-evaluacion-retroalimentacion [fuente]="retroPersonal.fuente()" [origen]="origen()" [recargando]="retroPersonal.recargando()" />
         }
       </div>
 
@@ -351,6 +366,10 @@ export class MetricasEvaluacionComponent {
   protected readonly sombra = new CargaSeccion<SombraCargada>();
   protected readonly produccion = new CargaSeccion<EvidenciaProduccion>();
   protected readonly vivo = new CargaSeccion<readonly VistaEnVivoCargada[]>();
+  /** «Según el personal» y la concordancia de Producción: se piden la primera vez que se abre su subpestaña. */
+  protected readonly retroPersonal = new CargaSeccion<MetricasRetroalimentacionV1>();
+  protected readonly concordancia = new CargaSeccion<MetricasConcordanciaEvaluadorV1>();
+  private readonly personal = inject(MetricasPersonalService);
   /** Sube tras registrar o retirar una corrida: Benchmark vuelve a pedir. */
   protected readonly recargasCorridas = signal(0);
 
@@ -484,6 +503,7 @@ export class MetricasEvaluacionComponent {
     this.rango.set(rango);
     this.ciudad.set(ciudad);
     this.cargarProduccion(false);
+    this.cargarPersonal(false);
   }
 
   /** Cambiar el origen vacía lo mostrado antes de pedir: nunca conviven cifras reales y simuladas. */
@@ -493,6 +513,7 @@ export class MetricasEvaluacionComponent {
     this.cargarCorridas(true);
     this.cargarProduccion(true);
     this.cargarVivo(true);
+    this.cargarPersonal(true);
   }
 
   protected cambiarParticion(valor: string): void {
@@ -505,7 +526,10 @@ export class MetricasEvaluacionComponent {
   protected irA(pestana: Pestana): void {
     if (pestana === 'corridas' && !this.esAdmin()) return;
     this.pestana.set(pestana);
-    if (!this.visitadas().has(pestana)) this.visitadas.set(new Set([...this.visitadas(), pestana]));
+    if (!this.visitadas().has(pestana)) {
+      this.visitadas.set(new Set([...this.visitadas(), pestana]));
+      if (pestana === 'personal' || pestana === 'produccion') this.cargarPersonal(true, pestana);
+    }
     if (pestana === 'evolucion') void this.cargarSerie();
   }
 
@@ -572,6 +596,17 @@ export class MetricasEvaluacionComponent {
         return produccionDesdeOperacion(await this.operacion.cargar(filtro));
       }
     }, vaciar);
+  }
+
+  /**
+   * Retroalimentación del equipo («Según el personal») y concordancia del evaluador (Producción) del periodo, solo de las
+   * subpestañas ya abiertas (o de `solo`, la que se abre ahora).
+   */
+  private cargarPersonal(vaciar: boolean, solo?: 'personal' | 'produccion'): void {
+    const filtro = { origen: this.origen(), rango: this.rango(), ciudadId: this.ciudad() };
+    const abierta = (p: 'personal' | 'produccion') => (solo ? solo === p : this.visitadas().has(p));
+    if (abierta('personal')) void this.retroPersonal.cargar(() => this.personal.retroalimentacion(filtro), vaciar);
+    if (abierta('produccion')) void this.concordancia.cargar(() => this.personal.concordancia(filtro), vaciar);
   }
 
   /** Las siete vistas en vivo solo existen para datos reales. */

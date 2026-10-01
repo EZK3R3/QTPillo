@@ -44,7 +44,7 @@ const AVISO: AvisoLegal = {
   sha256: 'e'.repeat(64),
 };
 
-const ACEPTADO: ConsentimientoGuardado = { aviso_legal_id: AVISO.id, sha256: AVISO.sha256, version: AVISO.version, aceptado_en: '2026-09-14T14:58:00Z' };
+const ACEPTADO: ConsentimientoGuardado = { aviso_legal_id: AVISO.id, sha256: AVISO.sha256, version: AVISO.version, aceptado_en: '2026-09-14T14:58:00Z', excluir_fotos_entrenamiento: false };
 
 const FOTO: FotoCapturada = {
   imagen: { blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }), ancho: 1280, alto: 960, calidad: 0.85 },
@@ -58,7 +58,7 @@ const FOTO: FotoCapturada = {
 
 const FOTO_2: FotoCapturada = { ...FOTO, evidencia_id: '0e2e0000-0000-4000-8000-0000000000f2', sha256: 'b'.repeat(64), url: 'blob:foto-sintetica-2' };
 
-const REVISION: DatosRevision = { tipo_vehiculo: null, descripcion: 'e2e sintético' };
+const REVISION: DatosRevision = { tipo_vehiculo: null, descripcion: 'e2e sintético', excluir_fotos_entrenamiento: false };
 
 function disparo(n: number): DisparoVisor {
   return {
@@ -116,7 +116,7 @@ interface ReportarInterno {
   readonly paso: { set(valor: string): void };
   readonly anuncio: () => string;
   enviar(revision: DatosRevision): Promise<void>;
-  aceptarConsentimiento(): void;
+  aceptarConsentimiento(excluirFotosEntrenamiento?: boolean): void;
 }
 
 interface ErrorColaSimulado {
@@ -426,8 +426,8 @@ describe('ReportarComponent', () => {
       await esperarPaso(fixture, 'consentimiento');
       interno(fixture).aceptarConsentimiento();
       await esperarPaso(fixture, 'captura');
-      expect(consentimientos.aceptar).toHaveBeenCalledWith(AVISO);
-      expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
+      expect(consentimientos.aceptar).toHaveBeenCalledWith(AVISO, false);
+      expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256, false);
       await vi.waitFor(() => expect(cola.procesar).toHaveBeenCalledWith({ ignorarEspera: true }));
     });
   });
@@ -447,7 +447,7 @@ describe('ReportarComponent', () => {
       const { fixture } = await montar({ sesion: conSesion(), consentimientos, cola });
       await esperarPaso(fixture, 'captura');
       expect(cola.reconsentir).toHaveBeenCalledTimes(1);
-      expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
+      expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256, false);
       await vi.waitFor(() => expect(cola.procesar).toHaveBeenCalledWith({ ignorarEspera: true }));
     });
 
@@ -481,7 +481,7 @@ describe('ReportarComponent', () => {
       expect(pendiente.reconsentir).not.toHaveBeenCalled();
       interno(segundo.fixture).aceptarConsentimiento();
       await esperarPaso(segundo.fixture, 'captura');
-      expect(pendiente.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
+      expect(pendiente.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256, false);
     });
 
     it('con la cola real: lo guardado con el aviso anterior se envía con el vigente al abrir la captura con él ya aceptado', async () => {

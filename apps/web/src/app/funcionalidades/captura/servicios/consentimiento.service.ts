@@ -13,6 +13,11 @@ export interface ConsentimientoGuardado {
   readonly sha256: string;
   readonly version: string;
   readonly aceptado_en: string;
+  /**
+   * Elección de la casilla «Excluir mis fotos del entrenamiento» al aceptar: es la que la revisión propone para cada
+   * envío. Un registro anterior que no la trae vale `false` (no excluye).
+   */
+  readonly excluir_fotos_entrenamiento: boolean;
 }
 
 export const CLAVE_CONSENTIMIENTO = 'qtpillo.consentimiento';
@@ -44,7 +49,8 @@ function leerGuardado(): ConsentimientoGuardado | null {
     const crudo = localStorage.getItem(CLAVE_CONSENTIMIENTO);
     if (!crudo) return null;
     const v = JSON.parse(crudo) as Partial<ConsentimientoGuardado>;
-    return v.aviso_legal_id && v.sha256 && v.version && v.aceptado_en ? (v as ConsentimientoGuardado) : null;
+    if (!v.aviso_legal_id || !v.sha256 || !v.version || !v.aceptado_en) return null;
+    return { aviso_legal_id: v.aviso_legal_id, sha256: v.sha256, version: v.version, aceptado_en: v.aceptado_en, excluir_fotos_entrenamiento: v.excluir_fotos_entrenamiento === true };
   } catch {
     return null;
   }
@@ -53,7 +59,8 @@ function leerGuardado(): ConsentimientoGuardado | null {
 /**
  * Consentimiento (Ley 1581/2012): aviso vigente (legible también sin sesión), verificación de su
  * huella en el cliente y registro local de la aceptación. Se pide una vez por versión: si cambia
- * el aviso vigente, `estaAceptado` deja de ser cierto y la PWA vuelve a pedirlo.
+ * el aviso vigente, `estaAceptado` deja de ser cierto y la PWA vuelve a pedirlo. Junto con la aceptación guarda la
+ * elección opcional de excluir las fotos del entrenamiento (desmarcada por defecto).
  */
 @Injectable({ providedIn: 'root' })
 export class ConsentimientoService {
@@ -88,12 +95,13 @@ export class ConsentimientoService {
     return !!g && g.aviso_legal_id === aviso.id && g.sha256 === aviso.sha256;
   }
 
-  aceptar(aviso: AvisoLegal): ConsentimientoGuardado {
+  aceptar(aviso: AvisoLegal, excluirFotosEntrenamiento = false): ConsentimientoGuardado {
     const registro: ConsentimientoGuardado = {
       aviso_legal_id: aviso.id,
       sha256: aviso.sha256,
       version: aviso.version,
       aceptado_en: new Date().toISOString(),
+      excluir_fotos_entrenamiento: excluirFotosEntrenamiento,
     };
     try {
       localStorage.setItem(CLAVE_CONSENTIMIENTO, JSON.stringify(registro));

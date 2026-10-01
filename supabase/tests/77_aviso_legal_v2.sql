@@ -1,6 +1,6 @@
 -- =============================================================================
--- QTPillo · test 77 · aviso de tratamiento de datos 2026-09-v3 · valida lotes 100, 110 y 121
--- Garantia: hay un solo aviso vigente (2026-10-v4 desde el lote 121); 2026-09-v2 y 2026-09-v3
+-- QTPillo · test 77 · aviso de tratamiento de datos 2026-09-v3 · valida lotes 100, 110 y 133
+-- Garantia: hay un solo aviso vigente (2026-10-v4 desde el lote 133); 2026-09-v2 y 2026-09-v3
 -- quedan cerrados sin borrarse y encadenados sin intervalo sin aviso; v3 conserva el titulo
 -- del aviso, el texto revisado byte a byte (su huella es la de referencia), la cita de la
 -- Ley 1581 de 2012, la declaracion de que la IA analiza la descripcion que escribe la persona y

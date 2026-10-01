@@ -8,6 +8,7 @@ const PUBLICADAS: Readonly<Record<string, string>> = {
   '1.0': '57ea1a1c847ddfa2c4c2f8dd0dca1d8af52bc904a60b4856395265937165667b',
   '1.1': 'cd172b4bd09b62f024c02507a4850811e2909da64b3d92f69753803c05f1d8d8',
   '1.2': '8fa59fa180849eb6f4e36e1811307cb30448b4c370572fdece5cefeedb509c31',
+  '1.3': 'f3d5af48fb391d56d3ac0c0859b51e73a60d717dc967f3fa55e0e70f7bb5fe21',
 };
 
 const TODO = [...DOCUMENTO.esencial, DOCUMENTO.contenido].join('\n');
@@ -16,8 +17,8 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
   it('versión, vigencia y huella: el texto es exactamente el publicado en su versión (R2.12)', async () => {
     expect(DOCUMENTO.id).toBe('politica-privacidad');
     expect(DOCUMENTO.titulo).toBe('Política de tratamiento de datos personales de QTPillo');
-    expect(DOCUMENTO.version).toBe('1.2');
-    expect(DOCUMENTO.vigenteDesde).toBe('2026-09-29');
+    expect(DOCUMENTO.version).toBe('1.3');
+    expect(DOCUMENTO.vigenteDesde).toBe('2026-10-01');
     expect(HUELLA_SHA256).toBe(PUBLICADAS[DOCUMENTO.version]);
     expect(await huellaSha256(DOCUMENTO.contenido)).toBe(HUELLA_SHA256);
   });
@@ -34,7 +35,7 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
   });
 
   it('«Lo esencial» y el texto en el subconjunto de qx-markdown, con enlaces solo https', () => {
-    expect(DOCUMENTO.esencial).toHaveLength(8);
+    expect(DOCUMENTO.esencial).toHaveLength(9);
     expect(DOCUMENTO.contenido).not.toMatch(/[<>\r]/);
     const enlaces = [...DOCUMENTO.contenido.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]!);
     expect(enlaces.length).toBeGreaterThan(0);
@@ -80,7 +81,7 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
     });
 
     it('6. vigencia de la política y de la base de datos', () => {
-      expect(TODO).toContain(`Esta política rige desde el 29 de septiembre de 2026. Versión ${DOCUMENTO.version}.`);
+      expect(TODO).toContain(`Esta política rige desde el 1 de octubre de 2026. Versión ${DOCUMENTO.version}.`);
       expect(TODO).toContain('La base de datos de QTPillo estará vigente');
     });
   });
@@ -141,6 +142,18 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
       expect(TODO).toContain('**Tu cuenta** (tu correo, tu contraseña protegida y las versiones que aceptaste): mientras mantengas la cuenta o hasta que pidas suprimirla.');
       expect(TODO).toContain('Para suprimir la cuenta, escríbenos desde su correo.');
     });
+  });
+
+  it('RD-01: entrenar y mejorar el sistema con las fotos difuminadas, la placa, el reporte y las correcciones; R2 y la exclusión', () => {
+    expect(TODO).toContain('Entrenar y mejorar el sistema, por ejemplo la lectura de placas y la propuesta del código');
+    expect(TODO).toContain('las fotos difuminadas, la placa leída del vehículo reportado, los datos del reporte y las correcciones del personal');
+    expect(TODO).toContain('nunca incluye la foto original, tu ubicación exacta, la descripción que escribes ni tus datos de contacto');
+    expect(TODO).toContain('**Cloudflare** (Cloudflare, Inc.), con su servicio de almacenamiento R2');
+    expect(indiceDocumento(DOCUMENTO).map((e) => e.texto)).toContain('Excluir tus fotos del entrenamiento');
+    expect(TODO).toContain('con la casilla «Excluir mis fotos del entrenamiento», o después, desde «Mis reportes»');
+    expect(TODO).toContain('La exclusión no se puede deshacer y no cambia el trámite de tu reporte.');
+    expect(TODO).toContain('- Excluir tus fotos del entrenamiento, al reportar o después.');
+    expect(TODO).not.toContain('No usamos tus fotos para entrenar');
   });
 
   it('veracidad: toda aprobación la revisa una persona y el cierre automático se explica', () => {

@@ -2,7 +2,7 @@
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
 -- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec), E8 (sdd/reto1-api-custodia-conector/spec) y
 -- RB-12, RB-16, RC-01, RD-03, RD-05, RD-07, RE-02 y RE-04 (sdd/reto1-expediente-validador/spec)
--- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114, 118, 119, 120, 121, 122 y 123
+-- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114, 130, 131, 132, 133, 134 y 135
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones (la medicion
 -- de uso, registrar_eventos_uso, es solo de anon); una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
@@ -134,7 +134,7 @@ select is(pg_temp.puede(r, f), false, r || ' no ejecuta ' || f || ': solo el pro
                ('public.estadisticas_cifra(bigint,boolean)')) as g(f)
  cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
                     ('qtpillo_simulador')) as v(r);
--- Lotes 118 a 123: retroalimentacion del equipo, sus metricas, casos parecidos, ingesta con la
+-- Lotes 130 a 135: retroalimentacion del equipo, sus metricas, casos parecidos, ingesta con la
 -- exclusion de las fotos, exportacion del dataset y casos de referencia de NeuroCNT.
 select is(pg_temp.puede(r, g.f), r = any (g.roles),
   r || (case when r = any (g.roles) then ' ejecuta ' else ' no ejecuta ' end) || g.f)

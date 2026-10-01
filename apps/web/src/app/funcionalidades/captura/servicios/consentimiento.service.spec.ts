@@ -70,7 +70,7 @@ describe('ConsentimientoService', () => {
     expect(servicio.estaAceptado(aviso)).toBe(false);
 
     const registro = servicio.aceptar(aviso);
-    expect(registro).toMatchObject({ aviso_legal_id: AVISO_ID, sha256: aviso.sha256, version: aviso.version });
+    expect(registro).toMatchObject({ aviso_legal_id: AVISO_ID, sha256: aviso.sha256, version: aviso.version, excluir_fotos_entrenamiento: false });
     expect(new Date(registro.aceptado_en).toISOString()).toBe(registro.aceptado_en);
     expect(JSON.parse(localStorage.getItem(CLAVE_CONSENTIMIENTO) ?? '{}')).toEqual(registro);
     expect(servicio.guardado()).toEqual(registro);
@@ -79,6 +79,17 @@ describe('ConsentimientoService', () => {
     // Un aviso nuevo (otra fila u otro texto) vuelve a pedir el consentimiento.
     expect(servicio.estaAceptado({ id: '9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b', sha256: aviso.sha256 })).toBe(false);
     expect(servicio.estaAceptado({ id: AVISO_ID, sha256: 'e'.repeat(64) })).toBe(false);
+  });
+
+  it('RD-02: la elección de excluir las fotos del entrenamiento viaja con la aceptación; un registro anterior vale «no excluir»', async () => {
+    const aviso = await avisoVigente();
+    const { servicio } = montar({ data: aviso, error: null });
+    expect(servicio.aceptar(aviso, true).excluir_fotos_entrenamiento).toBe(true);
+    expect(JSON.parse(localStorage.getItem(CLAVE_CONSENTIMIENTO) ?? '{}').excluir_fotos_entrenamiento).toBe(true);
+    expect(servicio.guardado()?.excluir_fotos_entrenamiento).toBe(true);
+    localStorage.setItem(CLAVE_CONSENTIMIENTO, JSON.stringify({ aviso_legal_id: AVISO_ID, sha256: aviso.sha256, version: aviso.version, aceptado_en: '2026-09-14T00:00:00.000Z' }));
+    expect(servicio.guardado()).toEqual({ aviso_legal_id: AVISO_ID, sha256: aviso.sha256, version: aviso.version, aceptado_en: '2026-09-14T00:00:00.000Z', excluir_fotos_entrenamiento: false });
+    expect(servicio.estaAceptado(aviso)).toBe(true);
   });
 
   it('un registro local corrupto o incompleto no cuenta como aceptado', async () => {

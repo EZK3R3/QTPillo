@@ -78,9 +78,9 @@ async function montar(confirma = true, servicio = servicioFalso()) {
 }
 
 describe('AdminConfiguracionesComponent', () => {
-  it('ofrece las 10 claves del dominio, carga versiones y vigente de la elegida y precarga el editor', async () => {
+  it('ofrece las 11 claves del dominio, carga versiones y vigente de la elegida y precarga el editor', async () => {
     const { porTestid, escribir, servicio } = await montar();
-    expect(porTestid<HTMLSelectElement>('select-clave-configuracion')?.options).toHaveLength(10);
+    expect(porTestid<HTMLSelectElement>('select-clave-configuracion')?.options).toHaveLength(11);
     expect([...(porTestid<HTMLSelectElement>('select-clave-configuracion')?.options ?? [])].map((o) => o.value)).toContain('dataset_limites');
     expect(servicio.versiones).toHaveBeenCalledWith('pipeline');
     expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(2);

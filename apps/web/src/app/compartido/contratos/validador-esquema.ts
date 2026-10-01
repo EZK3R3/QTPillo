@@ -12,7 +12,8 @@ import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
  * `metricas_operacion()`, `metricas_evaluacion_continua()`, `metricas_uso()`, `metricas_impacto()` (pestañas del backoffice),
  * `estadisticas_publicas()` (`/transparencia`) y las tres
  * del mapa territorial (`territorios_geojson()`, `mapa_territorial_reportes()`, `detalle_territorial_reportes()`) se validan
- * aquí antes de pintarlas.
+ * aquí antes de pintarlas, igual que la retroalimentación del expediente (la solicitud antes de enviarla y la lista al
+ * leerla), los casos parecidos, la preferencia de entrenamiento y las métricas de retroalimentación y de concordancia.
  */
 export type NombreEsquema =
   | 'evaluacion_corrida.v1'
@@ -40,7 +41,14 @@ export type NombreEsquema =
   | 'estadisticas_publicas.v1'
   | 'territorios_geojson.v1'
   | 'mapa_territorial.v1'
-  | 'detalle_territorial.v1';
+  | 'detalle_territorial.v1'
+  | 'retroalimentacion_solicitud.v1'
+  | 'retroalimentacion_expediente.v1'
+  | 'metricas_retroalimentacion.v1'
+  | 'casos_parecidos.v1'
+  | 'preferencia_entrenamiento.v1'
+  | 'metricas_concordancia_evaluador.v1'
+  | 'neurocnt_casos_referencia.v1';
 
 export interface ErrorEsquema {
   /** JSON Pointer de la instancia (`/metas/0/objetivo`); `/` para la raíz. */
@@ -89,6 +97,13 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'territorios_geojson.v1': () => import('@contratos/schemas/territorios_geojson.v1.json').then(esquemaDe),
   'mapa_territorial.v1': () => import('@contratos/schemas/mapa_territorial.v1.json').then(esquemaDe),
   'detalle_territorial.v1': () => import('@contratos/schemas/detalle_territorial.v1.json').then(esquemaDe),
+  'retroalimentacion_solicitud.v1': () => import('@contratos/schemas/retroalimentacion_solicitud.v1.json').then(esquemaDe),
+  'retroalimentacion_expediente.v1': () => import('@contratos/schemas/retroalimentacion_expediente.v1.json').then(esquemaDe),
+  'metricas_retroalimentacion.v1': () => import('@contratos/schemas/metricas_retroalimentacion.v1.json').then(esquemaDe),
+  'casos_parecidos.v1': () => import('@contratos/schemas/casos_parecidos.v1.json').then(esquemaDe),
+  'preferencia_entrenamiento.v1': () => import('@contratos/schemas/preferencia_entrenamiento.v1.json').then(esquemaDe),
+  'metricas_concordancia_evaluador.v1': () => import('@contratos/schemas/metricas_concordancia_evaluador.v1.json').then(esquemaDe),
+  'neurocnt_casos_referencia.v1': () => import('@contratos/schemas/neurocnt_casos_referencia.v1.json').then(esquemaDe),
 };
 
 /**

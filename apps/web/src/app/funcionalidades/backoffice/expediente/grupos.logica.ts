@@ -135,8 +135,8 @@ function resumenVehiculo(d: ExpedienteCompleto): string {
         ? 'una sola fuente'
         : 'sin fuentes';
   const partes = [tipo, placa.estado === 'obtenida' ? `placa ${placa.texto}` : placa.mensaje.toLowerCase(), cotejo];
-  const comparacion = objetivo?.comparacionVehiculo ?? null;
-  if (comparacion) partes.push(atributosDiscrepantes(comparacion).length ? 'difiere del registro' : 'registro sin diferencias');
+  const registro = objetivo?.comparacionVehiculo ?? null;
+  if (registro) partes.push(atributosDiscrepantes(registro).length ? 'difiere del registro' : 'registro sin diferencias');
   return partes.join(' · ');
 }
 
