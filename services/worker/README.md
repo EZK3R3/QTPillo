@@ -280,9 +280,49 @@ históricos y no participa en CA5.
 
 Sellos de tiempo: el worker consulta `sellos_tiempo` en estado `pendiente` y los confirma contra OpenTimestamps (no hay cola aparte).
 
+## Exportación del dataset de entrenamiento
+
+`python -m qtpillo_worker.exportar_dataset_cli` publica en Cloudflare R2 el dataset de entrenamiento (DA-86, DA-87). Es una tarea programada diaria, fuera de la cola de análisis (runbook en [infra/despliegue](../../infra/despliegue/README.md); bucket en [infra/cloudflare-r2](../../infra/cloudflare-r2/README.md)).
+
+| pieza | archivo | qué hace |
+|---|---|---|
+| Firma | `adaptadores/objetos/sigv4.py` | AWS Signature V4 propia con `hmac` y `hashlib` (sin boto3); probada con los vectores oficiales de AWS |
+| Cliente R2 | `adaptadores/objetos/r2.py` | PUT, HEAD, GET y DELETE sobre httpx en `https://<cuenta>.r2.cloudflarestorage.com/<bucket>/<clave>`, región `auto`; firma el SHA-256 del cuerpo y lo deja en `x-amz-meta-sha256`; sin redirecciones; tres reintentos con espera exponencial ante red, 429 o 5xx |
+| Reglas y corrida | `exportacion_entrenamiento.py` | seudónimo, claves, composición, minimización, manifiesto y la orquestación sobre tres puertos (repositorio, objetos, Storage); no abre red ni base |
+| Persistencia | `adaptadores/persistencia/entrenamiento.py` | las funciones del lote 119 y `registrar_acceso_evidencia`, una transacción por llamada |
+| CLI | `exportar_dataset_cli.py` | entorno, guardas, `--dry-run`, `--limite`, `--solo-retiros`, `--comprobar`; códigos 0/1/2 |
+
+Qué publica:
+
+- `casos/v1/<seudonimo>.json`, `caso_entrenamiento.v1`, un objeto por reporte. `seudonimo` = HMAC-SHA256(`QTPILLO_DATASET_SAL`, `reporte_id`) en hexadecimal; la base nunca ve la sal. Nivel **completo** (aviso 2026-10-v4 sin exclusión): la materia que arma la base más `fotos` con las derivadas redactadas. Nivel **reducido** (aviso anterior o exclusión): sin fotos, sin placa y sin texto libre.
+- `fotos/v1/<seudonimo>/<orden>.jpg`: cada redactada del nivel completo. Antes de descargarla llama a `registrar_acceso_evidencia` (actor `ia`, deja `evidencia_accedida`) y exige el bucket `evidencias-derivadas`, una ruta de redactada, JPEG por bytes mágicos y el tamaño de una derivada; si la base trae su `sha256` y la foto publicada ya lo tiene, no la vuelve a descargar. Nunca el original.
+- `manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json`, `manifiesto_entrenamiento.v1` con la clave, el SHA-256 y el nivel de cada caso de la corrida y los totales; su SHA-256 queda en `cerrar_exportacion_entrenamiento`.
+- `control/v1/sal.json`: la huella no reversible de la sal. La primera corrida la escribe; si después no coincide, la corrida se detiene con 2 (los retiros no encontrarían los objetos).
+
+Una corrida: comprobar la sal → `retiros_entrenamiento_pendientes` (purga: borrar fotos y caso; exclusión posterior: borrar las fotos; como sus claves son deterministas, se borran los tres órdenes aunque el caso no los liste) → `confirmar_retiros_entrenamiento` → `casos_entrenamiento_pendientes(limite)` → por caso, imágenes, composición, minimización, validación del contrato y PUT si su SHA-256 cambió (al reescribir borra las fotos que la versión nueva no lleva; en el reducido, todas) → `registrar_casos_exportados` → manifiesto → `cerrar_exportacion_entrenamiento`. Un caso que se excluye después de exportarse vuelve como pendiente reducido en la misma corrida. Cada llamada a la base es su propia transacción y ninguna queda abierta durante la red.
+
+Garantías:
+
+- **Minimización en dos capas**: el contrato y un recorrido del caso entero que rechaza cualquier UUID, coordenadas, relato, comentarios, motivos, rutas de Storage o números de expediente y, en el reducido, una placa o fotos. El error lleva la ruta del campo, nunca el valor.
+- **Idempotencia**: claves deterministas, HEAD antes de escribir (un caso igual cuenta como «sin cambios» y no se reescribe) y DELETE que tolera el objeto ausente. Si un caso falla, se borran las fotos nuevas que ese intento subió; si R2, Storage o la base fallan a mitad, se registra lo ya publicado, la exportación se cierra como `fallida` y la corrida siguiente retoma.
+- **Apagada por defecto**: sin `QTPILLO_EXPORTACION_HABILITADA=1`, sale con 0 («desactivada») sin abrir la base ni la red. `--comprobar` es la excepción: PUT, HEAD y DELETE de un objeto en `comprobaciones/` con el token de objetos, e informa si la sal del entorno coincide con la del bucket.
+- **`--dry-run`**: solo lee retiros y pendientes, cuenta por nivel y valida los casos que puede componer sin descargar; no abre la exportación, no registra accesos y no llama a R2.
+- **Salida sin secretos**: JSON con contadores en stdout y avisos en stderr; nunca el token, la sal, placas ni seudónimos; un caso descartado se nombra por su `reporte_id` y el código del motivo. `repr` de la configuración y del cliente solo dice qué está definido.
+
+Variables: `QTPILLO_EXPORTACION_HABILITADA`, `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `QTPILLO_DATASET_SAL` (de `.env.cloudflare.local`; el perfil `worker` las toma de ahí), `QTPILLO_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y, opcional, `QTPILLO_EXPORTACION_LIMITE` (defecto 200, máximo 5000). Sin `caso_entrenamiento.v1` y `manifiesto_entrenamiento.v1` publicados en `qtpillo_contratos`, la exportación encendida termina con 2 antes de la red.
+
+```bash
+source scripts/entorno.sh worker
+python -m uv run --frozen python -m qtpillo_worker.exportar_dataset_cli --comprobar
+QTPILLO_EXPORTACION_HABILITADA=1 python -m uv run --frozen python -m qtpillo_worker.exportar_dataset_cli --dry-run --limite 20
+python -m uv run --frozen python -m pytest --import-mode=prepend -m "not integracion" services/worker/tests/test_sigv4_r2.py services/worker/tests/test_cliente_r2.py services/worker/tests/test_exportacion_entrenamiento.py services/worker/tests/test_exportar_dataset_cli.py -q
+```
+
+Las pruebas no usan red ni base: `tests/r2_falso.py` es un R2 sobre `httpx.MockTransport` que recalcula la firma de cada solicitud y exige el SHA-256 del cuerpo, y `tests/entrenamiento_dobles.py` trae el repositorio del lote 119, Storage y un almacén de objetos en memoria.
+
 ## Identidad
 
-Conexión Postgres directa como `qtpillo_worker` (sin `BYPASSRLS`; políticas explícitas). `service_role` **solo** para leer originales y escribir derivadas en Storage, y para el borrado por retención si `pg_net` no estuviera disponible. Nunca `service_role` contra tablas.
+Conexión Postgres directa como `qtpillo_worker` (sin `BYPASSRLS`; políticas explícitas). `service_role` **solo** para leer originales y escribir derivadas en Storage (y descargar la redactada que exporta el dataset, tras registrar el acceso), y para el borrado por retención si `pg_net` no estuviera disponible. Nunca `service_role` contra tablas. Hacia R2, solo el token de objetos limitado al bucket del dataset; nunca el token de cuenta.
 
 ## Lo que el worker no hace
 
@@ -456,28 +496,52 @@ las consultas cerradas con sus fragmentos en orden y el catálogo habilitado
 completo) en un único POST `chat/completions` con `response_format` json_schema
 de `neurocnt_resultado_normativo.v1` y temperatura 0; sin imágenes, navegación ni
 herramientas. Antes de red comprueba el contrato de la solicitud y la
-coincidencia exacta de `modelo_id`, `prompt_version`, `schema_salida`,
-`catalogo_version` y `confianza_version`. La identidad
-`neurocnt-evaluador-innti-dev` (`tipo=llm`, prompt `neurocnt-evaluacion.v2`,
-esquema de entrada `neurocnt_solicitud_evaluacion_normativa.v2`) la siembra el
-lote 89 y el lote 109 la lleva a v2; la configuración es fail-closed: sin
+coincidencia exacta de `modelo_id`, `schema_salida`, `catalogo_version` y
+`confianza_version`, y que la generación de la solicitud sea legible por su
+`prompt_version`. La identidad `neurocnt-evaluador-innti-dev` (`tipo=llm`,
+prompt `neurocnt-evaluacion.v3`, esquema de entrada
+`neurocnt_solicitud_evaluacion_normativa.v3`) es la del lote 120 y decide la
+versión de cada corrida: el adaptador sabe enviar v2 y v3, y una base con la
+identidad v2 sigue evaluando con v2. El mensaje de sistema es fijo por versión y
+su huella SHA-256 está fijada por test. La configuración es fail-closed: sin
 `NEUROCNT_EVALUADOR_HABILITADO=1` no se construye ni transmite solicitud. El
 destino debe estar en la allowlist de hosts de `innti-dev` en todo entorno (en
 producción, además, la URL exacta aprobada); el adaptador lo vuelve a comprobar
 antes de enviar la API key y lee la respuesta en streaming con tope de 256 KiB.
 
-La entrega se defiende contra instrucciones embebidas: el adaptador escanea los
-`fragmento_snapshot` sin alterar lo entregado, registra en el evento el conteo y
-las referencias `(consulta_id, orden)` —nunca el texto— y agrega el marcador
-`instruccion_embebida_descartada` a las `incertidumbres` de cada candidata. La
+Con la identidad v3 la solicitud lleva, además, el apartado opcional
+`casos_referencia`: los antecedentes agregados del equipo que devuelve
+`public.casos_parecidos(reporte, origen de la corrida)` (`casos_parecidos.v1`:
+firma estructurada, k mínimo, sin ids, placas, fechas, textos ni coordenadas),
+recortados a `max_casos` resultados y con `procedencia = equipo_validacion` y
+`estatus = referencia_no_evidencia`. Lo gobierna el interruptor
+`neurocnt_casos_referencia` de `configuraciones` (`neurocnt_casos_referencia.v1`,
+leído con `public.neurocnt_casos_referencia_vigente()` en cada evaluación),
+encendido por defecto; apagado, la v3 sale sin el apartado en la corrida
+siguiente, sin redespliegue. Sin configuración publicada, con la lectura fallida,
+con la respuesta suprimida o sin resultados publicables la evaluación sigue sin el
+apartado y el evento `casos_referencia` deja el desenlace (sin contenido). El
+apartado viaja en el mensaje de usuario, nunca en el de sistema, y el núcleo
+rechaza la candidata cuya explicación lo invoca como fundamento.
+
+La entrega se defiende contra instrucciones embebidas con la lista única de
+patrones de `qtpillo_clasificador.instrucciones`: el adaptador escanea los
+`fragmento_snapshot`, el relato y los casos de referencia sin alterar lo
+entregado, registra en el evento el conteo y las referencias `(consulta_id,
+orden)` o el apartado —nunca el texto— y agrega el marcador
+`instruccion_embebida_descartada` a las `incertidumbres` de cada candidata. En los
+casos hay además una primera línea: el contrato cerrado rechaza el texto libre y
+el núcleo descarta y cuenta el resultado que traiga una instrucción. La
 respuesta se valida contra el contrato y su contenido se verifica por candidata:
 razonamiento interno, placa completa, dato personal o secreto descartan solo esa
 candidata con el motivo seguro `explicacion_con_contenido_no_seguro`; si no queda
 ninguna, el estado pasa a `fallida`. Timeout, transporte y HTTP 408/425/429/5xx
 admiten un único reintento con el mismo body y la misma traza; un rechazo
 permanente no se reintenta. La observabilidad expone versiones, latencias,
-intentos, conteos y usage numérico saneado, nunca contenido. La orquestación
-durable (registro, lease, token y pasos) vive en la operación descrita más abajo.
+intentos, conteos y usage numérico saneado, nunca contenido; la traza
+(`X-Request-ID`) y los tokens de la respuesta válida se persisten en
+`evaluaciones_normativas` al cerrar la evaluación. La orquestación durable
+(registro, lease, token y pasos) vive en la operación descrita más abajo.
 
 Comandos controlados del smoke:
 

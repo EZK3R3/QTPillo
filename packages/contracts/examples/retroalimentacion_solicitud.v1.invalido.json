@@ -1,0 +1,17 @@
+{
+  "value": {
+    "version": 1,
+    "reporte_id": "5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b",
+    "campo": "placa",
+    "objetivo_tipo": "vehiculo",
+    "objetivo_id": "0b6f8e1a-3c2d-4e5f-8a9b-1c2d3e4f5a6b",
+    "objetivo_clave": null,
+    "objetivo_evidencia_id": null,
+    "veredicto": "incorrecto",
+    "valor_corregido": { "placa": "abc-12d" },
+    "valor_sistema": { "placa": "ABC120" },
+    "fuente": "ocr",
+    "comentario": null,
+    "reemplaza_id": null
+  }
+}

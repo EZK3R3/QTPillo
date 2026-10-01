@@ -30,19 +30,24 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
   (↑/↓, j/k, Inicio/Fin, Enter). Se actualiza cada `environment.pollingMs` conservando la selección;
   el score se une desde `antifraude.scores` en el cliente. El resumen «El piloto en cifras» ya no vive aquí: el
   acceso a Métricas queda en la navegación del backoffice.
-- **Expediente** (`expediente.service.ts`; secciones en [`expediente/`](expediente/README.md)): cabecera (número con
-  copiar y «Verificar integridad», estado del personal, origen de la captura —galería = modo demo—, versión del
-  análisis, recibido y capturado con su desfase), resumen «en diez segundos» (qué se denuncia o se decidió, sobre qué
-  vehículo, con qué respaldo, qué te toca), índice de secciones, «Guía de este estado» (qué hacer, qué NO hacer,
-  siguiente paso, acciones y eventos esperados; plegable y recordada por sesión) con la guía completa en un diálogo
-  (`g`), y layout de dos columnas con la decisión fija abajo. `ExpedienteService.cargar` lee en paralelo, con el JWT
+- **Expediente** (`expediente.service.ts`; mesa de decisión en [`expediente/`](expediente/README.md), DA-82): vista
+  Simplificada (por defecto) o Detallada, guardada en `localStorage` (`qtpillo.backoffice.vista-expediente`); cabecera
+  en una línea (número con copiar, estado del personal, verificación pública como ícono, origen de la captura, ciudad,
+  tipo declarado y «recibido» como datos con ícono —el rótulo en el nombre accesible y el globo—, chip de desfase solo
+  si es anómalo y el control de la vista); en el primer pliegue la evidencia junto al panel de afirmaciones
+  (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia y pico y placa) con las alertas como chips;
+  debajo, siete apartados plegables con su resumen (guía del estado, infracción y contexto, vehículo, evaluación y
+  metadatos, análisis y custodia, decisiones, retroalimentación; atajos `1`–`7`, `e` para todos, `v` para la vista) y
+  la decisión fija abajo en una fila. La Detallada abre todos los apartados y suma «el caso en diez segundos»; al
+  imprimir se abren todos. La guía completa sigue en su diálogo (`g`). `ExpedienteService.cargar` lee en paralelo, con el JWT
   del validador, el reporte (`metadatos_captura`, tap), las evidencias (EXIF saneado, dimensiones, C2PA), la cadena
   (`payload`, `firma`, `clave_firma_id`), las corridas y etapas de `analisis`, `contexto_reporte`, NeuroCNT (ejecución,
   hechos visuales con sus regiones y `clasificacion_hechos`), `claves_firma`, el catálogo oficial de los códigos
   propuestos o confirmados (con `valores_comparendo` y `parametros_anuales`) y, si hay C.14 o dígito del motor, las
   reglas de pico y placa; cada lectura accesoria degrada a «no disponible». Las coordenadas solo se usan para la
   distancia entre el GPS del EXIF y la ubicación: no salen del servicio.
-  - `qx-evidence-viewer`: pestaña «redactada» por defecto; «original» deshabilitada para el validador
+  - `qx-evidence-viewer` (una barra con pestañas y herramientas sobre la imagen; capas, hallazgos —en móvil plegados
+    bajo «Capas y hallazgos», `btn-capas-hallazgos`— y el aviso del original debajo; altura del visor por `--qx-visor-alto`): pestaña «redactada» por defecto; «original» deshabilitada para el validador
     («Ver el original requiere la API de custodia y es solo administración con motivo») y habilitada solo
     para administración con `PUBLIC_API_URL`: al activarla, `motivo-original.component.ts`
     (`dialogo-motivo-original`, tres motivos del contrato y confirmación) y `EvidenciaOriginalService.abrirOriginal`
@@ -84,8 +89,13 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
     terminó sin resultado; «No pudimos consultar la lectura de placa en este momento» si falló la consulta. El estado
     «ilegible» no sale del flujo automático. El autor se
     muestra como «ciudadano»; su id no sale del servicio.
-- **Decisión** (`decision.logica.ts`, `decision.service.ts`, [`decision/`](decision/README.md)): cuatro acciones
-  con el mismo peso; aprobar exige código, literal (si el código tiene literales) y la casilla «Confirmo el
+- **Decisión** (`decision.logica.ts`, `decision.service.ts`, [`decision/`](decision/README.md)): barra compacta de
+  una fila con los avisos como chips cortos («Regla sin cotejar» con su explicación en el globo, reporte propio, estado
+  sin decisiones) y cuatro acciones con el mismo peso; en móvil (< 768 px) la barra mide menos de 80 px y «Decidir»
+  (`btn-decidir-movil`) abre la hoja inferior `qx-hoja-decision` (`hoja-decision`, `btn-hoja-<aprobar|rechazar|devolver|duplicado>`,
+  `btn-cerrar-hoja-decision`; diálogo de la CDK anclado abajo, foco atrapado) cuya elección prepara el formulario en la
+  barra; el formulario trae «Cancelar» (`btn-cancelar-decision`) y, al aprobar con la regla sin cotejar,
+  `nota-regla-sin-cotejar`; aprobar exige código, literal (si el código tiene literales) y la casilla «Confirmo el
   código y el literal»; rechazar/devolver exigen categoría; duplicado exige el expediente original; motivo de
   10 a 2000 caracteres; `score_id = reportes.score_vigente_id`. Las cuatro acciones son `qx-boton bloque` (mismo
   componente con tooltip accesible) y siguen visibles aunque estén bloqueadas: si el estado no admite una acción

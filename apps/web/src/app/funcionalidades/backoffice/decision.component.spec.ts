@@ -1,12 +1,13 @@
 import { Dialog } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
-import { of } from 'rxjs';
+import { of, type Observable } from 'rxjs';
 import { vi } from 'vitest';
 
 import { MENSAJE_FALTAN_OBLIGATORIOS } from '../../compartido/ui/boton.component';
 import { AVISO_SIN_FIRMA, DecisionComponent, type DecisionRegistradaEvento } from './decision.component';
 import { ErrorDecisionRegistrada, type ContextoDecision } from './decision.logica';
+import { HojaDecisionComponent, type DatosHojaDecision } from './decision/hoja-decision.component';
 import type { ResultadoDecision, ViaDecision } from './decision/puerto-decision';
 import { DecisionService } from './servicios/decision.service';
 
@@ -50,7 +51,7 @@ async function montar(contexto: ContextoDecision = CONTEXTO, opciones: { via?: V
     buscarPorExpediente: vi.fn(async () => null),
     registrar: vi.fn(opciones.registrar ?? (async () => SIN_FIRMA)),
   };
-  const dialog = { open: vi.fn(() => ({ closed: of(true) })), openDialogs: [] as unknown[] };
+  const dialog = { open: vi.fn<(componente?: unknown, opciones?: unknown) => { closed: Observable<unknown> }>(() => ({ closed: of(true) })), openDialogs: [] as unknown[] };
   TestBed.configureTestingModule({
     providers: [
       { provide: DecisionService, useValue: servicio },
@@ -375,5 +376,76 @@ describe('DecisionComponent', () => {
     expect(porTestid('aviso-sin-firma')).toBeNull();
     expect(registradas).toEqual([]);
     expect(porTestid('formulario-decision')).not.toBeNull();
+  });
+
+  describe('barra compacta y hoja móvil (DA-82)', () => {
+    it('avisos como chips cortos en la fila: «Regla sin cotejar» con su explicación completa en el globo', async () => {
+      const { fixture, porTestid, refrescar, raiz } = await montar();
+      fixture.componentRef.setInput('reglaSinCotejar', true);
+      await refrescar();
+      const chip = porTestid('aviso-regla-sin-cotejar');
+      expect(chip?.closest('.cabecera')).not.toBeNull();
+      expect(chip?.textContent).toContain('Regla sin cotejar');
+      const globo = raiz.querySelector<HTMLElement>(`#${chip?.getAttribute('aria-describedby') ?? ''}`);
+      expect(globo?.getAttribute('role')).toBe('tooltip');
+      expect(globo?.textContent).toContain('coteja la norma antes de aprobar');
+      // Al preparar «Aprobar» la nota completa vuelve dentro del formulario.
+      porTestid<HTMLButtonElement>('btn-aprobar')?.click();
+      await refrescar();
+      expect(porTestid('nota-regla-sin-cotejar')?.textContent).toContain('Ninguna sanción automática');
+      expect(porTestid('aviso-regla-sin-cotejar')).not.toBeNull();
+    });
+
+    it('«Decidir» abre la hoja con las cuatro acciones y elegir una prepara el formulario en la barra', async () => {
+      const { porTestid, refrescar, dialog } = await montar();
+      dialog.open.mockReturnValueOnce({ closed: of('rechazar') });
+      porTestid<HTMLButtonElement>('btn-decidir-movil')?.click();
+      await refrescar();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+      const [componente, opciones] = dialog.open.mock.calls[0] as unknown as [unknown, { data: DatosHojaDecision; positionStrategy?: unknown; ariaLabelledBy?: string }];
+      expect(componente).toBe(HojaDecisionComponent);
+      expect(opciones.data.acciones.map((a) => [a.accion, a.bloqueada])).toEqual([
+        ['aprobar', false],
+        ['rechazar', false],
+        ['devolver', false],
+        ['marcar_duplicado', false],
+      ]);
+      expect(opciones.positionStrategy).toBeTruthy();
+      expect(opciones.ariaLabelledBy).toBe('qx-hoja-decision-titulo');
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(porTestid('select-categoria')).not.toBeNull();
+      });
+      expect(porTestid('btn-decidir-movil')?.textContent).toContain('Cambiar acción');
+    });
+
+    it('cerrar la hoja sin elegir no prepara nada', async () => {
+      const { porTestid, refrescar, dialog } = await montar();
+      dialog.open.mockReturnValueOnce({ closed: of(undefined) });
+      porTestid<HTMLButtonElement>('btn-decidir-movil')?.click();
+      await refrescar();
+      await new Promise((r) => setTimeout(r, 10));
+      await refrescar();
+      expect(porTestid('formulario-decision')).toBeNull();
+    });
+
+    it('sin acciones posibles «Decidir» queda bloqueado con su motivo y la hoja nunca se abre', async () => {
+      const { porTestid, dialog } = await montar({ ...CONTEXTO, esPropio: true });
+      expect(porTestid<HTMLButtonElement>('btn-decidir-movil')?.disabled).toBe(true);
+      expect(porTestid('btn-decidir-movil-motivo')?.textContent).toContain('No puedes decidir sobre un reporte que tú mismo creaste.');
+      expect(porTestid('aviso-reporte-propio')?.textContent).toContain('Reporte propio');
+      expect(dialog.open).not.toHaveBeenCalled();
+    });
+
+    it('«Cancelar» cierra el formulario sin registrar nada', async () => {
+      const { porTestid, refrescar, servicio } = await montar();
+      porTestid<HTMLButtonElement>('btn-devolver')?.click();
+      await refrescar();
+      expect(porTestid('formulario-decision')).not.toBeNull();
+      porTestid<HTMLButtonElement>('btn-cancelar-decision')?.click();
+      await refrescar();
+      expect(porTestid('formulario-decision')).toBeNull();
+      expect(servicio.registrar).not.toHaveBeenCalled();
+    });
   });
 });

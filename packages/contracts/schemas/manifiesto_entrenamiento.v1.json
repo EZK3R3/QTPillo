@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/manifiesto_entrenamiento.v1.json",
+  "title": "manifiesto_entrenamiento.v1",
+  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 119). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "creado_en", "herramienta_version", "contrato_caso", "huella_sal", "casos", "totales"],
+  "properties": {
+    "schema_version": { "const": "manifiesto_entrenamiento.v1" },
+    "creado_en": { "type": "string", "minLength": 20, "maxLength": 40, "format": "date-time" },
+    "herramienta_version": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-zA-Z0-9_.:/-]{1,120}$" },
+    "contrato_caso": { "const": "caso_entrenamiento.v1" },
+    "huella_sal": { "type": "string", "minLength": 16, "maxLength": 16, "pattern": "^[0-9a-f]{16}$" },
+    "casos": {
+      "description": "Ordenados por clave, sin repetirla.",
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clave", "sha256", "nivel", "fotos"],
+        "properties": {
+          "clave": { "type": "string", "minLength": 78, "maxLength": 78, "pattern": "^casos/v1/[0-9a-f]{64}[.]json$" },
+          "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+          "nivel": { "type": "string", "enum": ["completo", "reducido"] },
+          "fotos": { "type": "integer", "minimum": 0, "maximum": 3 }
+        },
+        "allOf": [
+          {
+            "if": { "required": ["nivel"], "properties": { "nivel": { "const": "reducido" } } },
+            "then": { "properties": { "fotos": { "const": 0 } } },
+            "else": { "properties": { "fotos": { "minimum": 1 } } }
+          }
+        ]
+      }
+    },
+    "totales": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["casos_subidos", "casos_sin_cambios", "casos_con_error", "fotos_subidas", "fotos_borradas", "retiros_total", "retiros_fotos"],
+      "properties": {
+        "casos_subidos": { "$ref": "#/$defs/conteo" },
+        "casos_sin_cambios": { "$ref": "#/$defs/conteo" },
+        "casos_con_error": { "$ref": "#/$defs/conteo" },
+        "fotos_subidas": { "$ref": "#/$defs/conteo" },
+        "fotos_borradas": { "$ref": "#/$defs/conteo" },
+        "retiros_total": { "$ref": "#/$defs/conteo" },
+        "retiros_fotos": { "$ref": "#/$defs/conteo" }
+      }
+    }
+  },
+  "$defs": {
+    "conteo": { "type": "integer", "minimum": 0 }
+  }
+}

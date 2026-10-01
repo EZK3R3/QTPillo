@@ -152,10 +152,12 @@ def recibir_original(
 
 
 def argumentos_crear_reporte(cuerpo: IngestaReporteV1, evidencias: Sequence[dict[str, object]]) -> dict[str, object]:
-    """Mapeo 1:1 de `ingesta_reporte.v1` a los 15 argumentos `p_*` de `crear_reporte`; los opcionales solo si vienen.
+    """Mapeo 1:1 de `ingesta_reporte.v1` a los 16 argumentos `p_*` de `crear_reporte`; los opcionales solo si vienen.
 
     `p_metadatos_captura` viaja sin claves nulas: el CHECK de la base valida la copia literal de `metadatos_captura.v1`,
     que no admite `null` en ningún campo opcional (una clave `camara: null` rompería la regla vía ⇔ camara/archivo).
+    `p_excluir_fotos_entrenamiento` viaja solo cuando la persona excluyó sus fotos (`true`): ausente y `false` equivalen
+    al `default false` de la base (DA-88).
     """
     argumentos: dict[str, object] = {
         "p_reporte_id": cuerpo.reporte_id,
@@ -179,6 +181,8 @@ def argumentos_crear_reporte(cuerpo: IngestaReporteV1, evidencias: Sequence[dict
         ),
     }
     argumentos.update({clave: valor for clave, valor in opcionales.items() if valor is not None})
+    if cuerpo.excluir_fotos_entrenamiento is True:
+        argumentos["p_excluir_fotos_entrenamiento"] = True
     return argumentos
 
 

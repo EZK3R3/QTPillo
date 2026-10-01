@@ -62,6 +62,7 @@ def test_recibo_valido_llama_crear_reporte_con_los_argumentos_p_y_el_sha256_del_
         "p_fingerprint_dispositivo",
         "p_reporte_externo_id",
         "p_metadatos_captura",
+        "p_excluir_fotos_entrenamiento",
     ):
         assert ausente not in argumentos
     assert auditor.acciones() == ["api.reporte_ingerido"]
@@ -89,6 +90,18 @@ def test_los_opcionales_presentes_se_mapean_a_sus_p(ingerir, repo) -> None:
     assert argumentos["p_cliente_version"] == "1.4.0"
     assert argumentos["p_fingerprint_dispositivo"] == "ab" * 8
     assert argumentos["p_reporte_externo_id"] == "SSDD-77"
+
+
+def test_fotos_excluidas_del_entrenamiento_viajan_como_p_excluir_fotos_entrenamiento(ingerir, repo) -> None:
+    ingerir(d.cuerpo_ingesta() | {"excluir_fotos_entrenamiento": True})
+    assert repo.llamadas[0][2]["p_excluir_fotos_entrenamiento"] is True
+
+
+def test_sin_exclusion_o_con_false_no_se_envia_el_parametro_y_rige_el_default_de_la_base(ingerir, repo) -> None:
+    ingerir(d.cuerpo_ingesta() | {"excluir_fotos_entrenamiento": False})
+    ingerir(d.cuerpo_ingesta())
+    assert all("p_excluir_fotos_entrenamiento" not in llamada[2] for llamada in repo.llamadas)
+    assert len(repo.llamadas) == 2
 
 
 def test_tres_evidencias_casan_con_sus_recibos_por_ruta_sin_importar_el_orden(ingerir, repo, recibos) -> None:

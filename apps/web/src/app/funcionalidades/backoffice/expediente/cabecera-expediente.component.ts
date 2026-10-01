@@ -1,150 +1,166 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 
+import { ControlSegmentadoComponent, type OpcionSegmentada } from '../../../compartido/ui/control-segmentado.component';
 import { CopiarTextoComponent } from '../../../compartido/ui/copiar-texto.component';
-import { formatearFechaHora, formatearNumero } from '../../../compartido/ui/formato-es-co';
+import { DatoIconoComponent } from '../../../compartido/ui/dato-icono.component';
+import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
+import {
+  qxAviso,
+  qxCamara,
+  qxCiudad,
+  qxGaleria,
+  qxReloj,
+  qxUsuario,
+  qxVehiculo,
+  qxVerificar,
+  qxVistaDetallada,
+  qxVistaSimplificada,
+} from '../../../compartido/ui/iconos-expediente';
 import { EstadoChipComponent } from '../estado-chip.component';
 import type { ReporteExpediente } from '../servicios/expediente.service';
-import { desfaseCaptura, origenCaptura } from './resumen.logica';
+import { desfaseCaptura, detalleRecibido, etiquetaChipDesfase, origenCaptura, tiempoRelativo } from './resumen.logica';
 import { ETIQUETA_FAMILIA, familiaVehiculo } from './vehiculo.logica';
-import { qxCamara, qxGaleria, qxVerificar } from '../../../compartido/ui/iconos-expediente';
+import { ETIQUETA_VISTA, type ModoVista } from './vista-expediente.service';
+
+const OPCIONES_VISTA: readonly OpcionSegmentada[] = [
+  { valor: 'simplificada', etiqueta: ETIQUETA_VISTA.simplificada, icono: qxVistaSimplificada },
+  { valor: 'detallada', etiqueta: ETIQUETA_VISTA.detallada, icono: qxVistaDetallada },
+];
 
 /**
- * Cabecera del expediente (T14): número en mono con copiar, estado con la etiqueta del personal, origen de la captura
- * (galería = modo demo, con insignia), versión del análisis y los tiempos: recibido por el sistema (probatorio) y la
- * fecha indicada por el dispositivo (señal) con su desfase, que resalta como hecho propio cuando es anómalo. La
- * verificación pública de este caso vive en la propia fila de identidad/estado, pegada a la derecha, con etiqueta
- * corta y el texto completo a demanda (hover y foco) más nombre accesible (CA-expediente-detalle-compacto): el
- * regreso a la bandeja vive en la subnavegación. El autor es siempre «ciudadano». Un escenario de demostración se
- * nombra «Caso de demostración», nunca por su fixture técnico.
+ * Cabecera del expediente en una línea desde 1024 px (DA-82): número en mono con copiar, estado del personal, origen
+ * de la captura (galería = modo demo, con insignia), ciudad, tipo declarado y cuánto hace que el sistema lo recibió
+ * —datos con ícono y sin rótulo visible: el rótulo queda en el nombre accesible y en el globo, y el de «recibido» trae
+ * las fechas completas (recibido por el sistema, probatorio, y la indicada por el dispositivo, una señal)—, el chip de
+ * desfase solo si es anómalo, la verificación pública como ícono y el control de la vista. En la vista Detallada suma
+ * la versión del análisis y el autor, siempre «ciudadano». Un escenario de demostración se nombra «Caso de
+ * demostración», nunca por su fixture técnico.
  */
 @Component({
   selector: 'qx-cabecera-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, CopiarTextoComponent, EstadoChipComponent],
-  viewProviders: [provideIcons({ qxCamara, qxGaleria, qxVerificar })],
+  imports: [RouterLink, NgIcon, CopiarTextoComponent, EstadoChipComponent, DatoIconoComponent, ControlSegmentadoComponent],
+  viewProviders: [provideIcons({ qxVerificar, qxAviso })],
   host: { 'data-testid': 'expediente-cabecera' },
   template: `
     <div class="fila">
-      <h1 class="titulo">
-        <span class="mono" data-testid="cabecera-numero">{{ reporte().numeroExpediente ?? 'Sin expediente' }}</span>
-      </h1>
-      @if (reporte().numeroExpediente; as numero) {
-        <qx-copiar-texto [valor]="numero" [compacto]="true" testid="btn-copiar-expediente-cabecera" />
-      }
-      <qx-estado-chip [estado]="reporte().estado" />
-      <span class="insignia" [attr.data-demo]="origen().demo ? 'true' : null" data-testid="cabecera-origen">
-        <ng-icon [name]="origen().demo ? 'qxGaleria' : 'qxCamara'" size="16" strokeWidth="1.5" aria-hidden="true" />
-        {{ origen().etiqueta }}
-      </span>
-      @if (version() !== null) {
-        <span class="insignia" data-testid="cabecera-version">Análisis actual · versión {{ version() }}</span>
-      }
-      @if (origen().escenario) {
-        <span class="insignia" data-demo="true" data-testid="cabecera-demo">Caso de demostración</span>
-      }
-      @if (reporte().numeroExpediente; as numero) {
-        <!-- CA-expediente-detalle-compacto T1: la verificación vive en la fila de identidad/estado, a la derecha;
-             etiqueta corta visible y el texto completo como nombre accesible + tooltip en hover y en foco. -->
-        <span class="verificacion">
+      <div class="identidad">
+        <h1 class="titulo">
+          <span class="mono" data-testid="cabecera-numero">{{ reporte().numeroExpediente ?? 'Sin expediente' }}</span>
+        </h1>
+        @if (reporte().numeroExpediente; as numero) {
+          <qx-copiar-texto [valor]="numero" [compacto]="true" testid="btn-copiar-expediente-cabecera" />
+        }
+        <qx-estado-chip [estado]="reporte().estado" />
+        @if (reporte().numeroExpediente; as numero) {
           <a
             class="verificar"
             [routerLink]="['/backoffice/verificar', numero]"
             data-testid="lnk-verificar-cabecera"
             aria-label="Ver verificación pública de este expediente"
             aria-describedby="tooltip-verificacion-fila"
-            title="Ver verificación pública de este expediente"
           >
-            <ng-icon name="qxVerificar" size="16" strokeWidth="1.5" aria-hidden="true" /> Verificación pública
+            <ng-icon name="qxVerificar" size="18" strokeWidth="1.5" aria-hidden="true" />
+            <span id="tooltip-verificacion-fila" role="tooltip" class="tooltip">Ver verificación pública de este expediente</span>
           </a>
-          <span id="tooltip-verificacion-fila" role="tooltip" class="tooltip">Ver verificación pública de este expediente</span>
+        }
+      </div>
+      <div class="datos">
+        <span class="origen" [attr.data-demo]="origen().demo ? 'true' : null" data-testid="cabecera-origen">
+          <qx-dato-icono [icono]="origen().demo ? iconoGaleria : iconoCamara" rotulo="Origen de la captura" [valor]="origen().etiqueta" [tono]="origen().demo ? 'aviso' : 'neutro'" [soloIconoEnMovil]="true" />
         </span>
-      }
+        @if (origen().escenario) {
+          <span class="insignia" data-demo="true" data-testid="cabecera-demo">Caso de demostración</span>
+        }
+        <qx-dato-icono [icono]="iconoCiudad" rotulo="Ciudad" [valor]="reporte().ciudad ?? 'Fuera de las ciudades activas'" testid="dato-ciudad" />
+        <qx-dato-icono [icono]="iconoVehiculo" rotulo="Tipo declarado" [valor]="tipo()" testid="dato-tipo-declarado" />
+        <qx-dato-icono [icono]="iconoReloj" rotulo="Recibido" [valor]="recibido()" [detalle]="detalleRecibido()" testid="dato-recibido" />
+        @if (chipDesfase(); as chip) {
+          <span class="chip-desfase" [attr.data-tono]="desfase().tono" data-testid="chip-desfase" [title]="desfase().texto">
+            <ng-icon name="qxAviso" size="14" strokeWidth="1.5" aria-hidden="true" />{{ chip }}
+            <span class="qx-visually-hidden">: {{ desfase().texto }}</span>
+          </span>
+        }
+        @if (detallada()) {
+          @if (version() !== null) {
+            <span class="insignia" data-testid="cabecera-version">Análisis actual · versión {{ version() }}</span>
+          }
+          <qx-dato-icono [icono]="iconoUsuario" rotulo="Autor" valor="ciudadano" testid="dato-autor" />
+        }
+      </div>
+      <qx-control-segmentado class="vista" clave="vista" etiqueta="Vista del expediente" [opciones]="opcionesVista" [valor]="modo()" (valorChange)="cambiarVista($event)" />
     </div>
     @if (origen().incoherente) {
       <p class="alerta" role="alert">La vía declarada en los metadatos no corresponde al origen registrado. Revisa la captura antes de decidir.</p>
     }
-    <dl class="datos">
-      <div class="hito">
-        <dt>Recibido por el sistema</dt>
-        <dd><time [attr.datetime]="reporte().recibidoEn">{{ fecha(reporte().recibidoEn) }}</time></dd>
-      </div>
-      <div class="hito">
-        <dt>Fecha indicada por el dispositivo</dt>
-        <dd>
-          {{ reporte().capturadoEn ? fecha(reporte().capturadoEn) : '—' }}
-          <span class="desfase" [attr.data-tono]="desfase().tono" data-testid="cabecera-desfase">{{ desfase().texto }}</span>
-        </dd>
-      </div>
-      <div class="dato">
-        <dt>Ciudad</dt>
-        <dd>{{ reporte().ciudad ?? 'Fuera de las ciudades activas' }}</dd>
-      </div>
-      <div class="dato">
-        <dt>Tipo declarado</dt>
-        <dd>{{ tipo() }}</dd>
-      </div>
-      <div class="menor">
-        <dt>Margen de precisión de la ubicación</dt>
-        <dd>{{ reporte().precisionGpsM !== null ? '± ' + fmt(reporte().precisionGpsM, 0) + ' m' : '—' }}</dd>
-      </div>
-      <div class="menor">
-        <dt>Autor</dt>
-        <dd>ciudadano</dd>
-      </div>
-    </dl>
   `,
   styles: `
-    /* CA-expediente-jerarquia-visual: tamaño real de jerarquía (no ahorro de scroll). */
-    :host { display: flex; flex-direction: column; gap: var(--qx-space-1); margin-bottom: var(--qx-space-3); }
-    .fila { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-1) var(--qx-space-3); }
-    .titulo { margin: 0; font-size: 21px; /* CA-expediente-jerarquia-visual */ line-height: 1.25; }
+    :host { display: flex; flex-direction: column; gap: var(--qx-space-1); margin-bottom: var(--qx-space-1); }
+    .fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-1) var(--qx-space-3); }
+    .identidad, .datos { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-1) var(--qx-space-2); min-width: 0; }
+    .titulo { margin: 0; font-size: 20px; line-height: 1.25; }
     .mono { font-family: var(--qx-font-mono); }
-    qx-copiar-texto, qx-estado-chip { font-size: 15px; /* CA-expediente-jerarquia-visual */ }
-    /* T1: la verificación cierra la fila y se pega a la derecha sin mezclarse con «Verificar» de la navegación. */
-    .verificacion { position: relative; display: inline-flex; margin-left: auto; }
-    .verificar { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; font-size: var(--qx-size-sm); color: var(--qx-text-link); }
+    .vista { margin-left: auto; }
+    .verificar { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; border-radius: var(--qx-radius-sm); color: var(--qx-text-link); }
+    .verificar:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); }
     .tooltip {
-      position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; margin: 0; padding: 2px var(--qx-space-2);
-      border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg-subtle);
-      color: var(--qx-text-body); font-size: var(--qx-size-xs); white-space: nowrap; opacity: 0; visibility: hidden;
+      display: none; position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; padding: 2px var(--qx-space-2); border: 1px solid var(--qx-border-soft);
+      border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); box-shadow: var(--qx-shadow-2);
+      font-size: var(--qx-size-xs); white-space: nowrap; pointer-events: none;
     }
-    /* El texto completo aparece al pasar el mouse y al enfocar con teclado, nunca solo con el title nativo. */
-    .verificar:hover + .tooltip, .verificar:focus-visible + .tooltip { opacity: 1; visibility: visible; }
+    .verificar:hover .tooltip, .verificar:focus-visible .tooltip { display: block; }
     .insignia {
-      display: inline-flex; align-items: center; gap: 4px; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill);
-      background: var(--qx-bg-subtle); border: 1px solid var(--qx-border-soft); color: var(--qx-text-body); font-size: var(--qx-size-xs);
-      font-weight: var(--qx-weight-bold);
+      display: inline-flex; align-items: center; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill);
+      border: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); color: var(--qx-text-body); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold);
     }
     .insignia[data-demo] { background: var(--qx-warning-bg); border-color: var(--qx-warning-fill); color: var(--qx-warning); }
+    .origen { display: inline-flex; }
+    .origen[data-demo] { padding: 0 2px; border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); }
+    .chip-desfase {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill);
+      font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold);
+    }
+    .chip-desfase[data-tono='aviso'] { background: var(--qx-warning-bg); color: var(--qx-warning); }
+    .chip-desfase[data-tono='alarma'] { background: var(--qx-danger-bg); color: var(--qx-danger); }
     .alerta { margin: 0; color: var(--qx-danger); font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold); }
-    .datos { display: flex; flex-wrap: wrap; gap: var(--qx-space-1) var(--qx-space-5); margin: 0; font-size: 14px; /* CA-expediente-jerarquia-visual */ }
-    .datos div { display: flex; flex-direction: column; }
-    dt { color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
-    dd { margin: 0; color: var(--qx-text); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--qx-space-2); }
-    .hito dd { font-size: 16px; /* CA-expediente-jerarquia-visual */ }
-    .menor dt, .menor dd { font-size: 12px; /* CA-expediente-jerarquia-visual */ }
-    .desfase { font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
-    /* El desfase anómalo se lee como hecho propio, en línea legible. */
-    .desfase[data-tono='aviso'], .desfase[data-tono='alarma'] { flex-basis: 100%; font-size: 14px; /* CA-expediente-jerarquia-visual */ }
-    .desfase[data-tono='aviso'] { color: var(--qx-warning); font-weight: var(--qx-weight-bold); }
-    .desfase[data-tono='alarma'] { color: var(--qx-danger); font-weight: var(--qx-weight-bold); }
-    @media (max-width: 767.98px) { .volver, .verificar { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); } }
+    @media (max-width: 767.98px) {
+      .titulo { font-size: 17px; }
+      .identidad { flex: 1 1 100%; }
+      .verificar { min-width: var(--qx-tap-min); min-height: var(--qx-tap-min); }
+      .datos { flex: 1 1 0; gap: 0 2px; }
+    }
   `,
 })
 export class CabeceraExpedienteComponent {
   readonly reporte = input.required<ReporteExpediente>();
   /** Versión de la corrida vigente, o `null` sin corridas visibles. */
   readonly version = input<number | null>(null);
+  readonly modo = input<ModoVista>('simplificada');
+  readonly modoCambio = output<ModoVista>();
 
-  protected readonly fecha = formatearFechaHora;
-  protected readonly fmt = formatearNumero;
+  protected readonly opcionesVista = OPCIONES_VISTA;
+  protected readonly iconoCamara = qxCamara;
+  protected readonly iconoGaleria = qxGaleria;
+  protected readonly iconoCiudad = qxCiudad;
+  protected readonly iconoVehiculo = qxVehiculo;
+  protected readonly iconoReloj = qxReloj;
+  protected readonly iconoUsuario = qxUsuario;
+
+  protected readonly detallada = computed(() => this.modo() === 'detallada');
   protected readonly desfase = computed(() => desfaseCaptura(this.reporte().capturadoEn, this.reporte().recibidoEn));
+  protected readonly chipDesfase = computed(() => etiquetaChipDesfase(this.desfase()));
   protected readonly origen = computed(() => origenCaptura(this.reporte().origenCaptura, this.reporte().metadatos));
+  protected readonly recibido = computed(() => tiempoRelativo(this.reporte().recibidoEn) ?? formatearFechaHora(this.reporte().recibidoEn));
+  protected readonly detalleRecibido = computed(() => detalleRecibido(this.reporte().recibidoEn, this.reporte().capturadoEn, formatearFechaHora));
   protected readonly tipo = computed(() => {
     const t = this.reporte().tipoDeclarado;
     const f = familiaVehiculo(t);
-    return t ? (f ? `${ETIQUETA_FAMILIA[f]}${t === 'taxi' ? ' (taxi)' : ''}` : t) : '—';
+    return t ? (f ? `${ETIQUETA_FAMILIA[f]}${t === 'taxi' ? ' (taxi)' : ''}` : t) : 'Sin declarar';
   });
+
+  protected cambiarVista(valor: string): void {
+    if (valor === 'simplificada' || valor === 'detallada') this.modoCambio.emit(valor);
+  }
 }

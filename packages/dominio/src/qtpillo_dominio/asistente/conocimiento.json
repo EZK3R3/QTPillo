@@ -1,5 +1,5 @@
 {
-  "version": "2026-09-29",
+  "version": "2026-10-01",
   "rutas": [
     {
       "ruta": "/",
@@ -409,7 +409,7 @@
         "aviso legal",
         "permiso de datos"
       ],
-      "contenido": "Antes de tu primer reporte, QTPillo te muestra un aviso.\n\n- El aviso explica qué datos usamos y para qué.\n- Si estás de acuerdo, tocas «Acepto y continúo».\n- Abrir la aplicación o no responder no cuenta como aceptación.\n- Solo te mostramos el aviso otra vez si cambia. Si cambia, lo aceptas de nuevo para enviar lo que tengas guardado.\n- El aviso tiene una huella: un código que permite comprobar que el texto que aceptas es exactamente el publicado.\n\nPuedes consultar la información pública sin aceptar nada, por ejemplo el catálogo de infracciones o la verificación de un expediente.",
+      "contenido": "Antes de tu primer reporte, QTPillo te muestra un aviso.\n\n- El aviso explica qué datos usamos y para qué.\n- Si estás de acuerdo, tocas «Acepto y continúo».\n- En el aviso puedes marcar «Excluir mis fotos del entrenamiento». Es opcional: reportas igual.\n- Abrir la aplicación o no responder no cuenta como aceptación.\n- Solo te mostramos el aviso otra vez si cambia. Si cambia, lo aceptas de nuevo para enviar lo que tengas guardado.\n- El aviso tiene una huella: un código que permite comprobar que el texto que aceptas es exactamente el publicado.\n\nPuedes consultar la información pública sin aceptar nada, por ejemplo el catálogo de infracciones o la verificación de un expediente.",
       "enlaces": [
         "/reportar",
         "/privacidad/politica",
@@ -572,11 +572,10 @@
         "algoritmo",
         "automático",
         "máquina",
-        "entrenar",
         "propuesta",
         "sanciona"
       ],
-      "contenido": "La inteligencia artificial ayuda. Ninguna infracción se aprueba sin que una persona la revise.\n\nQué hace:\n\n- Propone qué infracción podría ser, con los códigos oficiales de la Resolución 3027 de 2010, y explica por qué.\n- Para proponer el código usa la foto difuminada: los rostros y las placas de otras personas no se ven.\n- Ayuda a revisar las fotos, junto con otras comprobaciones automáticas.\n\nQué no hace:\n\n- No aprueba reportes ni pone multas.\n- No reemplaza a la persona que revisa. Su propuesta es una ayuda para esa revisión.\n- No te acusa. «No verificable» significa que la evidencia no alcanzó para comprobarla.\n\nNo usamos tus fotos para entrenar modelos de inteligencia artificial.",
+      "contenido": "La inteligencia artificial ayuda. Ninguna infracción se aprueba sin que una persona la revise.\n\nQué hace:\n\n- Propone qué infracción podría ser, con los códigos oficiales de la Resolución 3027 de 2010, y explica por qué.\n- Para proponer el código usa la foto difuminada: los rostros y las placas de otras personas no se ven.\n- Ayuda a revisar las fotos, junto con otras comprobaciones automáticas.\n\nQué no hace:\n\n- No aprueba reportes ni pone multas.\n- No reemplaza a la persona que revisa. Su propuesta es una ayuda para esa revisión.\n- No te acusa. «No verificable» significa que la evidencia no alcanzó para comprobarla.\n\nCon el aviso de datos vigente, las fotos difuminadas, la placa y las correcciones de las personas que revisan también sirven para evaluar y mejorar la precisión del sistema. Puedes excluir tus fotos al reportar o después, desde [Mis reportes](/mis-reportes).",
       "enlaces": [
         "/infracciones/transparencia",
         "/transparencia"
@@ -1063,7 +1062,7 @@
         "foto original",
         "mis fotos"
       ],
-      "contenido": "Tus fotos no se publican.\n\n- Las ven las personas autorizadas que revisan los reportes.\n- Las ven con las caras y las placas de otras personas borrosas.\n- No ven tu nombre ni tu correo.\n- En casos justificados, la administración puede ver la foto original. Debe indicar el motivo y ese acceso queda registrado.\n- El sistema de inteligencia artificial también analiza las fotos.\n- La verificación pública no muestra fotos ni datos personales.\n\nLas fotos originales se borran 90 días después de la decisión final.\n\nTus fotos siguen siendo tuyas. Solo autorizas su uso para tramitar tu reporte, verificarlo y producir estadísticas sin datos personales.",
+      "contenido": "Tus fotos no se publican.\n\n- Las ven las personas autorizadas que revisan los reportes.\n- Las ven con las caras y las placas de otras personas borrosas.\n- No ven tu nombre ni tu correo.\n- En casos justificados, la administración puede ver la foto original. Debe indicar el motivo y ese acceso queda registrado.\n- El sistema de inteligencia artificial también analiza las fotos.\n- La verificación pública no muestra fotos ni datos personales.\n\nLas fotos originales se borran 90 días después de la decisión final.\n\nTus fotos siguen siendo tuyas. Autorizas su uso para tramitar tu reporte, verificarlo, producir estadísticas sin datos personales y, salvo que las excluyas, mejorar la precisión del sistema con las fotos difuminadas.",
       "enlaces": [
         "/infracciones/transparencia",
         "/privacidad/politica"
@@ -1076,6 +1075,39 @@
         "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
         "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
         "apps/web/src/app/funcionalidades/legal/contenido/derechos-autor.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "privacidad.entrenamiento",
+      "titulo": "Tus fotos y la mejora del sistema",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "entrenar",
+        "entrenamiento",
+        "entrenan",
+        "excluir mis fotos",
+        "excluir",
+        "mejorar el sistema",
+        "aprende",
+        "dataset",
+        "datos de entrenamiento",
+        "cloudflare",
+        "usan mis fotos"
+      ],
+      "contenido": "Con el aviso de datos vigente, QTPillo usa los reportes para evaluar y mejorar la precisión del sistema: las fotos con las caras y las placas de otras personas borrosas, la placa, los datos del reporte, las decisiones y las correcciones de las personas que revisan.\n\nLo que nunca se usa:\n\n- La foto original.\n- La ubicación exacta: a lo sumo, la comuna o el barrio.\n- Tu descripción ni los comentarios de las personas que revisan.\n- Tu nombre, tu correo o un dato que te identifique: cada caso se guarda con un código que no lleva a ti.\n\nSi no quieres que se usen tus fotos:\n\n- Al reportar, marca «Excluir mis fotos del entrenamiento» en el aviso de datos. Puedes cambiarlo en la revisión, antes de enviar.\n- Después, abre el reporte en [Mis reportes](/mis-reportes) y toca «Excluir mis fotos del entrenamiento». La exclusión no se puede deshacer.\n\nSi excluyes tus fotos, el reporte solo aporta datos, sin fotos ni placa. Lo mismo pasa con los reportes que aceptaron un aviso anterior. Estos datos se guardan en un depósito privado de Cloudflare.",
+      "enlaces": [
+        "/mis-reportes",
+        "/privacidad/politica",
+        "/reportar"
+      ],
+      "preguntas": [
+        "¿Quién ve mis fotos?",
+        "¿Qué datos tratan y por cuánto tiempo?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/captura/consentimiento.component.ts#ConsentimientoComponent",
+        "apps/web/src/app/funcionalidades/seguimiento/detalle-reporte.component.ts#DetalleReporteComponent"
       ]
     },
     {
@@ -1195,7 +1227,7 @@
         "publicidad",
         "huella del dispositivo"
       ],
-      "contenido": "Cuando reportas tratamos: de 1 a 3 fotos con su fecha, hora y ubicación, la marca y el modelo del teléfono, la huella del dispositivo, el vehículo que marcaste y, si los das, el tipo de vehículo y la descripción. No te pedimos nombre ni documento. Si creas una cuenta, también tratamos tu correo, tu contraseña guardada de forma que nadie puede leerla, la versión de los Términos y de la Política que aceptaste y el registro de tus inicios de sesión y de los cambios de la cuenta.\n\nDónde: Supabase, sobre Amazon Web Services, Hostinger y Resend, que envía los correos de tu cuenta, en Estados Unidos, un país con nivel adecuado de protección según la Superintendencia de Industria y Comercio. Quipux opera la tecnología desde Colombia.\n\nCuánto tiempo:\n\n- Fotos originales: se borran 90 días después de la decisión final.\n- Expediente: 365 días después de la decisión final borramos la descripción, la placa leída y el motivo de la decisión. El reporte pasa a «Archivado».\n- Reportes «No verificable»: lo mismo, 30 días después de quedar en ese estado.\n- Huellas de las fotos y cadena de custodia: se conservan sin plazo, sin datos personales.\n- Tu cuenta: mientras la mantengas o hasta que pidas suprimirla.\n\nNo vendemos tus datos ni los usamos para publicidad.",
+      "contenido": "Cuando reportas tratamos: de 1 a 3 fotos con su fecha, hora y ubicación, la marca y el modelo del teléfono, la huella del dispositivo, el vehículo que marcaste y, si los das, el tipo de vehículo y la descripción. No te pedimos nombre ni documento. Si creas una cuenta, también tratamos tu correo, tu contraseña guardada de forma que nadie puede leerla, la versión de los Términos y de la Política que aceptaste y el registro de tus inicios de sesión y de los cambios de la cuenta.\n\nDónde: Supabase, sobre Amazon Web Services, Hostinger y Resend, que envía los correos de tu cuenta, en Estados Unidos, un país con nivel adecuado de protección según la Superintendencia de Industria y Comercio. Cloudflare guarda en un depósito privado los datos para mejorar el sistema, sin tu nombre, tu correo ni la ubicación exacta. Quipux opera la tecnología desde Colombia.\n\nCuánto tiempo:\n\n- Fotos originales: se borran 90 días después de la decisión final.\n- Expediente: 365 días después de la decisión final borramos la descripción, la placa leída y el motivo de la decisión. El reporte pasa a «Archivado».\n- Reportes «No verificable»: lo mismo, 30 días después de quedar en ese estado.\n- Datos para mejorar el sistema: se retiran cuando se borra el expediente. Si excluyes tus fotos, se retiran las fotos.\n- Huellas de las fotos y cadena de custodia: se conservan sin plazo, sin datos personales.\n- Tu cuenta: mientras la mantengas o hasta que pidas suprimirla.\n\nNo vendemos tus datos ni los usamos para publicidad.",
       "enlaces": [
         "/privacidad/politica",
         "/privacidad"

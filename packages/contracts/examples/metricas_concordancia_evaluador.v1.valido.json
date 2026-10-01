@@ -1,0 +1,15 @@
+{
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "desde": "2026-09-01",
+    "hasta": "2026-09-30",
+    "ciudad_id": "05001",
+    "generado_en": "2026-10-01T14:05:00Z",
+    "universo": { "aprobados": 64, "con_evaluacion": 58, "sin_origen": 2 },
+    "por_prompt": [
+      { "prompt_version": "neurocnt-evaluacion.v2", "n": 31, "coincide": 24, "en_candidatas": 27, "sin_candidatas": 2 },
+      { "prompt_version": "neurocnt-evaluacion.v3", "n": 27, "coincide": 23, "en_candidatas": 25, "sin_candidatas": 1 }
+    ]
+  }
+}

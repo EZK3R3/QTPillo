@@ -37,6 +37,27 @@ def test_201_con_recibo_valido_llama_crear_reporte_con_los_p_(cliente: TestClien
     assert "api.reporte_ingerido" in mundo.servicio.acciones()
 
 
+def test_201_fotos_excluidas_del_entrenamiento_llegan_a_crear_reporte(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    respuesta = enviar(cliente, d.cuerpo_ingesta() | {"excluir_fotos_entrenamiento": True}, recibo)
+    assert respuesta.status_code == 201, respuesta.text
+    assert mundo.repo.llamadas[0][2]["p_excluir_fotos_entrenamiento"] is True
+
+
+def test_201_sin_eleccion_de_entrenamiento_no_envia_el_parametro(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    respuesta = enviar(cliente, d.cuerpo_ingesta() | {"excluir_fotos_entrenamiento": False}, recibo)
+    assert respuesta.status_code == 201, respuesta.text
+    assert "p_excluir_fotos_entrenamiento" not in mundo.repo.llamadas[0][2]
+
+
+def test_422_eleccion_de_entrenamiento_que_no_es_booleana_sin_tocar_la_base(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    respuesta = enviar(cliente, d.cuerpo_ingesta() | {"excluir_fotos_entrenamiento": "valor-rechazado-77"}, recibo)
+    assert respuesta.status_code == 422 and respuesta.json()["code"] == "contrato_invalido"
+    assert "valor-rechazado-77" not in respuesta.text and mundo.repo.llamadas == []
+
+
 def test_422_contrato_invalido_con_errores_sin_valores(cliente: TestClient, mundo) -> None:  # noqa: ANN001
     recibo = preparar(mundo)
     cuerpo = d.cuerpo_ingesta() | {"ubicacion": {"lat": 999, "lon": -75.56}, "descripcion": "TEXTO-QUE-NO-DEBE-VOLVER"}

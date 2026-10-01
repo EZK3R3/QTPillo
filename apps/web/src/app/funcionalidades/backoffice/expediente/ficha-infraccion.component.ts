@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { ETIQUETA_FUENTE } from '../propuestas.logica';
-import { descripcionLiteral, ETIQUETA_CATEGORIA_INFRACCION, multa, referenciaCorta, type FichaInfraccion } from './infraccion.logica';
+import { descripcionLiteral, multa, referenciaCorta, type FichaInfraccion } from './infraccion.logica';
 import { PropuestaComponent } from './propuesta.component';
 import { describirHecho } from './vehiculo.logica';
 
@@ -51,7 +51,7 @@ import { describirHecho } from './vehiculo.logica';
         }
         <dl class="datos">
           <div><dt>Artículo</dt><dd>{{ c.articuloCnt ?? '—' }}</dd></div>
-          <div><dt>Categoría</dt><dd>{{ c.categoria ? nombreCategoria(c.categoria) : '—' }}</dd></div>
+          <div><dt>Categoría</dt><dd>{{ c.categoria ?? '—' }}</dd></div>
           <div><dt>Inmovilización</dt><dd>{{ c.inmoviliza === null ? '—' : c.inmoviliza ? 'Sí, inmoviliza el vehículo' : 'No inmoviliza' }}</dd></div>
           <div data-testid="ficha-multa">
             <dt>Multa estimada</dt>
@@ -155,10 +155,6 @@ export class FichaInfraccionComponent {
   protected readonly hechos = computed(() =>
     this.ficha().hechos.map((h) => ({ id: h.id, ...describirHecho(h), confianza: h.confianza, regiones: h.regiones.length, indeterminado: h.indeterminado })),
   );
-
-  protected nombreCategoria(categoria: string): string {
-    return ETIQUETA_CATEGORIA_INFRACCION[categoria] ?? `Categoría ${categoria}`;
-  }
 
   protected literal(l: string): string | null {
     return descripcionLiteral(this.ficha().catalogo, l);

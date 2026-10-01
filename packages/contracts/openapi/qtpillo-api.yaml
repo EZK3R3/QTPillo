@@ -1205,6 +1205,14 @@ components:
           minItems: 1
           title: Evidencias
           type: array
+        excluir_fotos_entrenamiento:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          description: Eleccion de la persona en la tarjeta de consentimiento (casilla «Excluir mis fotos del entrenamiento»),
+            estampada en el envio al crearlo. true excluye las fotos del dataset de entrenamiento (el reporte se
+            exporta en el nivel reducido); ausente equivale a false. Llega a public.crear_reporte() como p_excluir_fotos_entrenamiento.
+          title: Excluir Fotos Entrenamiento
         fingerprint_dispositivo:
           anyOf:
           - pattern: ^[0-9a-f]{16,64}$

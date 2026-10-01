@@ -7,6 +7,24 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- Diez contratos del change `reto1-expediente-validador` (DA-83 a DA-89), con pareja de ejemplos `.valido`/`.invalido`
+  (el inválido falla por dos motivos o más), lint `pg_jsonschema` limpio y semánticas 2020-12 y draft-7 iguales. Tipos TS
+  publicados (`PUBLICADOS`, 45) y modelos Pydantic (`PUBLICADOS_PY`, 36). Las ramas de `allOf` llevan `$comment`, no
+  `description`, para que el tipo TS no se abra con un índice `[k: string]`:
+  - `retroalimentacion_solicitud.v1` (lote 115, copia literal en `registrar_retroalimentacion`), con la matriz campo ×
+    objetivo × veredicto × valor de la spec en `allOf` de `if`/`then`; no admite lo que copia el servidor.
+  - `retroalimentacion_expediente.v1` (lectura del equipo sin identificar a la persona, única con la placa corregida) y
+    `metricas_retroalimentacion.v1` (lote 116, campo × fuente con los pares de la spec, cobertura, descartes y acuerdo).
+  - `casos_parecidos.v1` (lote 117): niveles 1 a 3 con la firma recortada, `k ≥ 5`, supresión sin cifras.
+  - `neurocnt_solicitud_evaluacion_normativa.v3` (v2 + `casos_referencia`, dato no confiable con `$ref` a
+    `casos_parecidos.v1`), `neurocnt_casos_referencia.v1` (interruptor `{schema_version, habilitado, max_casos}`) y
+    `metricas_concordancia_evaluador.v1` (concordancia por `prompt_version`), del lote 120.
+  - `caso_entrenamiento.v1` y `manifiesto_entrenamiento.v1` (lote 119, objetos de R2): nivel completo con
+    `fotos/v1/<seudonimo>/<orden>.jpg` y `placa`; nivel reducido sin esas claves ni una placa corregida.
+  - `preferencia_entrenamiento.v1` (lote 118): la exclusión de las fotos vista por el autor.
+  Pruebas: `test_retroalimentacion_esquemas.py`, `test_casos_parecidos_esquema.py`, `test_neurocnt_v3_esquemas.py` y
+  `test_entrenamiento_esquemas.py`.
+
 - Dos salidas de métricas (change `reto1-metricas-evaluacion-impacto`), de las funciones de validador y administrador,
   con un solo origen por respuesta (DA-67), pareja de ejemplos `.valido`/`.invalido` que describen el mismo caso del
   piloto, modelo Pydantic (`PUBLICADOS_PY`, 28 modelos) y tipo TS publicado (`PUBLICADOS`, 36). Solo conteos,
@@ -215,6 +233,10 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Changed
 
+- `ingesta_reporte.v1` gana la propiedad opcional `excluir_fotos_entrenamiento` (booleano; ausente equivale a false),
+  ampliación compatible como `metadatos_captura`: todo payload válido antes sigue siéndolo. Llega a `crear_reporte()`
+  como `p_excluir_fotos_entrenamiento`; `POST /v1/reportes` la envía solo cuando es true. Regenerados el tipo TS, el
+  modelo Pydantic y `openapi/qtpillo-api.yaml` (`qtpillo-integracion.yaml` no cambia).
 - `ingesta_reporte.v1`: propiedad opcional `metadatos_captura`, copia literal de `metadatos_captura.v1` sin `$schema` ni
   `$id` (el generador Pydantic no admite `$ref` a otro archivo). Ampliación compatible: no entra en `required` y todo
   payload válido antes lo sigue siendo.

@@ -54,6 +54,13 @@ const PUBLICADOS = [
   "metricas_impacto.v1",
   "voz_solicitud.v1",
   "voz_estado.v1",
+  "retroalimentacion_solicitud.v1",
+  "retroalimentacion_expediente.v1",
+  "metricas_retroalimentacion.v1",
+  "casos_parecidos.v1",
+  "neurocnt_casos_referencia.v1",
+  "metricas_concordancia_evaluador.v1",
+  "preferencia_entrenamiento.v1",
 ];
 
 const BANNER = [

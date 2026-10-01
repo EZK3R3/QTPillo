@@ -661,23 +661,32 @@ def _resolver_vlm_por_evidencia(
     try:
         from ..adaptadores.inferencia.vlm_innti import (
             construir_transporte_vlm,
+            politica_transporte,
             resolver_servicio,
         )
 
+        # Plazo e intentos: los de la fila `modelos_ia` declarada por el perfil.
+        # Sin el puerto o sin una política válida no hay consumidor (cero llamadas).
+        leer_parametros = deps.get("parametros_modelo")
+        if not callable(leer_parametros):
+            raise LookupError("vlm_politica_sin_puerto")
+        politica = politica_transporte(leer_parametros(getattr(declaracion, "modelo_id", None)))
         servicio = resolver_servicio(getattr(declaracion, "modelo_clave", None))
         transporte = construir_transporte_vlm(
             servicio, api_key=api_key, base_url=base_url,
             transporte_http=transporte_http,
+            timeout_ms=politica.timeout_ms, max_intentos=politica.max_intentos,
         )
     except Exception as exc:  # noqa: BLE001 — sin transporte no hay VLM, la corrida sigue
         log.warning(
-            "vlm_por_evidencia_fallido analisis=%s clase=%s",
+            "vlm_por_evidencia_fallido analisis=%s clase=%s codigo=%s",
             trabajo.get("analisis_id"), type(exc).__name__,
+            str(exc) if str(exc).startswith("vlm_") else "",
         )
         return {}
     consumidor = {
         "transport": transporte,
-        "timeout_ms": 60000,
+        "timeout_ms": politica.timeout_ms,
         "servicio": servicio,
         "modelo_clave": getattr(declaracion, "modelo_clave", None),
         "modelo_id": getattr(declaracion, "modelo_id", None),

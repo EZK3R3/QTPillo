@@ -37,16 +37,26 @@ CONTRATOS: tuple[str, ...] = (
 
 #: Logical name of the forward-only v2 evaluation request; the v1 contract stays published beside it.
 CONTRATO_SOLICITUD_EVALUACION_V2 = "solicitud_evaluacion_normativa_v2"
+#: Logical name of the v3 evaluation request (adds the optional `casos_referencia` section).
+CONTRATO_SOLICITUD_EVALUACION_V3 = "solicitud_evaluacion_normativa_v3"
+#: Logical name of the aggregated team patterns that `casos_parecidos()` returns (input of v3).
+CONTRATO_CASOS_PARECIDOS = "casos_parecidos"
+#: Logical name of the published switch of the reference cases (`configuraciones`).
+CONTRATO_CASOS_REFERENCIA_CONFIGURACION = "casos_referencia_configuracion"
 
 #: Published `schema_version` constants of the evaluation request, one per contract generation.
 SCHEMA_VERSION_SOLICITUD_EVALUACION_V1 = "neurocnt_solicitud_evaluacion_normativa.v1"
 SCHEMA_VERSION_SOLICITUD_EVALUACION_V2 = "neurocnt_solicitud_evaluacion_normativa.v2"
+SCHEMA_VERSION_SOLICITUD_EVALUACION_V3 = "neurocnt_solicitud_evaluacion_normativa.v3"
 
 #: Logical contract name -> published file name. Every v1 contract keeps its historical name; the
 #: v2 evaluation request is a sibling file, never a rewrite of v1.
 ARCHIVOS: dict[str, str] = {
     **{nombre: f"neurocnt_{nombre}.v1.json" for nombre in CONTRATOS},
     CONTRATO_SOLICITUD_EVALUACION_V2: "neurocnt_solicitud_evaluacion_normativa.v2.json",
+    CONTRATO_SOLICITUD_EVALUACION_V3: "neurocnt_solicitud_evaluacion_normativa.v3.json",
+    CONTRATO_CASOS_PARECIDOS: "casos_parecidos.v1.json",
+    CONTRATO_CASOS_REFERENCIA_CONFIGURACION: "neurocnt_casos_referencia.v1.json",
 }
 
 #: Vocabulario cerrado de capacidades (orden estable de la partición).
@@ -165,7 +175,9 @@ def cargar_esquema(nombre: str) -> dict[str, Any]:
 
 @cache
 def _registro() -> tuple[dict[str, dict[str, Any]], Registry]:
-    esquemas = {nombre: cargar_esquema(nombre) for nombre in ARCHIVOS}
+    # Un contrato aún no publicado en disco queda fuera del registro: validar contra él falla
+    # cerrado con `ContratoInvalido` y el resto de los contratos sigue disponible.
+    esquemas = {nombre: cargar_esquema(nombre) for nombre in ARCHIVOS if _archivo(nombre).is_file()}
     registro = Registry().with_contents((esquema["$id"], esquema) for esquema in esquemas.values())
     return esquemas, registro
 
@@ -200,16 +212,18 @@ def validar_contrato(nombre: str, payload: Mapping[str, Any]) -> Mapping[str, An
 
 
 def validar_solicitud_evaluacion(payload: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Valida la solicitud de evaluación por su `schema_version` declarado (v1 o v2).
+    """Valida la solicitud de evaluación por su `schema_version` declarado (v1, v2 o v3).
 
-    v1 sigue leyéndose para las evaluaciones históricas; v2 es la generación vigente. Una versión
-    desconocida o ausente se rechaza con código de contrato, sin eco del valor.
+    v1 y v2 siguen leyéndose para las evaluaciones históricas; v3 es la generación vigente. Una
+    versión desconocida o ausente se rechaza con código de contrato, sin eco del valor.
     """
     version = payload.get("schema_version") if isinstance(payload, Mapping) else None
     if version == SCHEMA_VERSION_SOLICITUD_EVALUACION_V1:
         return validar_contrato("solicitud_evaluacion_normativa", payload)
     if version == SCHEMA_VERSION_SOLICITUD_EVALUACION_V2:
         return validar_contrato(CONTRATO_SOLICITUD_EVALUACION_V2, payload)
+    if version == SCHEMA_VERSION_SOLICITUD_EVALUACION_V3:
+        return validar_contrato(CONTRATO_SOLICITUD_EVALUACION_V3, payload)
     raise ContratoInvalido(detalle={"contrato": "solicitud_evaluacion_normativa", "campo": "schema_version"})
 
 
@@ -415,12 +429,16 @@ def componer_caso(
 __all__ = [
     "ARCHIVOS",
     "CLAVES_CAPACIDADES",
+    "CONTRATO_CASOS_PARECIDOS",
+    "CONTRATO_CASOS_REFERENCIA_CONFIGURACION",
     "CONTRATO_SOLICITUD_EVALUACION_V2",
+    "CONTRATO_SOLICITUD_EVALUACION_V3",
     "CONTRATOS",
     "MENSAJES_SEGUROS",
     "MOTIVOS",
     "SCHEMA_VERSION_SOLICITUD_EVALUACION_V1",
     "SCHEMA_VERSION_SOLICITUD_EVALUACION_V2",
+    "SCHEMA_VERSION_SOLICITUD_EVALUACION_V3",
     "VERSION_REGLAS",
     "CapacidadesInvalidas",
     "ConsultaInvalida",

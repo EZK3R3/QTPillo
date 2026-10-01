@@ -1,0 +1,27 @@
+{
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "k": 5,
+    "suprimido": false,
+    "motivo_supresion": null,
+    "nivel": 1,
+    "firma": {
+      "codigo": "C.24",
+      "literal": "e",
+      "fuente": "neurocnt",
+      "tipo_vehiculo": "moto",
+      "hechos": [
+        { "clave": "conductor.casco", "valor": "ausente" },
+        { "clave": "personas.cantidad", "valor": 2 }
+      ]
+    },
+    "casos": 23,
+    "resultados": [
+      { "accion": "aprobar", "codigo": "C.24", "literal": "e", "categoria_motivo": null, "n": 17 },
+      { "accion": "rechazar", "codigo": null, "literal": null, "categoria_motivo": "evidencia_insuficiente", "n": 5 }
+    ],
+    "otros": 1,
+    "generado_en": "2026-10-01T14:05:00Z"
+  }
+}

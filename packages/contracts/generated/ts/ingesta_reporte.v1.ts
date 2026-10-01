@@ -66,6 +66,10 @@ export interface IngestaReporteV1 {
    * Identificador del reporte en el sistema que lo origino (SSDD, Dei, Innti); ausente cuando nace en la PWA.
    */
   reporte_externo_id?: string;
+  /**
+   * Eleccion de la persona en la tarjeta de consentimiento (casilla «Excluir mis fotos del entrenamiento»), estampada en el envio al crearlo. true excluye las fotos del dataset de entrenamiento (el reporte se exporta en el nivel reducido); ausente equivale a false. Llega a public.crear_reporte() como p_excluir_fotos_entrenamiento.
+   */
+  excluir_fotos_entrenamiento?: boolean;
   metadatos_captura?: MetadatosCapturaV1;
   /**
    * Los originales ya subidos, de 1 a 3, en el orden de captura (p_evidencias). Limites de limites_captura.v1: 1572864 bytes, lado <= 2048 px, 4 MIME.

@@ -122,12 +122,12 @@
       "valor_visible": true
     },
     {
-      "clave": "qtpillo.backoffice.guia-estado",
+      "clave": "qtpillo.backoffice.vista-expediente",
       "patron": false,
-      "almacen": "sessionStorage",
+      "almacen": "localStorage",
       "categoria": "preferencia",
-      "finalidad": "Recordar si dejaste abierta o cerrada la guía del estado en el expediente.",
-      "conservacion": "Hasta que cierres la pestaña del navegador.",
+      "finalidad": "Recordar si prefieres ver el expediente en la vista simplificada o en la detallada.",
+      "conservacion": "Hasta que vuelvas a cambiar la vista o borres los datos de QTPillo en este dispositivo.",
       "superficie": ["backoffice"],
       "valor_visible": true
     }

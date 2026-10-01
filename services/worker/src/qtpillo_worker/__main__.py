@@ -45,6 +45,7 @@ from .adaptadores.inferencia.dinov2 import DinoV2Inferencia, validar_snapshot
 from .adaptadores.inferencia.neurocnt_evaluador import (
     CLAVE_MODELO_NEUROCNT_EVALUADOR,
     PROMPT_VERSION_NEUROCNT_EVALUADOR,
+    PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS,
 )
 from .adaptadores.inferencia.neurocnt_vlm import (
     CLAVE_MODELO_NEUROCNT_VLM,
@@ -203,25 +204,27 @@ def comprobar_neurocnt_listo(repositorio_neurocnt: Any, config_vlm: Any, config_
     """Readiness del subtrabajo NeuroCNT: operación cableada e identidad de cada frontera activa.
 
     Para cada frontera habilitada exige en `modelos_ia` la clave activa con su tipo y
-    `prompt_version`, y que su id coincida con `NEUROCNT_*_MODELO_ID`: la corrida
-    compone la solicitud con el id de la base y el adaptador la rechaza si difiere del
-    configurado (p. ej. UUID de otra base).
+    un `prompt_version` que el código sabe ejecutar, y que su id coincida con
+    `NEUROCNT_*_MODELO_ID`: la corrida compone la solicitud con el id de la base y el
+    adaptador la rechaza si difiere del configurado (p. ej. UUID de otra base). El
+    evaluador admite `PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS`: un worker desplegado
+    antes de que la base pase la identidad a v3 sigue listo y evalúa con v2, sin casos.
     """
     if not callable(ejecutar_subtrabajo_neurocnt):
         return False
     fronteras = []
     if config_vlm.habilitado:
-        fronteras.append((CLAVE_MODELO_NEUROCNT_VLM, "vlm", PROMPT_VERSION_NEUROCNT_VLM,
+        fronteras.append((CLAVE_MODELO_NEUROCNT_VLM, "vlm", (PROMPT_VERSION_NEUROCNT_VLM,),
                           config_vlm.modelo_id))
     if config_evaluador.habilitado:
         fronteras.append((CLAVE_MODELO_NEUROCNT_EVALUADOR, "llm",
-                          PROMPT_VERSION_NEUROCNT_EVALUADOR, config_evaluador.modelo_id))
+                          PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS, config_evaluador.modelo_id))
     try:
-        for clave, tipo, prompt_version, modelo_id in fronteras:
+        for clave, tipo, versiones, modelo_id in fronteras:
             identidad = repositorio_neurocnt.identidad_modelo(clave)
             if not identidad or not identidad.get("activo") \
                     or str(identidad.get("tipo")) != tipo \
-                    or identidad.get("prompt_version") != prompt_version \
+                    or identidad.get("prompt_version") not in versiones \
                     or str(identidad.get("id")).lower() != str(modelo_id).lower():
                 return False
     except Exception:  # noqa: BLE001

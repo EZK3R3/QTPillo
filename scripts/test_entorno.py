@@ -2,7 +2,8 @@
 
 Cubren: resolución del directorio, perfiles, derivados del worker, prioridad del proceso, formato
 de los archivos (CRLF, comillas, `export`, comentarios), que nunca se ejecuta el contenido, que
-`--comprobar` jamás imprime valores y que el perfil auth toma del despliegue solo el ref y el token.
+`--comprobar` jamás imprime valores, que el perfil auth toma del despliegue solo el ref y el token y que
+el worker toma de la configuración de Cloudflare solo R2 y la sal, nunca el token de cuenta.
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ def _entorno_limpio(env_dir: Path, **extra: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("SUPABASE_", "QTPILLO_", "E2E_", "NEUROCNT_", "WORKER_", "DINOV2_",
                                 "INNTI_", "OPENCODE_", "OTS_", "MODELOS_", "NEURALMASK_", "CATNET_",
-                                "EGOBLUR_", "SMTP_", "NO_DEFINIDA"))}
+                                "EGOBLUR_", "SMTP_", "CLOUDFLARE_", "R2_", "NO_DEFINIDA"))}
     env["QTPILLO_ENV_DIR"] = str(env_dir)
     env["HOME"] = str(env_dir / "home")
     env.update(extra)
@@ -277,3 +278,59 @@ def test_api_sin_archivo_remoto_sigue_completa(tmp_path: Path) -> None:
     assert rc == 0, stderr
     assert "INNTI_DEV_API_KEY" not in env
     assert "(no existe; solo INNTI_DEV_API_KEY)" in _comprobar(tmp_path, "api").stdout
+
+
+
+def _cloudflare(env_dir: Path, *, con_token: bool = True) -> None:
+    _escribir(env_dir, ".env.cloudflare.local",
+              (f"CLOUDFLARE_API_TOKEN={_MARCA}-cuenta\n" if con_token else "")
+              + "CLOUDFLARE_ACCOUNT_ID=d5f83dc75ccae7b62e94b7f9311641fe\n"
+              "R2_BUCKET=qtpillo-dataset\nR2_LOCATION_HINT=enam\n"
+              f"R2_ACCESS_KEY_ID={_MARCA}-id\nR2_SECRET_ACCESS_KEY={_MARCA}-objetos\n"
+              f"QTPILLO_DATASET_SAL={_MARCA}-sal-de-al-menos-treinta-y-dos-bytes\n", crlf=True)
+
+
+def test_cloudflare_carga_token_de_cuenta_bucket_y_token_de_objetos(tmp_path: Path) -> None:
+    _cloudflare(tmp_path)
+    rc, env, stderr = _cargar(tmp_path, "cloudflare")
+    assert rc == 0, stderr
+    assert env["CLOUDFLARE_API_TOKEN"] == f"{_MARCA}-cuenta" and env["R2_BUCKET"] == "qtpillo-dataset"
+    assert env["R2_SECRET_ACCESS_KEY"] == f"{_MARCA}-objetos" and env["R2_LOCATION_HINT"] == "enam"
+    assert "SUPABASE_SERVICE_ROLE_KEY" not in env and "SUPABASE_ACCESS_TOKEN" not in env
+    resultado = _comprobar(tmp_path, "cloudflare")
+    salida = resultado.stdout + resultado.stderr
+    assert resultado.returncode == 0 and _MARCA not in salida and ".env.cloudflare.local" in salida
+
+
+def test_cloudflare_incompleto_nombra_lo_que_falta_sin_valores(tmp_path: Path) -> None:
+    _cloudflare(tmp_path, con_token=False)
+    rc, _, stderr = _cargar(tmp_path, "cloudflare")
+    assert rc == 1 and "CLOUDFLARE_API_TOKEN" in stderr and _MARCA not in stderr
+    resultado = _comprobar(tmp_path, "cloudflare")
+    assert resultado.returncode == 1 and re.search(r"falta\s+CLOUDFLARE_API_TOKEN", resultado.stdout)
+    assert _MARCA not in resultado.stdout + resultado.stderr
+
+
+def test_worker_toma_de_cloudflare_solo_r2_y_la_sal(tmp_path: Path) -> None:
+    _runtime(tmp_path)
+    _cloudflare(tmp_path)
+    _escribir(tmp_path, ".env.worker.local", "QTPILLO_EXPORTACION_HABILITADA=1\n")
+    rc, env, stderr = _cargar(tmp_path, "worker")
+    assert rc == 0, stderr
+    assert env["R2_ACCESS_KEY_ID"] == f"{_MARCA}-id" and env["R2_BUCKET"] == "qtpillo-dataset"
+    assert env["CLOUDFLARE_ACCOUNT_ID"] == "d5f83dc75ccae7b62e94b7f9311641fe"
+    assert env["QTPILLO_DATASET_SAL"].startswith(_MARCA) and env["QTPILLO_EXPORTACION_HABILITADA"] == "1"
+    assert "CLOUDFLARE_API_TOKEN" not in env and "R2_LOCATION_HINT" not in env
+    resultado = _comprobar(tmp_path, "worker")
+    salida = resultado.stdout + resultado.stderr
+    assert resultado.returncode == 0 and _MARCA not in salida
+    assert (".env.cloudflare.local (solo CLOUDFLARE_ACCOUNT_ID,R2_BUCKET,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,"
+            "QTPILLO_DATASET_SAL)") in salida
+    assert re.search(r"ok\s+R2_SECRET_ACCESS_KEY", salida)
+
+
+def test_worker_sin_cloudflare_sigue_completo(tmp_path: Path) -> None:
+    _runtime(tmp_path)
+    rc, env, stderr = _cargar(tmp_path, "worker")
+    assert rc == 0, stderr
+    assert "R2_BUCKET" not in env and "QTPILLO_DATASET_SAL" not in env

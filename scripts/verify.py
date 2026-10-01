@@ -4,11 +4,12 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTEST_SUITES = ["packages/dominio/tests", "packages/adaptadores/tests", "packages/clasificador/tests", "services/api/tests", "services/mcp/tests", "services/sim-externo/tests", "services/simulador/tests", "infra/supabase-remoto/tests", "evaluacion/asistente"]
+PYTEST_SUITES = ["packages/dominio/tests", "packages/adaptadores/tests", "packages/clasificador/tests", "services/api/tests", "services/mcp/tests", "services/sim-externo/tests", "services/simulador/tests", "infra/supabase-remoto/tests", "infra/cloudflare-r2/tests", "evaluacion/asistente"]
 CHECKS = (
     ["scripts/verificar_base.py"],
     ["packages/contracts/check_contracts.py", "--check"],
     ["packages/contracts/contexto_geotemporal_contracts.py", "--check"],
+    ["packages/contracts/retroalimentacion_contracts.py", "--check"],
     ["packages/contracts/scripts/generar_py.py", "--check"],
     ["packages/contracts/scripts/exportar_openapi.py", "--check"],
     ["packages/contracts/scripts/exportar_openapi.py", "--integracion", "--check"],
@@ -20,7 +21,8 @@ CHECKS = (
       "packages/contracts/test_api_contracts.py", "packages/contracts/test_modelos_py.py",
       "packages/contracts/test_escenarios_integracion.py",
       "packages/contracts/test_contexto_geotemporal_contracts.py",
-      "packages/contracts/test_mapa_territorial_contracts.py", "-q"],
+      "packages/contracts/test_mapa_territorial_contracts.py",
+      "packages/contracts/test_retroalimentacion_contracts.py", "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion",
      "packages/pixelguard/tests/test_contexto_geotemporal.py",
      "services/worker/tests/test_contexto_solar.py",
@@ -56,6 +58,10 @@ CHECKS = (
       "services/worker/tests/test_neurocnt_corrida_cli.py",
       "services/worker/tests/test_neurocnt_ejecucion_e2e.py",
       "services/worker/tests/test_neurocnt_e2e_cli.py",
+      "services/worker/tests/test_neurocnt_casos_referencia.py",
+      "services/worker/tests/test_vlm_capacidades_persistencia.py",
+      "services/worker/tests/test_vlm_puente.py",
+      "services/worker/tests/test_vlm_persistencia_correccion.py",
        "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion",
      "packages/pixelguard/tests/test_splicing_shadow.py",
@@ -72,6 +78,12 @@ CHECKS = (
       "services/worker/tests/test_benchmark_splicing_ejecucion.py",
       "services/worker/tests/test_splicing_shadow_e2e.py",
        "-q"],
+    ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion", "-p", "no:cacheprovider",
+     "services/worker/tests/test_sigv4_r2.py",
+     "services/worker/tests/test_cliente_r2.py",
+     "services/worker/tests/test_exportacion_entrenamiento.py",
+     "services/worker/tests/test_exportar_dataset_cli.py",
+     "-q"],
     ["-m", "pytest", "--import-mode=importlib", "-m", "not integracion", "-p", "no:cacheprovider",
      *[suite for suite in PYTEST_SUITES if (ROOT / suite).is_dir()], "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion", "-p", "no:cacheprovider",

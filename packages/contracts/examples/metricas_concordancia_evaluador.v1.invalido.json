@@ -1,0 +1,14 @@
+{
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "desde": "2026-09-01",
+    "hasta": "2026-09-30",
+    "ciudad_id": "Medellín",
+    "generado_en": "2026-10-01T14:05:00Z",
+    "universo": { "aprobados": 64, "con_evaluacion": 58, "sin_origen": 2 },
+    "por_prompt": [
+      { "prompt_version": "neurocnt evaluacion v3", "n": 0, "coincide": 23, "en_candidatas": 25, "sin_candidatas": 1, "codigos": ["C.24"] }
+    ]
+  }
+}

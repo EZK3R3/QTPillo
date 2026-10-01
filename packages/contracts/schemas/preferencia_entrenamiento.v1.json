@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/preferencia_entrenamiento.v1.json",
+  "title": "preferencia_entrenamiento.v1",
+  "description": "Uso de las fotos de un reporte en el entrenamiento, para su autor: salida de public.preferencia_entrenamiento(p_reporte_id) y de public.excluir_reporte_entrenamiento(p_reporte_id), que solo ejecuta el autor (también con su sesión anónima). fotos_excluidas solo pasa de false a true (via captura si se eligió al reportar, mis_reportes si se excluyó después). fotos_en_entrenamiento es true cuando el aviso aceptado declara la finalidad (2026-10-v4 o posterior) y las fotos no están excluidas. retiro_fotos dice si las fotos de un reporte ya exportado esperan su retiro del dataset o ya se retiraron; no_aplica si nunca se exportaron.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "reporte_id", "fotos_excluidas", "excluidas_en", "via", "fotos_en_entrenamiento", "retiro_fotos"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "reporte_id": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "fotos_excluidas": { "type": "boolean" },
+    "excluidas_en": { "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 40, "format": "date-time" }, { "type": "null" }] },
+    "via": { "anyOf": [{ "type": "string", "enum": ["captura", "mis_reportes"] }, { "type": "null" }] },
+    "fotos_en_entrenamiento": { "type": "boolean" },
+    "retiro_fotos": { "type": "string", "enum": ["no_aplica", "pendiente", "completado"] }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["fotos_excluidas"], "properties": { "fotos_excluidas": { "const": true } } },
+      "then": {
+        "properties": {
+          "excluidas_en": { "type": "string" },
+          "via": { "type": "string" },
+          "fotos_en_entrenamiento": { "const": false }
+        }
+      },
+      "else": {
+        "properties": {
+          "excluidas_en": { "type": "null" },
+          "via": { "type": "null" },
+          "retiro_fotos": { "const": "no_aplica" }
+        }
+      }
+    }
+  ]
+}

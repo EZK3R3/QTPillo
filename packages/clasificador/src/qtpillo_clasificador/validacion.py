@@ -25,9 +25,15 @@ SIN_HECHO_DETERMINADO = "sin_hecho_determinado"
 SOPORTE_NO_ENTREGADO = "soporte_no_entregado"
 #: La candidata cita el relato del ciudadano como fundamento: nunca es hecho ni soporte.
 CITA_RELATO_NO_PERMITIDA = "cita_al_relato_como_fundamento"
+#: La candidata funda su explicación en los casos de referencia del equipo: son antecedentes, no soporte.
+CITA_CASOS_NO_PERMITIDA = "cita_a_casos_de_referencia_como_fundamento"
 
 #: Nombre del apartado del relato; su sola mención en el texto de una candidata delata el uso indebido.
 _APARTADO_RELATO = "relato_ciudadano"
+#: Nombre del apartado de antecedentes del equipo (solicitud v3).
+_APARTADO_CASOS = "casos_referencia"
+#: Formas con las que una explicación nombra el apartado (guiones bajos leídos como espacios).
+_FORMAS_CASOS = ("casos referencia", "casos de referencia")
 
 
 def _cita_el_relato(candidata: Mapping[str, Any]) -> bool:
@@ -39,6 +45,20 @@ def _cita_el_relato(candidata: Mapping[str, Any]) -> bool:
     """
     textos = [candidata.get("explicacion"), *(candidata.get("incertidumbres") or [])]
     return any(isinstance(texto, str) and _APARTADO_RELATO in texto.lower() for texto in textos)
+
+def _cita_los_casos(candidata: Mapping[str, Any]) -> bool:
+    """`True` si la explicación de la candidata nombra los casos de referencia como fundamento.
+
+    La explicación dice qué conducta coincide con qué fuente citada: nombrar ahí el apartado de
+    antecedentes es usarlo como soporte. Una constancia en `incertidumbres` (por ejemplo, la de una
+    instrucción descartada) no es fundamento y se admite.
+    """
+    explicacion = candidata.get("explicacion")
+    if not isinstance(explicacion, str):
+        return False
+    normalizada = " ".join(explicacion.lower().replace("_", " ").split())
+    return any(forma in normalizada for forma in _FORMAS_CASOS)
+
 
 _CLAVE_POR_CAPACIDAD: dict[str, str] = {
     "casco": "conductor.casco",
@@ -286,6 +306,7 @@ def depurar_candidatas(solicitud: Mapping[str, Any], resultado: Mapping[str, Any
     consultas_entregadas = solicitud.get("consultas") or []
     catalogo_habilitado = solicitud.get("catalogo_habilitado") or []
     con_relato = isinstance(solicitud.get("relato_ciudadano"), Mapping)
+    con_casos = solicitud.get(_APARTADO_CASOS) is not None
 
     supervivientes: list[Mapping[str, Any]] = []
     rechazos: list[RechazoCandidata] = []
@@ -298,6 +319,8 @@ def depurar_candidatas(solicitud: Mapping[str, Any], resultado: Mapping[str, Any
         )
         if con_relato and _cita_el_relato(candidata):
             motivos.append(CITA_RELATO_NO_PERMITIDA)
+        if con_casos and _cita_los_casos(candidata):
+            motivos.append(CITA_CASOS_NO_PERMITIDA)
         if motivos:
             rechazos.append(RechazoCandidata(codigo=str(candidata.get("codigo")), motivos=tuple(motivos)))
         else:
@@ -320,6 +343,7 @@ def depurar_candidatas(solicitud: Mapping[str, Any], resultado: Mapping[str, Any
 
 
 __all__ = [
+    "CITA_CASOS_NO_PERMITIDA",
     "CITA_RELATO_NO_PERMITIDA",
     "HECHO_NO_ENTREGADO",
     "PAR_FUERA_CATALOGO",

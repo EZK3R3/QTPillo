@@ -404,7 +404,8 @@ describe('metadatos de la captura con procedencia', () => {
     const d = expedienteCompleto();
     const filas = filasCaptura(d.reporte, d.originales[0] ?? null);
     const por = (c: string) => filas.find((f) => f.clave === c);
-    expect(por('via')?.valor).toBe('Cámara en vivo');
+    // El origen de la captura no se repite: lo dice la cabecera.
+    expect(por('via')).toBeUndefined();
     expect(por('capturado_en')?.procedencia).toBe('camara');
     expect(por('ubicacion')?.procedencia).toBe('gps_dispositivo');
     expect(por('ubicacion')?.nota).toContain('Difiere 4 m de la ubicación declarada');
@@ -439,8 +440,7 @@ describe('metadatos de la captura con procedencia', () => {
     };
     const filas = filasCaptura(reporte, { ...(d.originales[0] as NonNullable<(typeof d.originales)[0]>), distanciaExifM: 900 });
     const por = (c: string) => filas.find((f) => f.clave === c);
-    expect(por('via')?.valor).toBe('Archivo de galería');
-    expect(por('via')?.nota).toBeNull();
+    expect(por('via')).toBeUndefined();
     expect(por('capturado_en')?.alerta).toBe(true);
     expect(por('ubicacion')?.alerta).toBe(true);
     expect(por('ubicacion')?.nota).toBe(

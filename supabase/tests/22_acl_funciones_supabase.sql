@@ -1,7 +1,8 @@
 -- =============================================================================
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
--- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) y E8 (sdd/reto1-api-custodia-conector/spec)
--- · valida lotes 31, 36, 42, 48, 73, 99, 111 y 114
+-- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec), E8 (sdd/reto1-api-custodia-conector/spec) y
+-- RB-12, RB-16 y RC-01 (sdd/reto1-expediente-validador/spec)
+-- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114, 115, 116 y 117
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones (la medicion
 -- de uso, registrar_eventos_uso, es solo de anon); una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
@@ -9,7 +10,9 @@
 -- del worker; qtpillo_api conserva registrar_acceso_evidencia y ejecuta
 -- solicitar_sello_expediente y registrar_decision_api, que ningun otro rol ejecuta;
 -- perfil_vigente es solo del worker y perfil_por_id de worker, simulador y backoffice; la
--- escritura de evaluaciones entra solo por registrar_evaluacion_corrida. Un
+-- escritura de evaluaciones entra solo por registrar_evaluacion_corrida; la retroalimentacion
+-- del equipo y sus metricas son de authenticated (guarda de rol dentro) y casos_parecidos de
+-- authenticated y del worker, sin EXECUTE para sus funciones auxiliares. Un
 -- proyecto alojado agrega ACL que el arnes no reproduce: el resultado tiene que ser el
 -- mismo en el orden de aplicacion local y en el remoto.
 -- =============================================================================
@@ -44,7 +47,9 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
     'reservar_analisis_simulacion','publicar_corpus_cnt','publicar_fuente_normativa',
     'metricas_operacion','metricas_uso','territorios_geojson','mapa_territorial_reportes',
-    'detalle_territorial_reportes','metricas_evaluacion_continua','metricas_impacto'))
+    'detalle_territorial_reportes','metricas_evaluacion_continua','metricas_impacto',
+    'registrar_retroalimentacion','retroalimentaciones_reporte','metricas_retroalimentacion',
+    'casos_parecidos'))
 order by r.rol, n.nspname, p.proname;
 
 -- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles
@@ -122,6 +127,19 @@ select is(pg_temp.puede(r, f), false, r || ' no ejecuta ' || f || ': solo el pro
                ('public.estadisticas_proteger_periodo(bigint[],integer)'),
                ('public.estadisticas_proteger_meses(bigint[],bigint[],integer,boolean,boolean)'),
                ('public.estadisticas_cifra(bigint,boolean)')) as g(f)
+ cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+                    ('qtpillo_simulador')) as v(r);
+-- Lotes 115, 116 y 117: retroalimentacion del equipo, sus metricas y los casos parecidos.
+select is(pg_temp.puede(r, g.f), r = any (g.roles),
+  r || (case when r = any (g.roles) then ' ejecuta ' else ' no ejecuta ' end) || g.f)
+  from (values ('public.registrar_retroalimentacion(jsonb)', array['authenticated']),
+               ('public.retroalimentaciones_reporte(uuid)', array['authenticated']),
+               ('public.metricas_retroalimentacion(public.origen_dato,date,date,text)', array['authenticated']),
+               ('public.casos_parecidos(uuid,public.origen_dato)', array['authenticated', 'qtpillo_worker']),
+               ('public.distancia_edicion(text,text)', '{}'::text[]),
+               ('public.retroalimentacion_solicitud_valida(jsonb)', '{}'::text[]),
+               ('public.retroalimentacion_item(public.retroalimentaciones,uuid)', '{}'::text[]),
+               ('public.casos_parecidos_firma(uuid)', '{}'::text[])) as g(f, roles)
  cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
                     ('qtpillo_simulador')) as v(r);
 select is(pg_temp.puede('authenticated', 'public.registrar_acceso_evidencia(uuid,text)'), true,

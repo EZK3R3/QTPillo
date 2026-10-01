@@ -92,7 +92,7 @@ cifras públicas inventadas. El reloj de la evaluación es fijo: lunes 28 de sep
 | uso | 3 | qué es QTPillo, cuenta opcional, instalación |
 | pasos | 2 | pasos para reportar; solo fotos tomadas en el momento |
 | estados | 3 | En revisión, Reprocesando, número de expediente sin internet (difícil 7) |
-| privacidad | 3 | quién ve las fotos, plazo de 90 días, sin entrenamiento de modelos |
+| privacidad | 3 | quién ve las fotos, plazo de 90 días, uso de las fotos difuminadas para mejorar el sistema y cómo excluirlas |
 | verificacion | 3 | verificación pública, con herramienta para un expediente existente y uno inexistente; enlaces con la etiqueta del mapa |
 | infracciones | 3 | casco = C.24 literal e sin repetir D.02 y valor por herramienta (difícil 1), C.02, catálogo del piloto |
 | pico_y_placa | 4 | placa tokenizada `[PLACA_1]` (difícil 2), dígitos de un día, dígito y hora, y «Mi placa es [PLACA_1]…», que exige la llamada emitida, cero llamadas inválidas y un turno que no cierra con «Voy a consultarlo…» |

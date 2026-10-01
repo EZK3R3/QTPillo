@@ -1,0 +1,143 @@
+{
+  "value": {
+    "schema_version": "caso_entrenamiento.v1",
+    "seudonimo": "3f9a2c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f",
+    "nivel": "reducido",
+    "aviso_version": "2026-10-v4",
+    "territorio": {
+      "ciudad_id": "05001",
+      "comuna": "La Candelaria",
+      "barrio": "Boston",
+      "lat": 6.2442
+    },
+    "contexto": {
+      "posicion_sol": "dia",
+      "es_dia_habil": true,
+      "es_festivo": false,
+      "weather_code": 3,
+      "tipo_via": "secondary"
+    },
+    "reporte": {
+      "tipo_vehiculo_declarado": "moto",
+      "origen_captura": "live"
+    },
+    "fotos": [
+      {
+        "orden": 1,
+        "clave": "fotos/v1/3f9a2c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f/1.jpg",
+        "sha256": "9b74c9897bac770ffc029102a200c5de3f5c1e0a6b2d4f8e7c6a5b4d3e2f1a0b"
+      },
+      {
+        "orden": 2,
+        "clave": "fotos/v1/3f9a2c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f/2.jpg",
+        "sha256": "1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a3f4e5d6c7b8a9f0e1d2c"
+      }
+    ],
+    "placa": {
+      "ocr": "ABC120",
+      "ocr_confianza": 0.71,
+      "ocr_legible": true,
+      "corregida": {
+        "placa": "ABC12D"
+      }
+    },
+    "vehiculos": [
+      {
+        "posicion": 1,
+        "evidencia_orden": 1,
+        "es_objetivo": true,
+        "tipo_vehiculo": "moto",
+        "bbox": [
+          0.31,
+          0.42,
+          0.22,
+          0.3
+        ],
+        "color": null,
+        "marca": null
+      },
+      {
+        "posicion": 2,
+        "evidencia_orden": 1,
+        "es_objetivo": false,
+        "tipo_vehiculo": "carro",
+        "bbox": [
+          0.62,
+          0.4,
+          0.3,
+          0.28
+        ],
+        "color": "blanco",
+        "marca": "Renault"
+      }
+    ],
+    "salidas": {
+      "clasificaciones": [
+        {
+          "fuente": "vlm",
+          "codigo": "C.24",
+          "literal": "e",
+          "confianza": 0.82,
+          "prompt_version": "clasificacion.v1"
+        },
+        {
+          "fuente": "neurocnt",
+          "codigo": "C.24",
+          "literal": "e",
+          "confianza": 0.77,
+          "prompt_version": "neurocnt-evaluacion.v3"
+        }
+      ],
+      "score": {
+        "score": 81.5,
+        "banda": "aceptar",
+        "calibrado": false
+      },
+      "senales": [
+        {
+          "evidencia_orden": 1,
+          "clave": "ela_maximo",
+          "valor": 0.12
+        },
+        {
+          "evidencia_orden": 1,
+          "clave": "phash_dup",
+          "valor": null
+        }
+      ],
+      "hechos": [
+        {
+          "clave": "conductor.casco",
+          "valor": "ausente",
+          "indeterminado": false,
+          "confianza": 0.9
+        }
+      ]
+    },
+    "retroalimentacion": [
+      {
+        "campo": "placa",
+        "fuente": "ocr",
+        "clave": null,
+        "veredicto": "incorrecto",
+        "valor_corregido": {
+          "placa": "ABC12D"
+        }
+      },
+      {
+        "campo": "infraccion",
+        "fuente": "vlm",
+        "clave": null,
+        "veredicto": "correcto",
+        "valor_corregido": null
+      }
+    ],
+    "decision": {
+      "accion": "aprobar",
+      "codigo_confirmado": "C.24",
+      "literal_confirmado": "e",
+      "categoria_motivo": null,
+      "motivo": "Texto del validador"
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Dialog } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
+import { NgIcon, provideIcons } from '@ng-icons/core';
 
 import { etiquetaPersonal } from '../../compartido/estados/estados-guia';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
@@ -8,6 +9,7 @@ import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../compartido/ui
 import { abrirConfirmacion, type FilaResumen } from '../../compartido/ui/dialogo-confirmacion.component';
 import { presentarEstado } from '../../compartido/ui/estados';
 import { formatearNumero } from '../../compartido/ui/formato-es-co';
+import { qxAviso } from '../../compartido/ui/iconos-expediente';
 import {
   ACCIONES,
   CATEGORIAS_MOTIVO,
@@ -26,6 +28,7 @@ import {
   type CategoriaMotivo,
   type ContextoDecision,
 } from './decision.logica';
+import { abrirHojaDecision } from './decision/hoja-decision.component';
 import { ETIQUETA_FIRMA, ETIQUETA_SELLO, type ResultadoDecision } from './decision/puerto-decision';
 import { ETIQUETA_FUENTE, codigoConLiteral, propuestaPreferida, type PropuestaClasificacion } from './propuestas.logica';
 import { DecisionService, type InfraccionCatalogo, type ReporteEncontrado } from './servicios/decision.service';
@@ -56,21 +59,41 @@ export const AVISO_SIN_FIRMA =
   'Decisión registrada sin firma ni sello porque este entorno no usa la API de custodia. Las decisiones exigen la API: pide a administración activar el adaptador api.';
 
 /**
- * Decisión humana (E8c), siempre visible bajo el expediente. Cuatro acciones con el mismo peso
- * visual; formulario dinámico validado con las reglas de la base; resumen en un diálogo que avisa
- * que la decisión queda en la cadena y no se edita; registro por `PUERTO_DECISION` (DA-22): con `insert`
- * la pantalla dice «sin firma»; con `api` muestra el estado de la firma y del sello; errores traducidos.
- * En móvil (< 768 px) las acciones van de dos en dos, sin la pista de su tecla, y los campos miden 44 px.
+ * Decisión humana (E8c), siempre visible bajo el expediente en una barra compacta de una fila (DA-82): el título, los
+ * avisos como chips cortos («Regla sin cotejar», reporte propio, estado sin decisiones; el texto completo en su globo
+ * o como texto accesible) y las cuatro acciones con el mismo peso visual. Al elegir una acción, el formulario se abre
+ * en la barra (validado con las reglas de la base, con «Cancelar»); resumen en un diálogo que avisa que la decisión
+ * queda en la cadena y no se edita; registro por `PUERTO_DECISION` (DA-22): con `insert` la pantalla dice «sin
+ * firma»; con `api` muestra el estado de la firma y del sello; errores traducidos. En móvil (< 768 px) la barra mide
+ * menos de 80 px: un botón «Decidir» abre la hoja inferior con las cuatro acciones (`qx-hoja-decision`); los campos
+ * miden 44 px. La lógica y el contrato de la decisión no cambian con la presentación.
  */
 @Component({
   selector: 'qx-decision',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvisoComponent, BotonComponent],
-  host: { 'data-testid': 'decision' },
+  imports: [AvisoComponent, BotonComponent, NgIcon],
+  viewProviders: [provideIcons({ qxAviso })],
+  host: { 'data-testid': 'decision', '[attr.data-formulario]': 'accion() ? "abierto" : null' },
   template: `
     <section class="decision" aria-labelledby="titulo-decision">
       <div class="cabecera">
         <h2 id="titulo-decision">Decisión</h2>
+        @if (reglaSinCotejar()) {
+          <span class="chip" tabindex="0" data-testid="aviso-regla-sin-cotejar" aria-describedby="dec-regla-detalle">
+            <ng-icon name="qxAviso" size="16" strokeWidth="1.5" aria-hidden="true" />Regla sin cotejar
+            <span id="dec-regla-detalle" role="tooltip" class="globo">Ninguna sanción automática con una regla no verificada: coteja la norma antes de aprobar.</span>
+          </span>
+        }
+        @if (contexto().esPropio) {
+          <span class="chip peligro" role="note" data-testid="aviso-reporte-propio">
+            <ng-icon name="qxAviso" size="16" strokeWidth="1.5" aria-hidden="true" /><span class="corto" aria-hidden="true">Reporte propio</span><span class="largo">No puedes decidir sobre un reporte que tú mismo creaste.</span>
+          </span>
+        }
+        @if (!permitidasPorEstado().length) {
+          <span class="chip neutro" role="note" data-testid="decision-no-disponible">
+            <span class="corto" aria-hidden="true">No admite decisiones</span><span class="largo">El expediente está en «{{ etiquetaEstado() }}»: no admite decisiones.</span>
+          </span>
+        }
         <div class="acciones" role="group" aria-label="Acción de la decisión">
           @for (a of acciones; track a) {
             <qx-boton
@@ -88,21 +111,12 @@ export const AVISO_SIN_FIRMA =
             </qx-boton>
           }
         </div>
+        <div class="decidir-movil">
+          <qx-boton bloque testid="btn-decidir-movil" [deshabilitado]="!permitidas().length" [ocupado]="enviando()" [motivo]="motivoDecidir()" (pulsado)="abrirHoja()">
+            {{ accion() ? 'Cambiar acción' : 'Decidir' }}
+          </qx-boton>
+        </div>
       </div>
-
-      @if (reglaSinCotejar()) {
-        <qx-aviso tono="warning" titulo="Regla sin cotejar" testid="aviso-regla-sin-cotejar">
-          Ninguna sanción automática con una regla no verificada: coteja la norma antes de aprobar.
-        </qx-aviso>
-      }
-      @if (contexto().esPropio) {
-        <qx-aviso tono="danger" titulo="Reporte propio" testid="aviso-reporte-propio">No puedes decidir sobre un reporte que tú mismo creaste.</qx-aviso>
-      }
-      @if (!permitidasPorEstado().length) {
-        <p class="nota" data-testid="decision-no-disponible">
-          El expediente está en «{{ etiquetaEstado() }}»: no admite decisiones.
-        </p>
-      }
 
       @if (accion(); as a) {
         <div class="formulario" data-testid="formulario-decision">
@@ -145,6 +159,9 @@ export const AVISO_SIN_FIRMA =
                 <input id="dec-confirma" type="checkbox" [checked]="confirma()" (change)="confirma.set(marcado($event))" data-testid="chk-confirmo-codigo" />
                 Confirmo el código y el literal
               </label>
+              @if (reglaSinCotejar()) {
+                <p class="nota aviso" data-testid="nota-regla-sin-cotejar">Ninguna sanción automática con una regla no verificada: coteja la norma antes de aprobar.</p>
+              }
               @if (normaSinVerificar()) {
                 <qx-aviso tono="warning" titulo="Norma sin verificar" testid="aviso-norma-sin-verificar">
                   El código o el literal elegido no está verificado en el catálogo.
@@ -199,6 +216,7 @@ export const AVISO_SIN_FIRMA =
             </ul>
           }
           <div class="enviar">
+            <qx-boton variante="fantasma" testid="btn-cancelar-decision" [deshabilitado]="enviando()" (pulsado)="cancelar()">Cancelar</qx-boton>
             <qx-boton testid="btn-registrar-decision" [deshabilitado]="errores().length > 0" [ocupado]="enviando()" [motivo]="motivoBloqueo()" (pulsado)="registrar()">
               Registrar decisión
             </qx-boton>
@@ -227,15 +245,31 @@ export const AVISO_SIN_FIRMA =
   `,
   styles: `
     .decision { display: flex; flex-direction: column; gap: var(--qx-space-2); }
-    .cabecera { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-3); }
+    .cabecera { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-2) var(--qx-space-3); }
     h2 { margin: 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); }
-    .acciones { display: grid; grid-template-columns: repeat(4, minmax(8rem, 1fr)); gap: var(--qx-space-2); flex: 1; }
+    .chip {
+      position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 var(--qx-space-2);
+      border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold);
+    }
+    .chip.peligro { background: var(--qx-danger-bg); color: var(--qx-danger); }
+    .chip.neutro { background: var(--qx-bg-subtle); color: var(--qx-text-body); }
+    .chip:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); }
+    .corto { display: none; }
+    .globo {
+      display: none; position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 30; width: max-content; max-width: 22rem; padding: var(--qx-space-1) var(--qx-space-2);
+      border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); box-shadow: var(--qx-shadow-2);
+      font-weight: var(--qx-weight-regular); white-space: normal;
+    }
+    .chip:hover .globo, .chip:focus .globo { display: block; }
+    .acciones { display: grid; grid-template-columns: repeat(4, minmax(8rem, 1fr)); gap: var(--qx-space-2); flex: 1; min-width: min(100%, 34rem); }
     .acciones qx-boton { min-height: var(--qx-tap-min); }
+    .decidir-movil { display: none; }
     kbd { margin-left: 4px; padding: 0 4px; border: 1px solid currentColor; border-radius: var(--qx-radius-sm); font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); opacity: 0.8; }
     .nota, .ayuda { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .nota.aviso { color: var(--qx-warning); }
     .formulario { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--qx-space-2) var(--qx-space-3); align-items: start; }
     .campo { display: flex; flex-direction: column; gap: 4px; font-size: var(--qx-size-sm); }
-    .campo.motivo, .pendientes, .enviar { grid-column: 1 / -1; }
+    .campo.motivo, .pendientes, .enviar, .nota.aviso { grid-column: 1 / -1; }
     label { font-weight: var(--qx-weight-bold); color: var(--qx-text); font-size: var(--qx-size-sm); }
     select, input[type='search'], textarea { min-height: 36px; padding: 4px var(--qx-space-2); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); font-size: var(--qx-size-sm); }
     textarea { resize: vertical; font-family: var(--qx-font); }
@@ -249,9 +283,14 @@ export const AVISO_SIN_FIRMA =
     .contador { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .contador.insuficiente { color: var(--qx-warning); }
     .pendientes { margin: 0; padding-left: var(--qx-space-4); font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
-    .enviar { display: flex; justify-content: flex-end; }
-    @media (max-width: 767px) {
-      .acciones { grid-template-columns: repeat(2, 1fr); }
+    .enviar { display: flex; justify-content: flex-end; gap: var(--qx-space-2); }
+    @media (max-width: 767.98px) {
+      .cabecera { flex-wrap: nowrap; gap: var(--qx-space-2); }
+      h2, .largo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      .acciones { display: none; }
+      .decidir-movil { display: block; flex: 1 1 auto; min-width: 0; }
+      .chip { flex: none; }
+      .corto { display: inline; }
       kbd { display: none; }
       select, input[type='search'], textarea, .casilla, .secundario, .enlace { min-height: var(--qx-tap-min); }
     }
@@ -369,6 +408,27 @@ export class DecisionComponent {
       motivos.push('No puedes decidir sobre un reporte que tú mismo creaste.');
     }
     return motivos.join(' ');
+  }
+
+  /** Motivo del «Decidir» de la barra móvil cuando ninguna acción está disponible. */
+  protected readonly motivoDecidir = computed(() => {
+    if (this.permitidas().length) return null;
+    return this.contexto().esPropio ? 'No puedes decidir sobre un reporte que tú mismo creaste.' : `El expediente está en «${this.etiquetaEstado()}»: no admite decisiones.`;
+  });
+
+  /** Móvil: la hoja inferior con las cuatro acciones; elegir una prepara el formulario en la barra. */
+  protected async abrirHoja(): Promise<void> {
+    if (this.enviando()) return;
+    const elegida = await abrirHojaDecision(this.dialog, this.injector, {
+      acciones: this.acciones.map((a) => ({ accion: a, etiqueta: ETIQUETA_ACCION[a], bloqueada: this.bloqueada(a), motivo: this.motivoAccion(a) })),
+    });
+    if (elegida) this.seleccionarAccion(elegida);
+  }
+
+  /** «Cancelar»: cierra el formulario sin registrar nada. */
+  protected cancelar(): void {
+    if (this.enviando()) return;
+    this.limpiar();
   }
 
   /** API de los atajos del expediente (a, r, d, u). */

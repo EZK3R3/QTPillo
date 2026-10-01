@@ -126,8 +126,9 @@ GUIONES: Mapping[str, tuple[Ronda, ...]] = {
         "Las fotos originales se borran 90 días después de la decisión final. Lo explica la [Política de privacidad y "
         "tratamiento de datos](/privacidad/politica)."),),
     "privacidad-03": (decir(
-        "No usamos tus fotos para entrenar modelos de inteligencia artificial. Solo sirven para tramitar tu reporte, "
-        "verificarlo y producir estadísticas sin datos personales. Lee [Así cuidamos tu reporte](/infracciones/transparencia)."),),
+        "Con el aviso de datos vigente, sí: las fotos difuminadas, con las caras y las placas de otras personas borrosas, "
+        "sirven para evaluar y mejorar la precisión del sistema. Nunca se usa la foto original ni tu ubicación exacta. Si "
+        "no quieres, puedes excluir tus fotos al reportar o después, desde [Mis reportes](/mis-reportes)."),),
     "verificacion-01": (decir(
         "Entra a [Verificar un expediente](/verificar). Escribe tu número de expediente o escanea el código QR de tu "
         "comprobante. Así compruebas que la cadena de custodia está completa y que la huella de cada foto coincide."),),

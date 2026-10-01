@@ -42,6 +42,8 @@ from qtpillo_clasificador import (
     FuenteAutorizada,
     HechosInvalidos,
     componer_caso,
+    componer_casos_referencia,
+    validar_configuracion_casos_referencia,
     componer_solicitud_consulta,
     componer_solicitud_evaluacion,
     componer_solicitud_visual,
@@ -55,7 +57,9 @@ from ..adaptadores.inferencia.neurocnt_evaluador import (
     CATALOGO_VERSION_NEUROCNT_EVALUADOR,
     CLAVE_MODELO_NEUROCNT_EVALUADOR,
     CONFIANZA_VERSION_NEUROCNT_EVALUADOR,
-    PROMPT_VERSION_NEUROCNT_EVALUADOR,
+    PROMPT_VERSION_NEUROCNT_EVALUADOR_V3,
+    PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS,
+    SCHEMA_ENTRADA_POR_PROMPT,
     SCHEMA_SALIDA_NEUROCNT_EVALUADOR,
 )
 from ..adaptadores.inferencia.neurocnt_vlm import (
@@ -87,6 +91,14 @@ SIN_DERIVADAS_PROCESABLES = "sin_derivadas_procesables"
 SIN_FUENTES_HABILITADAS = "sin_fuentes_habilitadas"
 SIN_SOPORTE_NORMATIVO = "sin_soporte_normativo"
 SIN_CATALOGO_HABILITADO = "sin_catalogo_habilitado"
+
+#: Desenlace de los casos de referencia de una evaluación (vocabulario cerrado, sin contenido).
+CASOS_ENTREGADOS = "casos_referencia_entregados"
+CASOS_VERSION_SIN_APARTADO = "casos_referencia_version_sin_apartado"
+CASOS_SIN_CONFIGURACION = "casos_referencia_sin_configuracion"
+CASOS_APAGADOS = "casos_referencia_apagados"
+CASOS_LECTURA_FALLIDA = "casos_referencia_lectura_fallida"
+CASOS_FORMA_INVALIDA = "casos_referencia_forma_invalida"
 
 #: Capacidades que dependen de la frontera visual.
 CAPACIDADES_VISUALES = ("hechos_visuales", "casco", "estacionamiento", "bloqueo_calzada")
@@ -545,6 +557,80 @@ def _relato_para_evaluacion(repositorio: Any, reporte_id: str) -> tuple[dict[str
     return {"texto": texto, "aviso_version": aviso}, True
 
 
+@dataclass(frozen=True, slots=True)
+class _CasosEvaluacion:
+    """Apartado de antecedentes del equipo para la solicitud v3 y su desenlace auditable."""
+
+    apartado: dict[str, Any] | None
+    desenlace: str
+    patrones: int = 0
+    descartados: int = 0
+
+
+def _casos_para_evaluacion(
+    repositorio: Any, estado: _Estado, prompt_version: str,
+) -> _CasosEvaluacion:
+    """Antecedentes agregados del equipo para el evaluador v3; nunca bloquean la evaluación.
+
+    Solo el prompt v3 sabe leerlos. Sin configuración publicada, con el interruptor apagado,
+    con la lectura fallida, con patrones suprimidos (k mínimo) o con una forma inválida, la
+    evaluación sigue sin el apartado y el desenlace queda en el evento (sin contenido). Las
+    lecturas son de base: ninguna red se abre aquí.
+    """
+    if prompt_version != PROMPT_VERSION_NEUROCNT_EVALUADOR_V3:
+        return _CasosEvaluacion(None, CASOS_VERSION_SIN_APARTADO)
+    leer_configuracion = getattr(repositorio, "casos_referencia_configuracion", None)
+    leer_casos = getattr(repositorio, "casos_parecidos", None)
+    if not callable(leer_configuracion) or not callable(leer_casos):
+        return _CasosEvaluacion(None, CASOS_SIN_CONFIGURACION)
+    try:
+        valor = leer_configuracion()
+        if valor is None:
+            return _CasosEvaluacion(None, CASOS_SIN_CONFIGURACION)
+        configuracion = validar_configuracion_casos_referencia(valor)
+    except Exception:  # noqa: BLE001 — sin interruptor legible y válido se evalúa sin casos
+        return _CasosEvaluacion(None, CASOS_SIN_CONFIGURACION)
+    if not configuracion.habilitado:
+        return _CasosEvaluacion(None, CASOS_APAGADOS)
+    max_casos = configuracion.max_casos
+    try:
+        crudos = leer_casos(estado.reporte_id, estado.analisis_id)
+    except Exception:  # noqa: BLE001 — la ausencia de antecedentes no reintenta la corrida
+        return _CasosEvaluacion(None, CASOS_LECTURA_FALLIDA)
+    try:
+        compuesto = componer_casos_referencia(crudos, max_patrones=max_casos)
+    except (ContratoInvalido, TypeError, ValueError, AttributeError):
+        return _CasosEvaluacion(None, CASOS_FORMA_INVALIDA)
+    return _CasosEvaluacion(
+        compuesto.apartado,
+        CASOS_ENTREGADOS if compuesto.apartado is not None else compuesto.motivo,
+        compuesto.patrones, compuesto.descartados,
+    )
+
+
+def _traza_evaluacion(evaluador: Any, evaluacion_id: str) -> dict[str, Any]:
+    """Traza, tokens y costo que el adaptador conservó para la evaluación, saneados."""
+    lector = getattr(evaluador, "traza_evaluacion", None)
+    if not callable(lector):
+        return {}
+    try:
+        traza = lector(evaluacion_id) or {}
+    except Exception:  # noqa: BLE001 — la traza es auditoría, no condición del cierre
+        return {}
+    salida: dict[str, Any] = {}
+    traza_id = traza.get("traza_id") if isinstance(traza, Mapping) else None
+    if isinstance(traza_id, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", traza_id):
+        salida["traza_id"] = traza_id
+    for nombre in ("tokens_entrada", "tokens_salida"):
+        valor = traza.get(nombre) if isinstance(traza, Mapping) else None
+        if isinstance(valor, int) and not isinstance(valor, bool) and valor >= 0:
+            salida[nombre] = valor
+    costo = traza.get("costo_usd") if isinstance(traza, Mapping) else None
+    if isinstance(costo, (int, float)) and not isinstance(costo, bool) and costo >= 0:
+        salida["costo_usd"] = float(costo)
+    return salida
+
+
 def _fase_evaluacion(
     deps: Mapping[str, Any], estado: _Estado,
     observador: Callable[[Mapping[str, Any]], None] | None,
@@ -584,18 +670,29 @@ def _fase_evaluacion(
         vehiculo=estado.vehiculo, derivadas_procesables=estado.derivadas_procesables,
     )
     identidad = repositorio.identidad_modelo(CLAVE_MODELO_NEUROCNT_EVALUADOR)
-    if not _identidad_valida(identidad, "llm", PROMPT_VERSION_NEUROCNT_EVALUADOR):
+    # La identidad de `modelos_ia` decide la versión: v3 desde el lote 120; una base con la
+    # identidad v2 sigue evaluando con v2 (la base exige que coincidan, lote 28).
+    if not any(_identidad_valida(identidad, "llm", version)
+               for version in PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS):
         raise _FalloFase("neurocnt_worker_evaluador_identidad_invalida", False, "evaluacion")
+    prompt_version = str(identidad["prompt_version"])
     evaluacion_id = str(uuid4())
     relato, aviso_declara_finalidad = _relato_para_evaluacion(repositorio, estado.reporte_id)
+    casos = _casos_para_evaluacion(repositorio, estado, prompt_version)
     solicitud = componer_solicitud_evaluacion(
         evaluacion_id=evaluacion_id, modelo_id=str(identidad["id"]),
-        prompt_version=str(identidad["prompt_version"]),
+        prompt_version=prompt_version,
         catalogo_version=CATALOGO_VERSION_NEUROCNT_EVALUADOR,
         confianza_version=CONFIANZA_VERSION_NEUROCNT_EVALUADOR,
         caso=caso, consultas=estado.consultas, catalogo_habilitado=estado.catalogo,
         relato=relato, aviso_declara_finalidad=aviso_declara_finalidad,
+        schema_version=SCHEMA_ENTRADA_POR_PROMPT[prompt_version],
+        casos_referencia=casos.apartado,
     )
+    _emitir(observador, {
+        "etapa": "casos_referencia", "estado": casos.desenlace,
+        "patrones": casos.patrones, "descartados": casos.descartados,
+    })
     repositorio.abrir_evaluacion(
         evaluacion_id=evaluacion_id, ejecucion_id=estado.ejecucion_id, token=estado.token,
         modelo_id=str(identidad["id"]), prompt_version=str(identidad["prompt_version"]),
@@ -651,6 +748,7 @@ def _fase_evaluacion(
         respuesta_canonica=resultado, analisis_id=estado.analisis_id,
         reporte_id=estado.reporte_id, ejecucion_id=estado.ejecucion_id,
         hechos_ids=hechos_ids, consultas_ids=consultas_ids, candidatas=candidatas,
+        **_traza_evaluacion(deps["evaluador"], evaluacion_id),
     )
     if estado_evaluacion == "fallida":
         _emitir(observador, {"etapa": "evaluacion", "estado": "fallida",
@@ -661,12 +759,13 @@ def _fase_evaluacion(
         _omitir_por_evaluacion_omitida(estado, pendientes)
     estado.fases.append({"fase": "evaluacion", "estado": estado_evaluacion,
                          "codigo": None if estado_evaluacion != "datos_insuficientes"
-                         else SIN_SOPORTE_NORMATIVO})
+                         else SIN_SOPORTE_NORMATIVO,
+                         "casos_referencia": casos.desenlace})
     _emitir(observador, {
         "etapa": "evaluacion", "estado": estado_evaluacion,
         "candidatas": len(candidatas), "rechazos": len(depurado.rechazos),
         "hechos": len(hechos_ids), "consultas": len(consultas_ids),
-        "relato": relato is not None,
+        "relato": relato is not None, "casos_referencia": casos.desenlace,
     })
 
 
@@ -965,6 +1064,12 @@ def ejecutar_subtrabajo_neurocnt(
 
 __all__ = [
     "CAPACIDADES_VISUALES",
+    "CASOS_APAGADOS",
+    "CASOS_ENTREGADOS",
+    "CASOS_FORMA_INVALIDA",
+    "CASOS_LECTURA_FALLIDA",
+    "CASOS_VERSION_SIN_APARTADO",
+    "CASOS_SIN_CONFIGURACION",
     "CLAVE_IDEMPOTENCIA",
     "ESTADOS_TERMINALES",
     "FRONTERA_DESHABILITADA",

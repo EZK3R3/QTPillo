@@ -31,3 +31,9 @@ from .metricas_evaluacion_continua_v1 import MetricasEvaluacionContinuaV1 as Met
 from .metricas_impacto_v1 import MetricasImpactoV1 as MetricasImpactoV1
 from .voz_solicitud_v1 import VozSolicitudV1 as VozSolicitudV1
 from .voz_estado_v1 import VozEstadoV1 as VozEstadoV1
+from .metricas_retroalimentacion_v1 import MetricasRetroalimentacionV1 as MetricasRetroalimentacionV1
+from .casos_parecidos_v1 import CasosParecidosV1 as CasosParecidosV1
+from .neurocnt_casos_referencia_v1 import NeurocntCasosReferenciaV1 as NeurocntCasosReferenciaV1
+from .metricas_concordancia_evaluador_v1 import MetricasConcordanciaEvaluadorV1 as MetricasConcordanciaEvaluadorV1
+from .caso_entrenamiento_v1 import CasoEntrenamientoV1 as CasoEntrenamientoV1
+from .manifiesto_entrenamiento_v1 import ManifiestoEntrenamientoV1 as ManifiestoEntrenamientoV1
