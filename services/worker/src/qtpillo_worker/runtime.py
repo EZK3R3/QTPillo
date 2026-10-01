@@ -134,6 +134,17 @@ class WorkerRuntime:
             return None
         return self.ejecutar_una()
 
+    def ejecutar_job_avisos(self) -> Any:
+        """Una pasada del job de avisos salientes si está cableado; aislada del ciclo de corridas."""
+        job = self.deps.get("job_avisos")
+        if not callable(job):
+            return None
+        try:
+            return job()
+        except Exception as exc:  # noqa: BLE001 — el job de avisos no tumba el worker
+            log.warning("worker_avisos_failed %s", describir_error(exc))
+            return None
+
     def run(self, *, max_cycles: int | None = None) -> None:
         self.comprobar_dependencias()
         cycles = 0
@@ -144,6 +155,7 @@ class WorkerRuntime:
                     self.comprobar_dependencias()
                     cycles += 1
                     continue
+                self.ejecutar_job_avisos()
                 futures = []
                 for _ in range(self.config.concurrency):
                     if self._stop.is_set():

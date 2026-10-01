@@ -4176,6 +4176,247 @@ _TEXTOS = {
   "title": "decision_integracion.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.aviso_decision_v1.AvisoDecisionV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/aviso_decision.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Aviso saliente de una decisión humana final (aprobado/rechazado/duplicado) hacia el destino configurado. Cinco bloques cerrados que declaran disponibilidad; los opcionales sin valor se omiten (nunca null). Sin motivo libre, validador, propietario, imágenes, ubicación exacta ni RUNT: additionalProperties:false es la barrera contra datos personales.",
+  "properties": {
+    "decision": {
+      "additionalProperties": false,
+      "properties": {
+        "accion": {
+          "enum": [
+            "aprobar",
+            "rechazar",
+            "marcar_duplicado"
+          ],
+          "type": "string"
+        },
+        "categoria_motivo": {
+          "enum": [
+            "evidencia_insuficiente",
+            "fraude_sospechado",
+            "no_es_infraccion",
+            "duplicado",
+            "datos_incompletos",
+            "fuera_de_jurisdiccion",
+            "otro"
+          ],
+          "type": "string"
+        },
+        "codigo_confirmado": {
+          "maxLength": 4,
+          "minLength": 1,
+          "pattern": "^[A-H][.][0-9]{2}$",
+          "type": "string"
+        },
+        "decidido_en": {
+          "format": "date-time",
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "accion",
+        "decidido_en"
+      ],
+      "type": "object"
+    },
+    "integridad": {
+      "additionalProperties": false,
+      "properties": {
+        "evento_id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hash": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "secuencia": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sello_estado": {
+          "enum": [
+            "pendiente",
+            "confirmado",
+            "no_solicitado"
+          ],
+          "type": "string"
+        },
+        "sello_id": {
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "evento_id",
+        "secuencia",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "recomendacion": {
+      "additionalProperties": false,
+      "properties": {
+        "banda": {
+          "enum": [
+            "descartar",
+            "revisar",
+            "aceptar"
+          ],
+          "type": "string"
+        },
+        "codigo": {
+          "maxLength": 4,
+          "minLength": 1,
+          "pattern": "^[A-H][.][0-9]{2}$",
+          "type": "string"
+        },
+        "confianza": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "disponible": {
+          "enum": [
+            "disponible",
+            "no_disponible"
+          ],
+          "type": "string"
+        },
+        "literal": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "puntaje": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "sugerencia": {
+          "enum": [
+            "aprobar",
+            "rechazar",
+            "devolver",
+            "marcar_duplicado"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "disponible"
+      ],
+      "type": "object"
+    },
+    "sobre": {
+      "additionalProperties": false,
+      "properties": {
+        "aviso_id": {
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 1,
+          "type": "string"
+        },
+        "decidido_en": {
+          "format": "date-time",
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "estado_notificado": {
+          "enum": [
+            "aprobado",
+            "rechazado",
+            "duplicado"
+          ],
+          "type": "string"
+        },
+        "numero_expediente": {
+          "maxLength": 15,
+          "minLength": 1,
+          "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+          "type": "string"
+        },
+        "version": {
+          "const": 1
+        }
+      },
+      "required": [
+        "version",
+        "aviso_id",
+        "numero_expediente",
+        "estado_notificado",
+        "decidido_en"
+      ],
+      "type": "object"
+    },
+    "vehiculo": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "disponible": {
+          "enum": [
+            "disponible",
+            "no_disponible"
+          ],
+          "type": "string"
+        },
+        "marca": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "placa": {
+          "maxLength": 6,
+          "minLength": 6,
+          "pattern": "^[A-Z]{3}[0-9]{3}$",
+          "type": "string"
+        },
+        "placa_legible": {
+          "type": "boolean"
+        },
+        "tipo_vehiculo": {
+          "enum": [
+            "carro",
+            "moto",
+            "taxi",
+            "bus",
+            "camion",
+            "bicicleta",
+            "otro"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "disponible"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "sobre",
+    "recomendacion",
+    "decision",
+    "vehiculo",
+    "integridad"
+  ],
+  "title": "aviso_decision.v1",
+  "type": "object"
+}""",
     'qtpillo_contratos.escenario_integracion_v1.EscenarioIntegracionV1': r"""{
   "$defs": {
     "argumentos": {

@@ -31,6 +31,11 @@ export const INTEGRACION_ROUTES: Routes = [
         loadComponent: () => import('./auditoria-integracion.component').then((m) => m.AuditoriaIntegracionComponent),
       },
       {
+        path: 'envios',
+        title: titulo('Envíos'),
+        loadComponent: () => import('./envios.component').then((m) => m.EnviosComponent),
+      },
+      {
         path: 'clientes',
         canMatch: [rolGuard(['administrador'])],
         title: titulo('Clientes'),

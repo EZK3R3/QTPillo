@@ -45,6 +45,11 @@ class ConfiguracionWorker:
     catnet_source_dir: str = ""
     catnet_pesos: str = ""
     catnet_manifiesto: str = ""
+    # Clave privada Ed25519 de custodia (PEM PKCS#8) reutilizada para firmar el
+    # aviso saliente (CA-webhook-saliente-ssdd). Opcional: sin ella, la
+    # reconciliación crea el aviso sin firma y el worker nunca lo transmite
+    # (queda no_enviado); no impide el arranque.
+    firma_privada_path: str = ""
     # Presupuesto solicitado del productor. No se usa crudo: la construcción
     # validada de la frontera (`configuracion_validada`) lo acota a 150 s por
     # evidencia, al límite de corrida y al margen del Worker
@@ -159,6 +164,7 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         catnet_manifiesto=env.get("CATNET_MANIFIESTO", "").strip(),
         catnet_timeout_ms=_catnet_entero(env, "CATNET_TIMEOUT_MS", 450000),
         catnet_num_threads=_catnet_entero(env, "CATNET_NUM_THREADS", 4, maximo=8),
+        firma_privada_path=env.get("QTPILLO_FIRMA_PRIVADA_PATH", "").strip(),
     )
 
 

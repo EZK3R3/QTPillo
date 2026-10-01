@@ -234,7 +234,7 @@ Reglas de trabajo para cualquier agente:
 | tema | estado | qué lo desbloquea |
 |---|---|---|
 | pgmq u otro broker | no | volumen que haga insuficiente el `SKIP LOCKED`; el contrato no cambia |
-| Webhooks hacia SSDD/Dei | no: SSDD/Dei consultan por el espejo REST o el MCP ([integracion.md](integracion.md)); el simulador externo solo guarda en un receptor local lo que recibió (DA-43) | un change propio con firma, reintentos y registro de destinos |
+| Webhooks hacia SSDD/Dei | **vigente** (CA-webhook-saliente-ssdd): tras una decisión humana final QTPillo entrega un aviso firmado (`aviso_decision.v1`), con tres intentos y backoff por worker, destino configurable (`mock`/`real`) y auditoría; ver [integracion.md](integracion.md) §12 | la autenticación del destino real y el contrato con SSDD/Dei, aún pendientes de acuerdo |
 | Ejecutar el simulador externo desde el navegador | no: la consola de integración ejecuta las mismas definiciones de escenario con sus propias llamadas; el CLI vive fuera y nadie lo lanza desde la web | un servidor de tareas propio, que hoy no existe ni hace falta |
 | Confirmación de sellos OpenTimestamps | la API solicita el sello solo con `OTS_CALENDARS` configurado (vacío por defecto: sin red, `sello.estado = no_solicitado`); la fila `pendiente` la confirma el worker | calendario configurado en el entorno de la API y humo del ciclo solicitar → confirmar: verificar en Supabase |
 | Sesiones MCP con estado (flujo `GET` SSE, notificaciones del servidor, reanudación) | no: el transporte HTTP es sin estado (`stateless_http`); cada `POST` autentica su api key y deja su fila de auditoría | notificaciones hacia Innti; iría con los webhooks, en un change propio |

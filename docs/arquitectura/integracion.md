@@ -7,8 +7,9 @@ REST `/v1/integracion/*` de la API (`services/api`, para SSDD y Dei). Los dos em
 errores y dejan una fila de auditoría por llamada. Decisiones de diseño: [decisiones.md](decisiones.md) §10
 (DA-42 a DA-44, DA-49 a DA-53). Contratos: `packages/contracts` ([README](../../packages/contracts/README.md)).
 
-QTPillo responde; no llama. No emite webhooks ni notificaciones: el sistema externo consulta cuando lo necesita
-([arquitectura.md](arquitectura.md) §11).
+QTPillo responde y, desde el CA `CA-webhook-saliente-ssdd`, también **avisa**: tras una decisión humana final
+(`aprobado`/`rechazado`/`duplicado`) entrega al destino configurado un aviso firmado (§12). El resto de la integración
+sigue siendo de consulta: el sistema externo consulta cuando lo necesita ([arquitectura.md](arquitectura.md) §11).
 
 Innti aparece en dos papeles distintos. Aquí es **cliente** de QTPillo: consulta y decide por el MCP con su api key y
 sus scopes. En el asistente conversacional es el **motor**: la API le envía texto minimizado por el gateway de Quipux
@@ -300,7 +301,8 @@ legado. OpenCode no altera `/mcp`, REST ni stdio; ver §7 y `services/mcp/README
 
 ## 11. Límites
 
-- Sin webhooks ni notificaciones salientes; sin sesiones MCP con estado (flujo `GET` SSE, reanudación).
+- Sin webhooks salientes hacia destinos distintos del configurado; el aviso saliente (§12) es la única llamada que
+  QTPillo inicia. Sin sesiones MCP con estado (flujo `GET` SSE, reanudación).
 - Por integración solo se aprueba o se rechaza; `devolver` y `marcar_duplicado` son del backoffice.
 - El límite de llamadas por cliente es del MCP; el espejo REST no limita.
 - Datos personales solo con `datos_personales:leer`, y aun así nunca autor, motivo, validador ni URLs de evidencias.
@@ -310,3 +312,39 @@ legado. OpenCode no altera `/mcp`, REST ni stdio; ver §7 y `services/mcp/README
 - La consola no ejecuta el CLI del simulador: los escenarios de un clic corren en el navegador con la misma
   definición, y su generador de valores por semilla es propio (reproducible dentro de la consola, no bit a bit con
   el del simulador).
+
+## 12. Webhooks salientes (aviso de decisión final)
+
+Cambio de alcance `CA-webhook-saliente-ssdd`. Cuando una persona validadora registra una decisión que deja el
+expediente en `aprobado`, `rechazado` o `duplicado`, QTPillo genera un **aviso** y lo entrega al destino configurado.
+`recibido`, `en_analisis`, `error_analisis`, `en_revision`, `devuelto`, `purgado`, el `descartado` automático del
+worker y `omitido` **no** generan aviso: la notificación representa la decisión humana, no el fin del análisis.
+
+**Contrato `aviso_decision.v1`.** Cinco bloques cerrados, `additionalProperties: false`: `sobre` (versión, `aviso_id`
+estable entre intentos, número de expediente, estado notificado e instante), `recomendacion` (disponibilidad + código,
+literal, confianza, puntaje, banda o sugerencia), `decision` (acción, instante, código confirmado y categoría), `vehiculo`
+(disponibilidad + tipo, placa, placa legible, marca y color) e `integridad` (referencia del evento de custodia:
+`evento_id`, `secuencia`, `hash`; sello opcional). Los opcionales sin valor se omiten (nunca `null`). **Nunca** viajan
+el motivo en texto libre, la identidad del validador, el propietario, imágenes, ubicación exacta ni el snapshot RUNT.
+
+**Firma.** Ed25519 detached sobre el cuerpo canónico, con separación de dominio: se firma `qtpillo.webhook.v1:` seguido
+de los 32 bytes del SHA-256 del cuerpo canónico. Se reutiliza la clave vigente de custodia; la cabecera
+`X-Qtpillo-Firma` lleva `ed25519 kid=<id> huella=<hex64> sig=<base64>` y `X-Qtpillo-Hash-Cuerpo` el hex del hash. Es
+distinta de la firma del evento de custodia y su verificación es opcional para el destinatario; si QTPillo no puede
+firmarla, no transmite y el resultado queda `no enviado`.
+
+**Destino y reintentos.** El destino es `configuraciones.webhook_saliente` (`mock` o `real`, publicado solo por
+`publicar_configuracion`, DA-17). El `mock` se despliega también en producción, responde aleatoriamente éxito o fallo y
+**no** redirige al destino real. Cada aviso admite **tres intentos en total** con el mismo `aviso_id`: el intento 1 va
+en línea tras la decisión (fuera de su transacción) y los intentos 2-3 los reintenta el worker con backoff fijo de 60 s
+y 300 s (`SELECT ... FOR UPDATE SKIP LOCKED`). Agotados, queda terminalmente `no enviado`, sin revertir la decisión. El
+worker **reconcilia** las decisiones notificables que quedaron sin aviso (caída entre la decisión y el hook) creando el
+aviso pendiente, idempotente por `(reporte_id, evento_id)`.
+
+**Auditoría.** `GET /v1/integracion/avisos` (filtros `resultado`/`destino`/`desde`/`hasta`, cursor opaco, `limite`) y
+`GET /v1/integracion/avisos/conteos` (`{enviados, no_enviados, pendientes}`), con api key y JWT de validador; la RLS es
+la barrera. La sección **Envíos** de la consola muestra los conteos y un listado paginado de **ocho filas por página**
+con detalle expandible (nunca claves privadas). Un expediente omitido no aparece como envío fallido: no generó aviso.
+
+**GAP.** El contrato saliente es una propuesta de QTPillo sin validar con SSDD/Dei; la autenticación del destino real y
+el intercambio de claves públicas se acuerdan antes de habilitarlo.

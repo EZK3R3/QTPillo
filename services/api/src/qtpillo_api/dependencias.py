@@ -34,7 +34,9 @@ from qtpillo_dominio.puertos import (
     RepositorioUsuario,
     VerificadorRecibos,
 )
+from qtpillo_adaptadores.avisos_postgres import RepositorioAvisosPostgres
 from qtpillo_adaptadores.jwt import VerificadorJwt, extraer_bearer, token_invalido
+from qtpillo_adaptadores.webhook_destino import FirmadorAvisoEd25519, PublicadorEnrutado
 
 from qtpillo_api.adaptadores.auditoria import ServicioConContexto, contexto_de_peticion
 from qtpillo_api.seguridad.api_key import api_key_invalida, extraer_api_key
@@ -62,6 +64,10 @@ class Adaptadores:
     calendario: CalendarioSellos | None = None
     motor_asistente: MotorConversacional | None = None
     roles: ConsultorRoles | None = None
+    # Webhook saliente (CA-webhook-saliente-ssdd): repositorio de avisos, publicador y firma detached.
+    avisos: RepositorioAvisosPostgres | None = None
+    publicador: PublicadorEnrutado | None = None
+    firmador_aviso: FirmadorAvisoEd25519 | None = None
 
     @classmethod
     def para_documentacion(cls) -> Adaptadores:

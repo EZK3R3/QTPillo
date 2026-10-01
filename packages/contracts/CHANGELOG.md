@@ -7,6 +7,15 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `schemas/aviso_decision.v1.json` (change `CA-webhook-saliente-ssdd`): aviso saliente de una decisión humana final
+  (`aprobado`/`rechazado`/`duplicado`) hacia el destino configurable. Cinco bloques cerrados y siempre presentes
+  (`sobre`, `recomendacion`, `decision`, `vehiculo`, `integridad`), cada uno `additionalProperties: false`; los
+  opcionales sin valor se omiten (nunca `null`). `sobre.aviso_id` es el identificador estable durante los tres
+  intentos; `integridad` referencia el evento de custodia sin confundirse con la firma detached del aviso. Excluye
+  `motivo` libre, `validador`, `propietario`, imágenes, ubicación exacta y `runt_snapshot`. Pareja de ejemplos
+  `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 31 modelos) y tipo TS (`PUBLICADOS`, 39). El CHECK de
+  `public.avisos_salientes.cuerpo` es copia literal inlinada de este esquema (sin `$ref`).
+
 - Dos salidas de métricas (change `reto1-metricas-evaluacion-impacto`), de las funciones de validador y administrador,
   con un solo origen por respuesta (DA-67), pareja de ejemplos `.valido`/`.invalido` que describen el mismo caso del
   piloto, modelo Pydantic (`PUBLICADOS_PY`, 28 modelos) y tipo TS publicado (`PUBLICADOS`, 36). Solo conteos,

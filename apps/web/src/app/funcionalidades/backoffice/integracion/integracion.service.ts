@@ -2,12 +2,13 @@ import { Injectable, inject } from '@angular/core';
 import type { Json } from '@contratos/generated/database.types';
 import type { IntegracionDemoV1 } from '@contratos/generated/ts/integracion_demo.v1';
 
-import { ClienteIntegracionBrowser, leerSaludMcp, type SaludMcp } from '../../../compartido/clientes/integracion-cliente';
+import { CABECERA_VALIDADOR, ClienteIntegracionBrowser, codigoDeError, leerSaludMcp, type SaludMcp } from '../../../compartido/clientes/integracion-cliente';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { environment } from '../../../../environments/environment';
 import { resolverDato, resolverRespuesta } from '../admin.logica';
 import { SELECT_AUDITORIA, TAMANO_PAGINA_AUDITORIA_INTEGRACION, rangoIso, type ResultadoAuditoria } from '../admin/auditoria.logica';
 import { clasificarSalud, type EstadoSalud, type ModoDemo, type OpcionOcultable } from './integracion.logica';
+import { leerConteos, leerPagina, parametrosListado, type ConteosEnvios, type PaginaEnvios } from './envios.logica';
 
 /** Solo las acciones de integración: `integracion.*` (espejo REST) y `mcp.*` (servidor MCP). */
 export const FILTRO_ACCIONES_INTEGRACION = 'accion.like.integracion.%,accion.like.mcp.%';
@@ -207,6 +208,36 @@ export class IntegracionService {
         .limit(limite),
     ).catch(() => null);
     return (data ?? []).map((e) => ({ secuencia: e.secuencia, accion: e.accion, actorTipo: e.actor_tipo, ocurridoEn: e.ocurrido_en, hash: e.hash }));
+  }
+
+  /**
+   * Avisos salientes (CA-webhook-saliente-ssdd) por el espejo REST, con la api key de la pestaña y el JWT del
+   * validador de la sesión. La api key nunca se persiste: llega por parámetro desde `ClaveApiService`.
+   */
+  async listarAvisos(
+    apiKey: string,
+    jwtValidador: string | null,
+    opciones: { readonly resultado?: string | null; readonly destino?: string | null; readonly cursor?: string | null } = {},
+  ): Promise<PaginaEnvios> {
+    const parametros = parametrosListado(opciones);
+    const dato = await this.pedirAvisos(`${this.apiUrl}/v1/integracion/avisos?${parametros.toString()}`, apiKey, jwtValidador);
+    return leerPagina(dato);
+  }
+
+  /** Conteos globales `{enviados, no_enviados, pendientes}`; la RLS de la base sigue siendo la barrera. */
+  async conteosAvisos(apiKey: string, jwtValidador: string | null): Promise<ConteosEnvios> {
+    const dato = await this.pedirAvisos(`${this.apiUrl}/v1/integracion/avisos/conteos`, apiKey, jwtValidador);
+    return leerConteos(dato);
+  }
+
+  private async pedirAvisos(url: string, apiKey: string, jwtValidador: string | null): Promise<unknown> {
+    if (!this.apiUrl) throw new Error('transporte_sin_configurar');
+    const cabeceras: Record<string, string> = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
+    if (jwtValidador) cabeceras[CABECERA_VALIDADOR] = `Bearer ${jwtValidador}`;
+    const respuesta = await fetch(url, { headers: cabeceras, credentials: 'omit', cache: 'no-store' });
+    const cuerpo: unknown = await respuesta.json().catch(() => null);
+    if (!respuesta.ok) throw new Error(codigoDeError(cuerpo, respuesta.status));
+    return cuerpo;
   }
 }
 

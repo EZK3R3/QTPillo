@@ -21,6 +21,7 @@ PUBLICADOS_PY = (
     'decision_solicitud.v1', 'decision_registrada.v1', 'verificacion_expediente.v1',
     'ingesta_reporte.v1', 'evaluacion_corrida.v1', 'contexto_reporte.v1',
     'expediente_integracion.v1', 'listado_reportes.v1', 'estadisticas_integracion.v1', 'decision_integracion.v1',
+    'aviso_decision.v1',
     'escenario_integracion.v1', 'integracion_demo.v1', 'metadatos_captura.v1',
     'metricas_operacion.v1', 'estadisticas_publicas.v1', 'eventos_uso.v1', 'metricas_uso.v1',
     'asistente_consulta.v1', 'asistente_evento.v1',

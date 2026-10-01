@@ -26,6 +26,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from qtpillo_adaptadores.avisos_postgres import RepositorioAvisosPostgres
 from qtpillo_adaptadores.firma import FirmadorEd25519
 from qtpillo_adaptadores.innti import ConfiguracionInnti, MotorInnti
 from qtpillo_adaptadores.huella import HuellaSha256
@@ -33,6 +34,7 @@ from qtpillo_adaptadores.jwt import VerificadorJwt
 from qtpillo_adaptadores.postgres import RepositorioPostgres
 from qtpillo_adaptadores.reloj import RelojSistema
 from qtpillo_adaptadores.sellos import TIMEOUT_SEGUNDOS, CalendarioOts
+from qtpillo_adaptadores.webhook_destino import FirmadorAvisoEd25519, PublicadorEnrutado, PublicadorHttp, PublicadorMock
 from qtpillo_dominio.asistente import Conocimiento, cargar_conocimiento
 
 from qtpillo_api import __version__
@@ -143,8 +145,10 @@ def crear_app(
 def crear_adaptadores(config: Configuracion) -> Adaptadores:
     cliente = httpx.Client(timeout=httpx.Timeout(20.0, connect=5.0))
     firmador_eventos = None
+    firmador_aviso = None
     if config.firma_privada_path is not None:
         firmador_eventos = FirmadorEd25519.desde_pem(config.firma_privada_path)
+        firmador_aviso = FirmadorAvisoEd25519(firmador_eventos, "custodia")
         _log.info("clave de firma cargada huella=%s", firmador_eventos.huella)
     else:
         _log.warning("sin QTPILLO_FIRMA_PRIVADA_PATH: las decisiones quedaran con firma pendiente")
@@ -180,6 +184,12 @@ def crear_adaptadores(config: Configuracion) -> Adaptadores:
         calendario=calendario,
         motor_asistente=motor,
         roles=postgrest,
+        avisos=RepositorioAvisosPostgres(config.supabase_api_db_url),
+        publicador=PublicadorEnrutado(
+            real=PublicadorHttp(cliente=httpx.Client(timeout=5.0)),
+            mock=PublicadorMock(),
+        ),
+        firmador_aviso=firmador_aviso,
     )
 
 
