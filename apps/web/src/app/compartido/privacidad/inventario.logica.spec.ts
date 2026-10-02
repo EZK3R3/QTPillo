@@ -108,11 +108,11 @@ describe('cruzarInventario', () => {
     expect(enPortal.some((f) => f.clave === 'qtpillo.guia')).toBe(false);
   });
 
-  it('con el registro vigente, en portal no aparece la guía del backoffice y en todo sí', () => {
+  it('con el registro vigente, en portal no aparece la vista del expediente del backoffice y en todo sí', () => {
     const portal = cruzarInventario(REGISTRO_ALMACENAMIENTO, [], TODOS, 'portal');
     const todo = cruzarInventario(REGISTRO_ALMACENAMIENTO, [], TODOS, 'todo');
-    expect(portal.some((f) => f.clave === 'qtpillo.backoffice.guia-estado')).toBe(false);
-    expect(todo.some((f) => f.clave === 'qtpillo.backoffice.guia-estado')).toBe(true);
+    expect(portal.some((f) => f.clave === 'qtpillo.backoffice.vista-expediente')).toBe(false);
+    expect(todo.some((f) => f.clave === 'qtpillo.backoffice.vista-expediente')).toBe(true);
     expect(todo).toHaveLength(REGISTRO_ALMACENAMIENTO.entradas.length);
   });
 });
@@ -153,8 +153,14 @@ describe('qué se borra', () => {
   it('«Borrar mis preferencias» quita solo las preferencias exactas, por almacén', () => {
     expect(clavesDePreferencia(REGISTRO)).toEqual({ local: ['qtpillo.tema'], sesion: ['qtpillo.guia'] });
     const vigentes = clavesDePreferencia(REGISTRO_ALMACENAMIENTO);
-    expect(vigentes.local).toEqual(['qtpillo.tema', 'qtpillo.accesibilidad', 'qtpillo.pwa.instalacion', 'qtpillo.picoplaca.recordatorio']);
-    expect(vigentes.sesion).toEqual(['qtpillo.backoffice.guia-estado']);
+    expect(vigentes.local).toEqual([
+      'qtpillo.tema',
+      'qtpillo.accesibilidad',
+      'qtpillo.pwa.instalacion',
+      'qtpillo.picoplaca.recordatorio',
+      'qtpillo.backoffice.vista-expediente',
+    ]);
+    expect(vigentes.sesion).toEqual([]);
     expect(vigentes.local).not.toContain('qtpillo.privacidad');
     expect(vigentes.local).not.toContain('qtpillo.consentimiento');
   });

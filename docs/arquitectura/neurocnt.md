@@ -59,10 +59,14 @@ siendo responsabilidad de la posición 7.
 El worker ya dispone de `NeuroCNTEvaluadorInntiDev`, una implementación concreta
 de `ProveedorEvaluacion` que permanece separada de la orquestación durable. La
 identidad `neurocnt-evaluador-innti-dev` (`tipo=llm`, revisión
-`innti-dev+prompt:neurocnt-evaluacion.v2`, prompt `neurocnt-evaluacion.v2`,
+`innti-dev+prompt:neurocnt-evaluacion.v3`, prompt `neurocnt-evaluacion.v3`,
 catálogo de hechos 1, confianza `confianza-informativa.v1`, esquema de entrada
-`neurocnt_solicitud_evaluacion_normativa.v2`) es distinta de la
-fila shadow `innti-dev` y de la identidad VLM. La configuración es fail-closed:
+`neurocnt_solicitud_evaluacion_normativa.v3`) es distinta de la
+fila shadow `innti-dev` y de la identidad VLM. La identidad decide la versión de
+cada evaluación: la base exige que la evaluación lleve el `prompt_version` del
+modelo (lote 28), el adaptador sabe enviar v2 y v3 con un mensaje de sistema fijo
+por versión (huella SHA-256 fijada por test) y una base con la identidad v2 sigue
+evaluando con v2, sin casos de referencia. La configuración es fail-closed:
 sin habilitación explícita no se construye ni transmite solicitud, y habilitada
 exige URL, UUID de modelo y credencial; el host debe ser el del gateway de
 Quipux (`litellm.quipux.com`) en todo entorno y en producción solo admite la URL
@@ -74,36 +78,91 @@ consultas cerradas con sus fragmentos en orden y el catálogo habilitado
 completo— y la salida se pide como JSON estricto de
 `neurocnt_resultado_normativo.v1` con temperatura 0; sin imágenes, sin
 navegación y sin herramientas. Antes de red, el adaptador comprueba el contrato
-de la solicitud y la coincidencia exacta de `modelo_id`, `prompt_version`,
-`schema_salida`, `catalogo_version` y `confianza_version`.
+de la solicitud, la coincidencia exacta de `modelo_id`, `schema_salida`,
+`catalogo_version` y `confianza_version`, y que la generación de la solicitud sea
+legible por su `prompt_version` (el prompt v2 no lee la v3; los casos de
+referencia exigen prompt y solicitud v3).
 
 La entrega se defiende contra instrucciones embebidas de forma determinista: el
 prompt declara todo texto como dato no confiable y el adaptador escanea los
-`fragmento_snapshot` sin alterar la entrega. Al detectar una instrucción,
-registra en el evento el conteo y las referencias `(consulta_id, orden)` —nunca
-el texto— y agrega el marcador fijo `instruccion_embebida_descartada` a las
-`incertidumbres` de cada candidata (dedupe exacto; con veinte incertidumbres se
-omite el agregado). La evaluación continúa en todos los casos.
+`fragmento_snapshot`, el relato y los casos de referencia sin alterar la entrega,
+con la lista única de patrones de `qtpillo_clasificador.instrucciones`, sobre el
+texto normalizado (NFKC, sin caracteres de formato invisibles `Cf`) y también con
+guiones y guiones bajos leídos como espacios. Es una defensa adicional que marca y
+mide, no la barrera: la barrera es que el contenido externo viaja solo como dato en
+el mensaje de usuario, los contratos cerrados y la depuración del núcleo. Al detectar una instrucción,
+registra en el evento el conteo y las referencias `(consulta_id, orden)` o el
+apartado —nunca el texto— y agrega el marcador fijo
+`instruccion_embebida_descartada` a las `incertidumbres` de cada candidata
+(dedupe exacto; con veinte incertidumbres se omite el agregado). La evaluación
+continúa en todos los casos.
 
 ### Relato del ciudadano en la evaluación (CA-relato-ciudadano-evaluador-neurocnt)
 
 El relato del ciudadano es un apartado opcional `relato_ciudadano` de la
-solicitud de evaluación v2, hermano de `caso`/`consultas`/`catalogo_habilitado`
+solicitud de evaluación (v2 y v3), hermano de `caso`/`consultas`/`catalogo_habilitado`
 —nunca dentro del caso canónico—, con `texto` (1..500, entregado completo),
 `procedencia = ciudadano_reportante`, `estatus = alegacion_no_verificada` y
 `aviso_version`. La orquestación lo adjunta solo si el aviso que el reporte
 aceptó declara la finalidad IA-relato (versión `2026-09-v3` o posterior) y el
 texto no es blanco; sin relato, con aviso anterior o texto blanco, la solicitud
-sale como v2 sin el apartado y la evaluación continúa igual. El prompt v2 lo
-declara dato no confiable y nunca instrucción; la detección de instrucciones usa
+sale sin el apartado y la evaluación continúa igual. Los prompts v2 y v3 lo
+declaran dato no confiable y nunca instrucción; la detección de instrucciones usa
 la misma lista de patrones sobre `relato_ciudadano.texto` (referencia
 `(evaluacion_id, relato)` sin copiar el texto) y el descarte de contenido por
 candidata cubre también la copia del relato a `explicacion` o `incertidumbres`.
 El relato no fundamenta: el núcleo rechaza la candidata que lo cita como hecho o
 soporte y el contrato de salida no admite referencias al apartado. El esquema de
-entrada de la base es la unión de v1 y v2 (lote 108) y la identidad pasa a
-prompt v2 (lote 109); las evaluaciones v1 históricas siguen siendo legibles y
-atribuibles.
+entrada de la base es la unión de v1, v2 y v3 (lote 108 y lote `neurocnt_casos_referencia`); las
+evaluaciones v1 y v2 históricas siguen siendo legibles y atribuibles.
+
+### Casos de referencia del equipo en la evaluación
+
+La solicitud v3 admite un segundo apartado opcional, `casos_referencia`, hermano
+del relato y nunca dentro del caso canónico: los antecedentes agregados del
+equipo de validación para casos con una firma parecida (DA-91, DA-95). La
+orquestación lo arma así, siempre con lecturas de base fuera de la llamada al
+proveedor:
+
+1. Lee el interruptor `neurocnt_casos_referencia` de `configuraciones`
+   (`neurocnt_casos_referencia.v1`: `habilitado`, `max_casos` 1..10) con
+   `public.neurocnt_casos_referencia_vigente()`, que solo ejecuta
+   `qtpillo_worker`. Se publica con `publicar_configuracion` y rige en la
+   evaluación siguiente, sin redespliegue; la versión 1 nace encendida.
+2. Con el interruptor encendido llama a `public.casos_parecidos(reporte, origen)`
+   con el origen de la corrida (DA-67: un análisis simulado nunca recibe
+   antecedentes reales); sin la fila del análisis no se asume ningún origen y la
+   evaluación sigue sin el apartado. La respuesta `casos_parecidos.v1` agrega por firma
+   estructurada (código, literal, fuente, tipo de vehículo y hechos clave, con
+   niveles 1 a 3) los otros reportes cuya última decisión es aprobar o rechazar,
+   con un mínimo de k casos por nivel y por grupo; no trae ids, placas, fechas,
+   textos ni coordenadas.
+3. El núcleo (`componer_casos_referencia`) valida el contrato, descarta y cuenta
+   cada resultado con una instrucción embebida, recorta a `max_casos` resultados
+   y suma lo recortado o descartado a `otros` (casos = resultados + otros). El
+   apartado lleva `procedencia = equipo_validacion` y
+   `estatus = referencia_no_evidencia`.
+
+El prompt v3 los declara referencia del equipo: no evidencia de este caso, no
+hechos, no norma y no instrucciones; sirven solo para calibrar la confianza
+informativa y las incertidumbres, nunca para proponer un código por aparecer en
+ellos ni para dejar de proponer una candidata sustentada. Las candidatas siguen
+saliendo solo del catálogo habilitado, con hechos y fragmentos entregados, y el
+núcleo rechaza con `cita_a_casos_de_referencia_como_fundamento` la candidata cuya
+explicación los invoca.
+
+Ningún desenlace de los casos bloquea la evaluación. Sin configuración publicada
+o con una forma inválida del interruptor, con el interruptor apagado, con la
+lectura fallida, con la respuesta suprimida, sin resultados publicables, con una
+forma inválida o con instrucciones en todos los resultados, la v3 sale sin el
+apartado y el evento `casos_referencia` registra el desenlace con su vocabulario
+cerrado y los conteos de patrones y descartados, nunca su contenido. La
+evaluación guarda su `prompt_version` (v3) en `evaluaciones_normativas` y en cada
+candidata de `clasificaciones`, y la entrada canónica conserva el apartado
+entregado: `metricas_concordancia_evaluador` compara v2 frente a v3 contra la
+decisión humana por esa versión. La resistencia a instrucciones dentro de los
+casos se mide sobre un corpus de intentos por campo y debe ser del 100 %
+(`packages/clasificador/tests/test_casos_referencia_inyeccion.py`).
 
 La respuesta se verifica dos veces. Un defecto de forma o contrato rechaza la
 respuesta completa (`neurocnt_evaluador_salida_invalida`); el contenido se
@@ -115,7 +174,9 @@ sobreviven; si el estado era `con_candidatas` y no queda ninguna, pasa a
 depuración de catálogo, citas y soporte mínimo: la resuelve `depurar_candidatas`
 del núcleo. Timeout, transporte y HTTP 408/425/429/5xx admiten un único
 reintento con el mismo body y la misma traza; un transitorio agotado es un fallo
-seguro reintentable y un rechazo permanente no se reintenta. El callback de
+seguro reintentable y un rechazo permanente no se reintenta. La traza enviada como
+`X-Request-ID` y los tokens de la respuesta válida se persisten en
+`evaluaciones_normativas` al cerrar la evaluación. El callback de
 observabilidad expone solo versiones, latencias, intentos, conteos, referencias
 de instrucciones, trazas y `usage` numérico saneado: nunca prompt, respuesta,
 fragmentos, explicaciones, PII ni credenciales.

@@ -1,0 +1,29 @@
+{
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "desde": "2026-09-01",
+    "hasta": "2026-09-30",
+    "ciudad_id": null,
+    "generado_en": "2026-10-01T14:05:00Z",
+    "universo": { "reportes": 120, "con_decision": 80, "con_retroalimentacion": 42, "sin_origen": 3 },
+    "por_campo": [
+      { "campo": "placa", "fuente": "ocr", "n": 40, "correctos": 31, "incorrectos": 5, "parciales": 3, "no_evaluables": 1 },
+      { "campo": "infraccion", "fuente": "vlm", "n": 25, "correctos": 20, "incorrectos": 3, "parciales": 1, "no_evaluables": 1 },
+      { "campo": "tipo_vehiculo", "fuente": "declarado", "n": 12, "correctos": 11, "incorrectos": 1, "parciales": 0, "no_evaluables": 0 },
+      { "campo": "evaluacion_autenticidad", "fuente": "pixelguard", "n": 9, "correctos": 8, "incorrectos": 1, "parciales": 0, "no_evaluables": 0 }
+    ],
+    "cobertura": {
+      "revisados": 80,
+      "con_retroalimentacion": 40,
+      "por_campo": [
+        { "campo": "placa", "reportes": 38 },
+        { "campo": "infraccion", "reportes": 25 }
+      ]
+    },
+    "descartados": { "reportes": 15, "con_retroalimentacion": 4, "correctos": 3, "incorrectos": 1, "no_evaluables": 0 },
+    "acuerdo": [
+      { "campo": "placa", "objetivos": 6, "pares": 6, "coinciden": 5 }
+    ]
+  }
+}

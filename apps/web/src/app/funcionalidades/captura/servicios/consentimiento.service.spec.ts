@@ -73,7 +73,7 @@ describe('ConsentimientoService', () => {
     expect(servicio.estaAceptado(aviso, UID_A)).toBe(false);
 
     const registro = servicio.aceptar(aviso, UID_A);
-    expect(registro).toMatchObject({ aviso_legal_id: AVISO_ID, sha256: aviso.sha256, version: aviso.version, uid: UID_A });
+    expect(registro).toMatchObject({ aviso_legal_id: AVISO_ID, sha256: aviso.sha256, version: aviso.version, uid: UID_A, excluir_fotos_entrenamiento: false });
     expect(new Date(registro.aceptado_en).toISOString()).toBe(registro.aceptado_en);
     expect(JSON.parse(localStorage.getItem(CLAVE_CONSENTIMIENTO) ?? '{}')).toEqual(registro);
     expect(servicio.guardado(UID_A)).toEqual(registro);
@@ -107,6 +107,19 @@ describe('ConsentimientoService', () => {
     servicio.aceptar(aviso, UID_A);
     TestBed.inject(CicloSesionService).notificarCambioDeUsuario();
     expect(localStorage.getItem(CLAVE_CONSENTIMIENTO)).toBeNull();
+  });
+
+  it('RD-02: la elección de excluir las fotos del entrenamiento viaja con la aceptación; un registro anterior vale «no excluir»', async () => {
+    const aviso = await avisoVigente();
+    const { servicio } = montar({ data: aviso, error: null });
+    expect(servicio.aceptar(aviso, UID_A, true).excluir_fotos_entrenamiento).toBe(true);
+    expect(JSON.parse(localStorage.getItem(CLAVE_CONSENTIMIENTO) ?? '{}').excluir_fotos_entrenamiento).toBe(true);
+    expect(servicio.guardado(UID_A)?.excluir_fotos_entrenamiento).toBe(true);
+    expect(servicio.guardado(UID_B)).toBeNull();
+    const anterior = { aviso_legal_id: AVISO_ID, sha256: aviso.sha256, version: aviso.version, aceptado_en: '2026-09-14T00:00:00.000Z', uid: UID_A };
+    localStorage.setItem(CLAVE_CONSENTIMIENTO, JSON.stringify(anterior));
+    expect(servicio.guardado(UID_A)).toEqual({ ...anterior, excluir_fotos_entrenamiento: false });
+    expect(servicio.estaAceptado(aviso, UID_A)).toBe(true);
   });
 
   it('un registro local corrupto o incompleto no cuenta como aceptado', async () => {

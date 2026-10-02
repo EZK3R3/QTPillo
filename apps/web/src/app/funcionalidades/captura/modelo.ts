@@ -58,6 +58,8 @@ export interface FotoCapturada extends DisparoVisor {
 export interface DatosRevision {
   readonly tipo_vehiculo: TipoVehiculo | null;
   readonly descripcion: string;
+  /** Elección de este envío (casilla de la revisión): se estampa en el payload al crearlo; `false` no lo lleva. */
+  readonly excluir_fotos_entrenamiento: boolean;
 }
 
 export interface Recibo {
@@ -136,6 +138,7 @@ export function construirPayload(e: EntradaConstruccion): { payload: IngestaRepo
     })),
     ...(e.revision.tipo_vehiculo && { tipo_vehiculo: e.revision.tipo_vehiculo }),
     ...(descripcion && { descripcion }),
+    ...(e.revision.excluir_fotos_entrenamiento && { excluir_fotos_entrenamiento: true }),
     ...(principal.metadatos && { metadatos_captura: conObjetivo(principal.metadatos, principal.objetivo) }),
   };
   return { payload, blobs };

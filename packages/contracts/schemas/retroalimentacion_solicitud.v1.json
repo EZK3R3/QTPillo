@@ -1,0 +1,983 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/retroalimentacion_solicitud.v1.json",
+  "title": "retroalimentacion_solicitud.v1",
+  "description": "Opinión de una persona de validación o administración sobre una sugerencia del sistema en un expediente: argumento p_solicitud de public.registrar_retroalimentacion(jsonb), que la valida con la copia literal de este esquema. Identifica el reporte, el campo, el objetivo (objetivo_tipo con objetivo_id, objetivo_clave y objetivo_evidencia_id según el tipo) y el veredicto; con incorrecto o parcial lleva el valor corregido (salvo senal y contexto, que no lo admiten), con correcto o no_evaluable el valor corregido es null. El valor del sistema, la fuente, el modelo, la versión del prompt y el análisis los copia el servidor del objetivo: la solicitud no los admite. La identidad de quien opina procede del JWT y nunca del cuerpo. Todas las propiedades son obligatorias; las que no aplican van en null.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "reporte_id",
+    "campo",
+    "objetivo_tipo",
+    "objetivo_id",
+    "objetivo_clave",
+    "objetivo_evidencia_id",
+    "veredicto",
+    "valor_corregido",
+    "comentario",
+    "reemplaza_id"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "reporte_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "campo": {
+      "description": "Qué se evalúa: la placa leída por el OCR, el tipo de vehículo (del análisis, el declarado o el del dispositivo), el color o la marca (solo cuando el sistema los propone), cuál es el vehículo objetivo, la infracción propuesta, un hecho visual de NeuroCNT, la evaluación de autenticidad de PixelGuard, una señal, el contexto del hecho u otro asunto (solo con comentario).",
+      "type": "string",
+      "enum": [
+        "placa",
+        "tipo_vehiculo",
+        "color",
+        "marca",
+        "vehiculo_objetivo",
+        "infraccion",
+        "hecho_visual",
+        "evaluacion_autenticidad",
+        "senal",
+        "contexto",
+        "otro"
+      ]
+    },
+    "objetivo_tipo": {
+      "description": "Fila sobre la que se opina: vehiculo (public.vehiculos_reporte), clasificacion (public.clasificaciones), hecho (public.hechos_visuales), score (antifraude.scores), senal (una señal de una evidencia dentro de un score) o reporte (un dato del propio reporte, nombrado por objetivo_clave).",
+      "type": "string",
+      "enum": [
+        "vehiculo",
+        "reporte",
+        "clasificacion",
+        "hecho",
+        "score",
+        "senal"
+      ]
+    },
+    "objetivo_id": {
+      "description": "Id de la fila objetivo; en senal, el id del score que contiene la señal; null cuando el objetivo es el reporte.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "objetivo_clave": {
+      "description": "En reporte: el dato del reporte (declarado o dispositivo para tipo_vehiculo; via, clima, luz o barrio para contexto; null para otro). En senal: la clave de la señal. null en el resto.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/clave"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "objetivo_evidencia_id": {
+      "description": "Solo en senal: la evidencia cuya señal se evalúa. null en el resto.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "veredicto": {
+      "type": "string",
+      "enum": [
+        "correcto",
+        "incorrecto",
+        "parcial",
+        "no_evaluable"
+      ]
+    },
+    "valor_corregido": {
+      "description": "Lo que la persona afirma que debía ser; su forma depende del campo.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/valor_placa"
+        },
+        {
+          "$ref": "#/$defs/valor_ilegible"
+        },
+        {
+          "$ref": "#/$defs/valor_tipo"
+        },
+        {
+          "$ref": "#/$defs/valor_color"
+        },
+        {
+          "$ref": "#/$defs/valor_marca"
+        },
+        {
+          "$ref": "#/$defs/valor_vehiculo"
+        },
+        {
+          "$ref": "#/$defs/valor_ninguno"
+        },
+        {
+          "$ref": "#/$defs/valor_infraccion"
+        },
+        {
+          "$ref": "#/$defs/valor_hecho"
+        },
+        {
+          "$ref": "#/$defs/valor_indeterminado"
+        },
+        {
+          "$ref": "#/$defs/valor_autenticidad"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "comentario": {
+      "description": "Nota opcional del equipo (obligatoria en otro). No se copia a la auditoría ni a la custodia y se anula al purgarse el reporte.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reemplaza_id": {
+      "description": "Id de la retroalimentación vigente propia del mismo campo y objetivo que esta reemplaza; null si es la primera.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "Objetivos que son una fila: id obligatorio, sin clave ni evidencia.",
+      "if": {
+        "required": [
+          "objetivo_tipo"
+        ],
+        "properties": {
+          "objetivo_tipo": {
+            "enum": [
+              "vehiculo",
+              "clasificacion",
+              "hecho",
+              "score"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "objetivo_clave": {
+            "type": "null"
+          },
+          "objetivo_evidencia_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "Una señal: el score, la evidencia y la clave de la señal.",
+      "if": {
+        "required": [
+          "objetivo_tipo"
+        ],
+        "properties": {
+          "objetivo_tipo": {
+            "const": "senal"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "objetivo_clave": {
+            "$ref": "#/$defs/clave"
+          },
+          "objetivo_evidencia_id": {
+            "$ref": "#/$defs/uuid"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "Un dato del reporte: sin id ni evidencia.",
+      "if": {
+        "required": [
+          "objetivo_tipo"
+        ],
+        "properties": {
+          "objetivo_tipo": {
+            "const": "reporte"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_id": {
+            "type": "null"
+          },
+          "objetivo_evidencia_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "Con correcto o no_evaluable no hay valor corregido.",
+      "if": {
+        "required": [
+          "veredicto"
+        ],
+        "properties": {
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "no_evaluable"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "valor_corregido": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "Con incorrecto o parcial el valor corregido es obligatorio, salvo en senal y contexto.",
+      "if": {
+        "required": [
+          "veredicto",
+          "campo"
+        ],
+        "properties": {
+          "veredicto": {
+            "enum": [
+              "incorrecto",
+              "parcial"
+            ]
+          },
+          "campo": {
+            "not": {
+              "enum": [
+                "senal",
+                "contexto"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "valor_corregido": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "placa"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "vehiculo"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "parcial",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "placa"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "ilegible"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "tipo_vehiculo"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "enum": [
+              "vehiculo",
+              "reporte"
+            ]
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "tipo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "objetivo_tipo"
+              ],
+              "properties": {
+                "objetivo_tipo": {
+                  "const": "reporte"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "objetivo_clave": {
+                  "enum": [
+                    "declarado",
+                    "dispositivo"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "color"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "vehiculo"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "color"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "marca"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "vehiculo"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "marca"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "vehiculo_objetivo"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "vehiculo"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "vehiculo_id"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "ninguno"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "infraccion"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "clasificacion"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "parcial",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "codigo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "hecho_visual"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "hecho"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "valor"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "indeterminado"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "evaluacion_autenticidad"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "score"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "autenticidad"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "senal"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "senal"
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "contexto"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "reporte"
+          },
+          "objetivo_clave": {
+            "enum": [
+              "via",
+              "clima",
+              "luz",
+              "barrio"
+            ]
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "no_evaluable"
+            ]
+          },
+          "valor_corregido": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "campo"
+        ],
+        "properties": {
+          "campo": {
+            "const": "otro"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "objetivo_tipo": {
+            "const": "reporte"
+          },
+          "objetivo_clave": {
+            "type": "null"
+          },
+          "veredicto": {
+            "const": "no_evaluable"
+          },
+          "valor_corregido": {
+            "type": "null"
+          },
+          "comentario": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "clave": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "valor_placa": {
+      "description": "Placa corregida, normalizada en mayúsculas sin espacios ni guion.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placa"
+      ],
+      "properties": {
+        "placa": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z]{3}[0-9]{2}[0-9A-Z]$"
+        }
+      }
+    },
+    "valor_ilegible": {
+      "description": "La placa no se puede leer en la evidencia.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ilegible"
+      ],
+      "properties": {
+        "ilegible": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "valor_tipo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tipo"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "enum": [
+            "carro",
+            "moto",
+            "taxi",
+            "bus",
+            "camion",
+            "bicicleta",
+            "otro"
+          ]
+        }
+      }
+    },
+    "valor_color": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "color"
+      ],
+      "properties": {
+        "color": {
+          "type": "string",
+          "enum": [
+            "blanco",
+            "negro",
+            "gris",
+            "plateado",
+            "rojo",
+            "azul",
+            "verde",
+            "amarillo",
+            "naranja",
+            "marron",
+            "beige",
+            "dorado",
+            "morado",
+            "otro"
+          ]
+        }
+      }
+    },
+    "valor_marca": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "marca"
+      ],
+      "properties": {
+        "marca": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30,
+          "pattern": "^[A-Za-z0-9À-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ .-]{1,29}$"
+        }
+      }
+    },
+    "valor_vehiculo": {
+      "description": "El vehículo objetivo correcto: otro vehículo detectado en el mismo reporte.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vehiculo_id"
+      ],
+      "properties": {
+        "vehiculo_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "valor_ninguno": {
+      "description": "Ninguno de los vehículos detectados es el objetivo.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ninguno"
+      ],
+      "properties": {
+        "ninguno": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "valor_infraccion": {
+      "description": "Código y literal del catálogo vigente (Res. 3027/2010); literal null si el código no tiene literales.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "codigo",
+        "literal"
+      ],
+      "properties": {
+        "codigo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-H][.][0-9]{2}$"
+        },
+        "literal": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1,
+              "pattern": "^[a-z]$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "valor_hecho": {
+      "description": "Valor del hecho según public.hechos_catalogo (texto de valores_permitidos, número o booleano); la base comprueba el tipo y los valores permitidos de la clave.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "valor"
+      ],
+      "properties": {
+        "valor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    "valor_indeterminado": {
+      "description": "El hecho no se puede determinar con la evidencia.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "indeterminado"
+      ],
+      "properties": {
+        "indeterminado": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "valor_autenticidad": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "autenticidad"
+      ],
+      "properties": {
+        "autenticidad": {
+          "type": "string",
+          "enum": [
+            "autentica",
+            "manipulada",
+            "no_determinable"
+          ]
+        }
+      }
+    }
+  }
+}

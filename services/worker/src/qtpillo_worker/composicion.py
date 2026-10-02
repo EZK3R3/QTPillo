@@ -462,6 +462,11 @@ def construir_dependencias_corrida(
     registrar_detecciones = getattr(repositorio, "registrar_detecciones_vlm", None)
     if callable(registrar_detecciones):
         deps["registrar_detecciones_vlm"] = registrar_detecciones
+    # Plazo e intentos del VLM: `modelos_ia.parametros` de la fila declarada. Sin el
+    # puerto no se arma consumidor (fail-closed, cero llamadas).
+    parametros_modelo = getattr(repositorio, "parametros_modelo", None)
+    if callable(parametros_modelo):
+        deps["parametros_modelo"] = parametros_modelo
     # VLM innti: credencial vigente y destino validado por allowlist. El modelo
     # se resuelve desde la declaración del perfil, no desde acá.
     if proveedores_ia is not None:

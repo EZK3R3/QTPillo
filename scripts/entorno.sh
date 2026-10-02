@@ -20,6 +20,11 @@
 #                                SMTP_REMITENTE, SMTP_NOMBRE. Solo lo carga el perfil auth, que además toma
 #                                de .env.supabase-deploy.local solo el ref y el token de acceso
 #                                (infra/supabase-remoto/configurar_auth.py)
+#   .env.cloudflare.local        Cloudflare R2 del dataset: CLOUDFLARE_API_TOKEN (cuenta, solo para
+#                                infra/cloudflare-r2/configurar_r2.py), CLOUDFLARE_ACCOUNT_ID, R2_BUCKET,
+#                                R2_LOCATION_HINT, R2_ACCESS_KEY_ID y R2_SECRET_ACCESS_KEY (token de objetos del
+#                                worker) y QTPILLO_DATASET_SAL. Lo carga el perfil cloudflare; el perfil worker
+#                                toma de aquí todo salvo CLOUDFLARE_API_TOKEN
 #
 # La plantilla con TODOS los nombres es `.env.example` (versionada, sin valores).
 #
@@ -28,7 +33,7 @@
 #   bash scripts/entorno.sh --comprobar <perfil>   lista qué variables hay y cuáles faltan (sin valores)
 #   bash scripts/entorno.sh --dir                  imprime el directorio de configuración resuelto
 #
-# Perfiles: deploy | remoto | api | mcp | simulador | worker | e2e | auth | todo
+# Perfiles: deploy | remoto | api | mcp | simulador | worker | e2e | auth | cloudflare | todo
 #
 # Reglas:
 #   - Nunca imprime valores. Nunca ejecuta el contenido de los archivos (sin eval ni source).
@@ -74,6 +79,7 @@ _qtp_archivos() {
     worker)    echo ".env.supabase-runtime.local .env.remota.local .env.worker.local" ;;
     e2e)       echo ".env.web-e2e.local" ;;
     auth)      echo ".env.smtp.local" ;;
+    cloudflare) echo ".env.cloudflare.local" ;;
     todo)      echo ".env.supabase-deploy.local .env.supabase-runtime.local .env.api.local .env.remota.local .env.worker.local .env.mcp.local .env.web-e2e.local" ;;
     *)         return 1 ;;
   esac
@@ -84,6 +90,8 @@ _qtp_parciales() {
   case "$1" in
     api)  echo ".env.remota.local:INNTI_DEV_API_KEY" ;;
     auth) echo ".env.supabase-deploy.local:SUPABASE_PROJECT_REF,SUPABASE_ACCESS_TOKEN" ;;
+    # El worker exporta el dataset con el token de objetos; el token de cuenta queda solo en el perfil cloudflare.
+    worker|todo) echo ".env.cloudflare.local:CLOUDFLARE_ACCOUNT_ID,R2_BUCKET,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,QTPILLO_DATASET_SAL" ;;
     *)    echo "" ;;
   esac
 }
@@ -99,6 +107,7 @@ _qtp_obligatorias() {
     worker)    echo "QTPILLO_WORKER_ID QTPILLO_DATABASE_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY QTPILLO_ENTORNO DINOV2_MODELO_DIR" ;;
     e2e)       echo "E2E_SUPABASE_URL E2E_VALIDADOR_EMAIL E2E_VALIDADOR_PASSWORD E2E_ADMIN_EMAIL E2E_ADMIN_PASSWORD" ;;
     auth)      echo "SUPABASE_PROJECT_REF SUPABASE_ACCESS_TOKEN SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS SMTP_REMITENTE SMTP_NOMBRE" ;;
+    cloudflare) echo "CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID R2_BUCKET" ;;
     todo)      echo "" ;;
   esac
 }
@@ -106,9 +115,10 @@ _qtp_obligatorias() {
 _qtp_opcionales() {
   case "$1" in
     auth)   echo "QTPILLO_SUPABASE_REFS_PERMITIDOS" ;;
+    cloudflare) echo "R2_LOCATION_HINT R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY QTPILLO_DATASET_SAL QTPILLO_CLOUDFLARE_CUENTAS_PERMITIDAS" ;;
     api)    echo "QTPILLO_FIRMA_PRIVADA_PATH OTS_CALENDARS QTPILLO_SUPABASE_REFS_PERMITIDOS QTPILLO_JWT_ALGORITMOS QTPILLO_ASISTENTE_HABILITADO INNTI_DEV_API_KEY QTPILLO_ASISTENTE_BASE_URL QTPILLO_ASISTENTE_MODELO QTPILLO_ASISTENTE_RAZONAMIENTO" ;;
     mcp)    echo "QTPILLO_MCP_API_KEY QTPILLO_MCP_TRANSPORTE QTPILLO_FIRMA_PRIVADA_PATH QTPILLO_SUPABASE_REFS_PERMITIDOS" ;;
-    worker) echo "MODELOS_DIR NEURALMASK_EGOBLUR_ROSTRO_JIT NEURALMASK_EGOBLUR_PLACA_JIT NEURALMASK_EGOBLUR_MANIFIESTO NEURALMASK_EGOBLUR_TIMEOUT_MS EGOBLUR_RUNTIME_DIR EGOBLUR_RUNTIME_PYTHON INNTI_DEV_API_KEY OPENCODE_GO_API_KEY NEURALMASK_PLATE_RECOGNIZER_TOKEN NEUROCNT_VLM_HABILITADO NEUROCNT_VLM_BASE_URL NEUROCNT_VLM_MODELO_ID NEUROCNT_EVALUADOR_HABILITADO NEUROCNT_EVALUADOR_BASE_URL NEUROCNT_EVALUADOR_MODELO_ID NEUROCNT_CONSULTA_HABILITADA DATASET_VERSION_INICIAL WORKER_CONCURRENCY WORKER_LOG_LEVEL" ;;
+    worker) echo "MODELOS_DIR NEURALMASK_EGOBLUR_ROSTRO_JIT NEURALMASK_EGOBLUR_PLACA_JIT NEURALMASK_EGOBLUR_MANIFIESTO NEURALMASK_EGOBLUR_TIMEOUT_MS EGOBLUR_RUNTIME_DIR EGOBLUR_RUNTIME_PYTHON INNTI_DEV_API_KEY OPENCODE_GO_API_KEY NEURALMASK_PLATE_RECOGNIZER_TOKEN NEUROCNT_VLM_HABILITADO NEUROCNT_VLM_BASE_URL NEUROCNT_VLM_MODELO_ID NEUROCNT_EVALUADOR_HABILITADO NEUROCNT_EVALUADOR_BASE_URL NEUROCNT_EVALUADOR_MODELO_ID NEUROCNT_CONSULTA_HABILITADA DATASET_VERSION_INICIAL WORKER_CONCURRENCY WORKER_LOG_LEVEL QTPILLO_EXPORTACION_HABILITADA QTPILLO_EXPORTACION_LIMITE CLOUDFLARE_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY QTPILLO_DATASET_SAL" ;;
     *)      echo "" ;;
   esac
 }
@@ -207,7 +217,7 @@ _qtp_derivados() {
 # Carga un perfil. Devuelve 1 si falta alguna obligatoria (y las nombra por stderr, sin valores).
 qtp_cargar() {
   local perfil="$1" dir archivo parcial faltan=""
-  _qtp_archivos "$perfil" >/dev/null || { echo "entorno: perfil desconocido «$perfil» (deploy|remoto|api|mcp|simulador|worker|e2e|auth|todo)" >&2; return 2; }
+  _qtp_archivos "$perfil" >/dev/null || { echo "entorno: perfil desconocido «$perfil» (deploy|remoto|api|mcp|simulador|worker|e2e|auth|cloudflare|todo)" >&2; return 2; }
   dir="$(qtp_env_dir)"
   for archivo in $(_qtp_archivos "$perfil"); do _qtp_cargar_archivo "$dir/$archivo"; done
   for parcial in $(_qtp_parciales "$perfil"); do _qtp_cargar_archivo "$dir/${parcial%%:*}" "${parcial#*:}"; done

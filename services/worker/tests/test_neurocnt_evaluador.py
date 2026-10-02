@@ -673,3 +673,46 @@ def test_repr_no_expone_secretos() -> None:
     adaptador = _adaptador()
     assert "secreto" not in repr(adaptador)
     assert "secreto" not in repr(adaptador.configuracion)
+
+
+# ── Modo fijo (frontera reutilizada por el video) frente al modo imagen ────
+
+
+def test_evaluador_modo_fijo_usa_su_prompt_y_rechaza_otra_version() -> None:
+    """Con `prompt_version` fijo el sistema es el texto entregado y solo esa versión pasa el preflight."""
+    requests: list[httpx.Request] = []
+    eventos: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return _respuesta(_resultado("con_candidatas", [_candidata()]))
+
+    adaptador = _adaptador(
+        transporte=httpx.MockTransport(handler), observador=eventos.append,
+        prompt_version="neurocnt-evaluacion-fija-prueba.v1", prompt_text="Prompt fijo de prueba.",
+        revision_modelo="innti-dev+prompt:neurocnt-evaluacion-fija-prueba.v1",
+        validador_entrada=lambda _solicitud: None,
+    )
+    fija = {**_solicitud(), "prompt_version": "neurocnt-evaluacion-fija-prueba.v1"}
+    adaptador.evaluar(fija)
+    assert json.loads(requests[0].content)["messages"][0]["content"] == "Prompt fijo de prueba."
+    assert eventos[-1]["prompt_version"] == "neurocnt-evaluacion-fija-prueba.v1"
+    assert eventos[-1]["revision_modelo"] == "innti-dev+prompt:neurocnt-evaluacion-fija-prueba.v1"
+    with pytest.raises(ErrorNeuroCNTEvaluador) as exc:
+        adaptador.evaluar(_solicitud())
+    assert exc.value.codigo == "neurocnt_evaluador_incompatibilidad_contractual"
+    assert len(requests) == 1
+
+
+def test_evaluador_modo_imagen_elige_el_prompt_de_la_solicitud() -> None:
+    """Sin `prompt_version` fijo cada solicitud elige su versión admitida; un texto sin versión se rechaza."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return _respuesta(_resultado("con_candidatas", [_candidata()]))
+
+    _adaptador(transporte=httpx.MockTransport(handler)).evaluar(_solicitud())
+    assert json.loads(requests[0].content)["messages"][0]["content"] == PROMPT_EVALUACION
+    with pytest.raises(ValueError):
+        _adaptador(prompt_text="Texto sin versión.")

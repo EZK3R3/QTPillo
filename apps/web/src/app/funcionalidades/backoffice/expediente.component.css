@@ -1,0 +1,48 @@
+/* Mesa de decisión (DA-88): primer pliegue con la evidencia y las afirmaciones; apartados plegables en dos columnas. */
+.mesa {
+  --qx-visor-alto: clamp(260px, calc(100dvh - 470px), 640px);
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: 'evidencia propuesta';
+  gap: var(--qx-space-2) var(--qx-space-5); align-items: start;
+}
+.mesa.con-alertas { grid-template-areas: 'evidencia alertas' 'evidencia propuesta'; grid-template-rows: auto 1fr; }
+.alertas { grid-area: alertas; min-width: 0; }
+.evidencia { grid-area: evidencia; min-width: 0; }
+.propuesta { grid-area: propuesta; min-width: 0; }
+section, h2, h3 { scroll-margin-top: calc(var(--qx-alto-cabecera) + var(--qx-space-4)); }
+h2:focus, h3:focus { outline: none; }
+.resumen { display: block; margin-top: var(--qx-space-3); }
+.grupos { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 6px var(--qx-space-5); align-items: start; margin-top: var(--qx-space-3); }
+.columna-grupos { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+qx-plegable { scroll-margin-top: calc(var(--qx-alto-cabecera) + var(--qx-space-4)); }
+.contenido { display: flex; flex-direction: column; gap: var(--qx-space-2); }
+.sub { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); }
+.bajada { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
+.nota { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+.decision-previa { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-sm); }
+.decision-previa p { margin: 0; }
+.firma-decision { margin-left: 4px; font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); color: var(--qx-warning); }
+.firma-decision.ok { color: var(--qx-success); }
+.firma-decision.alarma { color: var(--qx-danger); }
+.alternar-todos {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 40px; padding: 0 var(--qx-space-3);
+  border: 1px dashed var(--qx-border); border-radius: var(--qx-radius); background: none; color: var(--qx-text-link); font: inherit; font-size: var(--qx-size-sm); cursor: pointer;
+}
+.alternar-todos:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); }
+kbd { padding: 0 4px; border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm); color: var(--qx-text-muted); font: var(--qx-size-xs) / 1.4 var(--qx-font-mono); }
+.barra-decision {
+  position: sticky; bottom: 0; z-index: 5; margin-top: var(--qx-space-3); padding: var(--qx-space-2) var(--qx-space-4); max-height: 55vh; overflow: auto;
+  border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg) var(--qx-radius-lg) 0 0; background: var(--qx-bg); box-shadow: var(--qx-shadow-2);
+}
+.enlace { margin-left: var(--qx-space-2); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; }
+@media (max-width: 1023.98px) {
+  .mesa, .mesa.con-alertas { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'alertas' 'evidencia' 'propuesta'; }
+  .mesa:not(.con-alertas) { grid-template-areas: 'evidencia' 'propuesta'; }
+  .grupos { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767.98px) {
+  .mesa { --qx-visor-alto: clamp(200px, 42dvh, 380px); }
+  .alternar-todos { min-height: var(--qx-tap-min); }
+  kbd { display: none; }
+  .barra-decision { bottom: env(safe-area-inset-bottom); max-height: 75dvh; padding: var(--qx-space-2) var(--qx-space-3); }
+}
+@media print { .barra-decision, .alternar-todos { display: none; } .grupos { display: block; } .columna-grupos { gap: var(--qx-space-2); } }

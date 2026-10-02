@@ -1,8 +1,12 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Dialog } from '@angular/cdk/dialog';
 import {
+  ApplicationRef,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -10,9 +14,11 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
+import { NgIcon } from '@ng-icons/core';
 
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
 import { ETIQUETA_MOTIVO_ORIGINAL, traducirErrorApi } from '../../compartido/clientes/api-custodia.logica';
@@ -25,26 +31,61 @@ import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component
 import { EvidenceViewerComponent, type VistaEvidencia } from '../../compartido/ui/evidence-viewer.component';
 import { construirCajas, leerPunto } from '../../compartido/ui/evidence-viewer.logica';
 import { formatearFechaHora, formatearNumero } from '../../compartido/ui/formato-es-co';
+import {
+  qxAnalisis,
+  qxContraer,
+  qxDecisiones,
+  qxDocumento,
+  qxExpandir,
+  qxGuia,
+  qxRespaldo,
+  qxRetroalimentacion,
+  qxVehiculo,
+} from '../../compartido/ui/iconos-expediente';
+import { ContenidoPlegableDirective, PlegableComponent } from '../../compartido/ui/plegable.component';
 import { lineasRecapturaParaTraza } from '../../compartido/ui/recaptura.logica';
 import { ScoreCardComponent } from '../../compartido/ui/score-card.component';
 import { evidenciaDeterminante } from '../../compartido/ui/score-card.logica';
 import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, abrirAyudaAtajos, esTeclaDeAtajo } from './ayuda-atajos.component';
 import { DecisionComponent, type DecisionRegistradaEvento } from './decision.component';
 import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA, type AccionDecision, type ContextoDecision } from './decision.logica';
+import { comparacionDeTipos, tarjetasAfirmacion } from './expediente/afirmaciones.logica';
+import { AlertasChipsComponent } from './expediente/alertas-chips.component';
 import { CabeceraExpedienteComponent } from './expediente/cabecera-expediente.component';
+import { CasosParecidosComponent } from './expediente/casos-parecidos.component';
+import { origenCasosParecidos } from './expediente/casos-parecidos.logica';
 import { ContextoHechoComponent } from './expediente/contexto-hecho.component';
 import { FichaInfraccionComponent } from './expediente/ficha-infraccion.component';
+import {
+  GRUPOS,
+  alternarGrupo,
+  alternarTodos,
+  conGrupo,
+  estadoDeVista,
+  estadoUniforme,
+  grupoDeAtajo,
+  resumenesGrupos,
+  todosAbiertos,
+  type DefinicionGrupo,
+  type EstadoGrupos,
+  type IdGrupo,
+} from './expediente/grupos.logica';
 import { GuiaEstadoComponent } from './expediente/guia-estado.component';
 import { fichasInfraccion } from './expediente/infraccion.logica';
 import { MetadatosCapturaComponent } from './expediente/metadatos-captura.component';
+import { PanelAfirmacionesComponent } from './expediente/panel-afirmaciones.component';
 import { PicoPlacaExplicadoComponent } from './expediente/pico-placa-explicado.component';
 import { explicarPicoPlaca } from './expediente/picoplaca.logica';
 import { ResumenCasoComponent } from './expediente/resumen-caso.component';
-import { alertasPrimerVistazo, contextoCadena, resumenCaso } from './expediente/resumen.logica';
+import { RetroalimentacionEquipoComponent } from './expediente/retroalimentacion-equipo.component';
+import { RetroalimentacionEstado } from './expediente/retroalimentacion.estado';
+import { resumenRetro } from './expediente/retroalimentacion.logica';
+import { alertasChips, alertasPrimerVistazo, contextoCadena, resumenCaso } from './expediente/resumen.logica';
 import { TrazabilidadAnalisisComponent } from './expediente/trazabilidad-analisis.component';
 import { VehiculoObjetivoComponent } from './expediente/vehiculo-objetivo.component';
+import { evidenciaPrincipal, objetivoDelExpediente } from './expediente/vehiculo.logica';
 import { VisorSecuenciaComponent } from './expediente/visor-secuencia/visor-secuencia.component';
-import { compararTipos, evidenciaPrincipal, hechoPorClave, objetivoDelExpediente } from './expediente/vehiculo.logica';
+import { ETIQUETA_VISTA, VistaExpedienteService, type ModoVista } from './expediente/vista-expediente.service';
 import { abrirMotivoOriginal } from './motivo-original.component';
 import { NavegacionBackofficeComponent } from './navegacion-backoffice.component';
 import { reglaSinCotejar } from './propuestas.logica';
@@ -63,36 +104,39 @@ const VIA_DECISION: Readonly<Record<string, string>> = {
   mcp: 'Registrada desde integración',
 };
 
-/** Secciones del índice, en orden de lectura (id del encabezado → texto). */
-const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] = [
-  { id: 'exp-guia', etiqueta: 'Guía' },
-  { id: 'exp-evidencia', etiqueta: 'Evidencia' },
-  { id: 'exp-vehiculo', etiqueta: 'Vehículo' },
-  { id: 'exp-infraccion', etiqueta: 'Infracción' },
-  { id: 'exp-score', etiqueta: 'Evaluación de la evidencia' },
-  { id: 'exp-captura', etiqueta: 'Captura' },
-  { id: 'exp-contexto', etiqueta: 'Contexto' },
-  { id: 'exp-analisis', etiqueta: 'Análisis' },
-  { id: 'exp-cadena', etiqueta: 'Custodia e integridad' },
-  { id: 'exp-decisiones', etiqueta: 'Decisiones' },
-];
+const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
+  guia: qxGuia,
+  infraccion: qxDocumento,
+  vehiculo: qxVehiculo,
+  evaluacion: qxRespaldo,
+  analisis: qxAnalisis,
+  decisiones: qxDecisiones,
+  retroalimentacion: qxRetroalimentacion,
+};
 
 /**
- * Expediente (E8b, T14): cabecera, resumen «en diez segundos», guía del estado y dos columnas (§8.2) —la evidencia y
- * los hechos a la izquierda (visor con capas, vehículo objetivo con lupa, metadatos con procedencia, contexto), el
- * argumento a la derecha (infracción propuesta con su ficha oficial y pico y placa, score card, trazabilidad del
- * análisis, cadena con firmas verificadas en el navegador, decisiones)— y la decisión abajo, siempre visible. Las
- * secciones pesadas se cargan diferidas (`@defer`), el verificador Ed25519 con `import()` y la guía completa también.
- * Autor: «ciudadano», nunca su id. Placas en claro solo aquí (V/A). Al cargar solo se descargan las redactadas; el
- * mapa forense se pide al abrir su pestaña (N-04) y el original solo lo abre administración con motivo (DA-06).
- * En móvil (< 768 px) el índice deja de ser fijo, sus botones miden 44 px y la barra de decisión queda fija abajo (la
- * interfaz del backoffice no tiene barra de navegación inferior), más compacta.
+ * Expediente como mesa de decisión (DA-88). Vista Simplificada (por defecto) o Detallada, guardada en el navegador
+ * (`VistaExpedienteService`): arriba la cabecera en una línea y, en el primer pliegue, la evidencia junto al panel de
+ * afirmaciones (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia y pico y placa) con las
+ * alertas como chips; debajo, siete apartados plegables con su resumen (guía, infracción y contexto,
+ * vehículo y captura —con la secuencia anonimizada si el reporte trae un clip—, evaluación, análisis y custodia, decisiones, retroalimentación) cuyo contenido se crea al abrirlos por
+ * primera vez —sin `@defer`: así un apartado abre al instante y la impresión los pinta todos en el acto; la ruta entera
+ * sigue siendo diferida—; la Detallada los abre todos y suma «el caso en diez segundos». La decisión queda en la barra fija
+ * de abajo (una fila; en móvil, «Decidir» con su hoja). Atajos: `v` alterna la vista, `e` expande o contrae todo y
+ * `1`–`7` abren o pliegan un apartado y le dan el foco; al imprimir se abren todos. Cambiar de vista, abrir, plegar o
+ * imprimir no lee de nuevo ni escribe nada: al cargar solo se registran los accesos de las redactadas; el mapa forense
+ * se pide al abrir su pestaña (N-04) y el original solo lo abre administración con motivo (DA-06). Autor: «ciudadano»,
+ * nunca su id. Placas en claro solo aquí (V/A).
  */
 @Component({
   selector: 'qx-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [RetroalimentacionEstado],
   imports: [
+    CasosParecidosComponent,
+    RetroalimentacionEquipoComponent,
     RouterLink,
+    NgIcon,
     NavegacionBackofficeComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
@@ -110,11 +154,19 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
     MetadatosCapturaComponent,
     ContextoHechoComponent,
     TrazabilidadAnalisisComponent,
+    PlegableComponent,
+    ContenidoPlegableDirective,
+    PanelAfirmacionesComponent,
+    AlertasChipsComponent,
     VisorSecuenciaComponent,
   ],
-  host: { '(document:keydown)': 'alTeclaGlobal($event)' },
+  host: {
+    '(document:keydown)': 'alTeclaGlobal($event)',
+    '(window:beforeprint)': 'alImprimir()',
+    '(window:afterprint)': 'trasImprimir()',
+  },
   template: `
-    <div class="qx-container backoffice" data-testid="expediente">
+    <div class="qx-container backoffice" data-testid="expediente" [attr.data-vista]="modo()">
       <qx-navegacion-backoffice (ayuda)="abrirAyuda()" />
       @switch (estadoCarga()) {
         @case ('cargando') {
@@ -133,272 +185,226 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
         }
         @case ('listo') {
           @if (datos(); as d) {
-            <nav class="indice" aria-label="Este expediente" data-testid="indice-expediente">
-              <span class="indice-rotulo" data-testid="etiqueta-este-expediente">Este expediente</span>
-              @for (s of seccionesDirectas; track s.id) {
-                <button type="button" (click)="irA(s.id)">{{ s.etiqueta }}</button>
+            <qx-cabecera-expediente [reporte]="d.reporte" [version]="versionAnalisis()" [modo]="modo()" (modoCambio)="cambiarVista($event)" />
+
+            <div class="mesa" [class.con-alertas]="chips().length > 0" data-testid="mesa-decision">
+              @if (chips().length) {
+                <qx-alertas-chips class="alertas" [alertas]="chips()" (irAGrupo)="abrirGrupo($event)" />
               }
-              <details class="mas-secciones">
-                <summary>Más secciones</summary>
-                @for (s of seccionesRestantes; track s.id) {
-                  <button type="button" (click)="irA(s.id)">{{ s.etiqueta }}</button>
-                }
-              </details>
-            </nav>
+              <section class="evidencia" aria-labelledby="exp-evidencia">
+                <h2 id="exp-evidencia" class="qx-visually-hidden" tabindex="-1">Evidencia</h2>
+                <qx-evidence-viewer
+                  [evidencias]="vistas()"
+                  [determinanteId]="determinanteId()"
+                  [seleccionadaId]="evidenciaVisor()"
+                  [originalDisponible]="originalDisponible()"
+                  [originalUrl]="originalUrl()"
+                  [originalCargando]="originalCargando()"
+                  [originalError]="originalError()"
+                  [originalMotivo]="originalMotivo()"
+                  (seleccionCambio)="alElegirEvidencia($event)"
+                  (mapaSolicitado)="cargarMapa($event)"
+                  (originalSolicitado)="solicitarOriginal($event)"
+                  (originalCerrado)="cerrarOriginal()"
+                  (ayudaSolicitada)="abrirAyuda()"
+                />
+              </section>
+              <section class="propuesta" aria-labelledby="exp-propuesta">
+                <h2 id="exp-propuesta" class="qx-visually-hidden" tabindex="-1">Lo que afirma el sistema</h2>
+                <qx-panel-afirmaciones [tarjetas]="tarjetas()" (verDetalle)="abrirGrupo($event)" />
+              </section>
+            </div>
 
-            <qx-cabecera-expediente [reporte]="d.reporte" [version]="versionAnalisis()" />
-            <qx-resumen-caso [tarjetas]="resumen()" [alertas]="alertas()" />
+            @if (modo() === 'detallada') {
+              <qx-resumen-caso class="resumen" [tarjetas]="resumen()" />
+            }
 
-            <section aria-labelledby="exp-guia" class="guia">
-              <h2 id="exp-guia" class="qx-visually-hidden" tabindex="-1">Guía de este estado</h2>
-              <qx-guia-estado [estado]="d.reporte.estado" [accionesPresentes]="accionesCadena()" (abrirGuia)="abrirGuiaCompleta()" />
-            </section>
+            <div class="grupos" data-testid="grupos-expediente">
+              <div class="columna-grupos">
+                <qx-plegable clave="guia" testid="grupo-expediente" prefijo="grupo" [titulo]="g.guia.titulo" [ancla]="g.guia.ancla" [atajo]="g.guia.atajo" [icono]="iconoGrupo.guia" [resumen]="resumenes()?.guia ?? ''" [abierto]="grupos().guia" (abiertoChange)="ponerGrupo('guia', $event)">
+                  <ng-template qxContenidoPlegable>
+                    <qx-guia-estado [estado]="d.reporte.estado" [accionesPresentes]="accionesCadena()" (abrirGuia)="abrirGuiaCompleta()" />
+                  </ng-template>
+                </qx-plegable>
 
-            <div class="columnas">
-              <div class="columna">
-                <section aria-labelledby="exp-evidencia">
-                  <h2 id="exp-evidencia" tabindex="-1">Evidencia</h2>
-                  @defer (on viewport; on idle) {
-                    <qx-evidence-viewer
-                      [evidencias]="vistas()"
-                      [determinanteId]="determinanteId()"
-                      [seleccionadaId]="evidenciaVisor()"
-                      [originalDisponible]="originalDisponible()"
-                      [originalUrl]="originalUrl()"
-                      [originalCargando]="originalCargando()"
-                      [originalError]="originalError()"
-                      [originalMotivo]="originalMotivo()"
-                      (seleccionCambio)="alElegirEvidencia($event)"
-                      (mapaSolicitado)="cargarMapa($event)"
-                      (originalSolicitado)="solicitarOriginal($event)"
-                      (originalCerrado)="cerrarOriginal()"
-                      (ayudaSolicitada)="abrirAyuda()"
-                    />
-                  } @placeholder {
-                    <qx-esqueleto [lineas]="1" alto="360px" />
-                  }
-                  @if (d.tieneClip) {
-                    @defer (on viewport; on idle) {
-                      <qx-visor-secuencia [reporteId]="d.reporte.id" />
-                    } @placeholder {
-                      <qx-esqueleto [lineas]="3" alto="72px" />
-                    }
-                  }
-                </section>
-
-                <section aria-labelledby="exp-vehiculo">
-                  <h2 id="exp-vehiculo" tabindex="-1">Vehículo objetivo</h2>
-                  @defer (on viewport; on idle) {
-                    <qx-vehiculo-objetivo
-                      [objetivo]="objetivo()"
-                      [url]="lupaUrl()"
-                      [anchoPx]="lupaDimensiones().ancho"
-                      [altoPx]="lupaDimensiones().alto"
-                      [punto]="lupaPunto()"
-                      [comparacion]="comparacionTipos()"
-                      [hechos]="hechos()"
-                      [vehiculo]="vehiculoObjetivo()"
-                      [consultaFallida]="vehiculosConsultaFallida()"
-                    />
-                  } @placeholder {
-                    <qx-esqueleto [lineas]="4" />
-                  }
-                </section>
-
-                <section aria-labelledby="exp-captura">
-                  <h2 id="exp-captura" tabindex="-1">Metadatos de la captura</h2>
-                  @defer (on viewport; on idle) {
-                    <qx-metadatos-captura [reporte]="d.reporte" [originales]="d.originales" />
-                  } @placeholder {
-                    <qx-esqueleto [lineas]="6" />
-                  }
-                </section>
-
-                <section aria-labelledby="exp-contexto">
-                  <h2 id="exp-contexto" tabindex="-1">Contexto del hecho</h2>
-                  @defer (on viewport; on idle) {
-                    <qx-contexto-hecho [lectura]="d.contexto ?? sinLectura" />
-                  } @placeholder {
-                    <qx-esqueleto [lineas]="3" />
-                  }
-                </section>
-              </div>
-
-              <div class="columna">
-                <section aria-labelledby="exp-infraccion" data-testid="propuestas">
-                  <h2 id="exp-infraccion" tabindex="-1">{{ infraccionConfirmada() ? 'Infracción confirmada' : 'Infracción propuesta' }}</h2>
-                  @if (sinCotejar()) {
-                    <qx-aviso tono="warning" titulo="Regla sin cotejar" testid="aviso-regla-sin-cotejar-propuestas">
-                      La regla aplicable no está verificada: ninguna sanción automática.
-                    </qx-aviso>
-                  }
-                  @for (f of fichas(); track (f.confirmada ? 'h:' : 'p:') + f.codigo) {
-                    <qx-ficha-infraccion [ficha]="f" [sinCotejar]="sinCotejar()" />
-                  } @empty {
-                    <p class="nota" data-testid="sin-propuestas">Sin propuestas registradas: clasifica manualmente con la evidencia y el catálogo.</p>
-                  }
-                  @if (!d.soportesDisponibles) {
-                    <p class="nota">No pudimos consultar los soportes normativos en este momento.</p>
-                  }
-                  @if (d.catalogo && !d.catalogo.disponible) {
-                    <p class="nota">La ficha oficial del catálogo no está disponible en este momento.</p>
-                  }
-                  @if (picoPlaca(); as pp) {
-                    <h3 class="sub" id="exp-picoplaca">Pico y placa, explicado</h3>
-                    @defer (on viewport; on idle) {
-                      <qx-pico-placa-explicado [e]="pp" />
-                    } @placeholder {
-                      <qx-esqueleto [lineas]="3" />
-                    }
-                  }
-                </section>
-
-                <section aria-labelledby="exp-score">
-                  <h2 id="exp-score" tabindex="-1">Evaluación de la evidencia</h2>
-                  @if (errorAnalisisRecurrente() && d.score) {
-                    <qx-aviso tono="info" titulo="Score de una corrida anterior" testid="aviso-score-historico">
-                      Este score es de una corrida anterior; la corrida actual falló, por lo que no se usa para decidir este cierre.
-                    </qx-aviso>
-                  } @else if (d.score?.card; as card) {
-                    @defer (on viewport; on idle) {
-                      <qx-score-card [card]="card" [evidenciaId]="evidenciaScore()" (evidenciaCambio)="alElegirEnScore($event)" />
-                    } @placeholder {
-                      <qx-esqueleto [lineas]="8" />
-                    }
-                  } @else if (d.score) {
-                    <qx-aviso tono="danger" titulo="No se puede usar esta evaluación" testid="aviso-score-card-invalido">
-                      No se puede usar esta evaluación para decidir. No registres una decisión basada en ella; informa el expediente y el código SC-FORMA.
-                    </qx-aviso>
-                  } @else {
-                    <qx-aviso tono="info" titulo="Sin evaluación vigente" testid="aviso-sin-score">
-                      El análisis no produjo una evaluación para este expediente.
-                      @if (d.reporte.estado === 'error_analisis') {
-                        Solo se puede devolver.
-                      } @else {
-                        Se puede devolver para un nuevo análisis o rechazar como evidencia insuficiente.
+                <qx-plegable clave="infraccion" testid="grupo-expediente" prefijo="grupo" [titulo]="g.infraccion.titulo" [ancla]="g.infraccion.ancla" [atajo]="g.infraccion.atajo" [icono]="iconoGrupo.infraccion" [resumen]="resumenes()?.infraccion ?? ''" [abierto]="grupos().infraccion" (abiertoChange)="ponerGrupo('infraccion', $event)">
+                  <ng-template qxContenidoPlegable>
+                    <div class="contenido" data-testid="propuestas">
+                      @if (sinCotejar()) {
+                        <qx-aviso tono="warning" titulo="Regla sin cotejar" testid="aviso-regla-sin-cotejar-propuestas">
+                          La regla aplicable no está verificada: ninguna sanción automática.
+                        </qx-aviso>
                       }
-                    </qx-aviso>
-                  }
-                </section>
+                      @for (f of fichas(); track (f.confirmada ? 'h:' : 'p:') + f.codigo) {
+                        <qx-ficha-infraccion [ficha]="f" [sinCotejar]="sinCotejar()" />
+                      } @empty {
+                        <p class="nota" data-testid="sin-propuestas">Sin propuestas registradas: clasifica manualmente con la evidencia y el catálogo.</p>
+                      }
+                      <qx-casos-parecidos [reporteId]="d.reporte.id" [origen]="origenCasos()" />
+                      @if (!d.soportesDisponibles) {
+                        <p class="nota">No pudimos consultar los soportes normativos en este momento.</p>
+                      }
+                      @if (d.catalogo && !d.catalogo.disponible) {
+                        <p class="nota">La ficha oficial del catálogo no está disponible en este momento.</p>
+                      }
+                      @if (picoPlaca(); as pp) {
+                        <h3 class="sub" id="exp-picoplaca" tabindex="-1">Pico y placa, explicado</h3>
+                        <qx-pico-placa-explicado [e]="pp" />
+                      }
+                      <h3 class="sub" id="exp-contexto" tabindex="-1">Contexto del hecho</h3>
+                      <qx-contexto-hecho [lectura]="d.contexto ?? sinLectura" />
+                    </div>
+                  </ng-template>
+                </qx-plegable>
 
-                <section aria-labelledby="exp-analisis">
-                  <h2 id="exp-analisis" tabindex="-1">Trazabilidad del análisis</h2>
-                  <p class="bajada" data-testid="traza-bajada">Corridas y comprobaciones realizadas para este expediente</p>
-                  @defer (on viewport; on idle) {
-                    <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" [recapturas]="recapturasTraza()" [errorAnalisisRecurrente]="errorAnalisisRecurrente()" />
-                  } @placeholder {
-                    <qx-esqueleto [lineas]="3" />
-                  }
-                </section>
-
-                <section aria-labelledby="exp-cadena">
-                  <h2 id="exp-cadena" tabindex="-1">Cadena de custodia</h2>
-                  @defer (on viewport; on idle) {
-                    <qx-chain-timeline
-                      [eventos]="d.custodia"
-                      [auditoria]="d.auditoria"
-                      [totalAuditoria]="d.totalAuditoria"
-                      [integridad]="d.integridad"
-                      [sellos]="d.sellos"
-                      [inmediata]="decisionInmediata()"
-                      [firmas]="firmas()"
-                      [contexto]="contextoCadena()"
-                      [cadenaExpandida]="cadenaAbierta()"
-                      [actividadExpandida]="actividadAbierta()"
-                      (abrirCadena)="abrirHistorialCadena()"
-                      (abrirActividad)="abrirHistorialActividad()"
-                    />
-                  } @placeholder {
-                    <qx-esqueleto [lineas]="6" />
-                  }
-                </section>
-
-                <section aria-labelledby="exp-decisiones">
-                  <h2 id="exp-decisiones" tabindex="-1">Decisiones registradas</h2>
-                  @for (dec of d.decisiones; track dec.id) {
-                    <div class="decision-previa" data-testid="decision-previa">
-                      <p>
-                        <strong>{{ etiquetaAccion[dec.accion] }}</strong> · {{ fecha(dec.creadoEn) }} · {{ viaDecision(dec.via) }}
-                        @if (dec.codigo) {
-                          · {{ dec.codigo }}{{ dec.literal ? ' lit. ' + dec.literal : '' }}
-                        }
-                        @if (dec.categoria) {
-                          · {{ etiquetaCategoria[dec.categoria] }}
-                        }
-                        @if (firmaDecision(dec.id); as f) {
-                          <span class="firma-decision" data-testid="decision-firma-verificada" [attr.data-estado]="f.estado" [class.alarma]="esAlarma(f.estado)" [class.ok]="f.estado === 'valida'">
-                            {{ etiquetaVerificacion[f.estado] }}{{ f.estado === 'valida' ? ' ✓' : esAlarma(f.estado) ? ' ✗' : '' }}
-                          </span>
-                        } @else {
-                          <span class="firma-decision" data-testid="decision-sin-firma">Sin firma</span>
-                        }
-                      </p>
-                      @if (dec.motivo !== null) {
-                        <p class="nota">{{ dec.motivo }}</p>
-                      } @else {
-                        <p class="nota" data-testid="decision-motivo-retirado">Motivo retirado por retención de datos</p>
+                <qx-plegable clave="vehiculo" testid="grupo-expediente" prefijo="grupo" [titulo]="g.vehiculo.titulo" [ancla]="g.vehiculo.ancla" [atajo]="g.vehiculo.atajo" [icono]="iconoGrupo.vehiculo" [resumen]="resumenes()?.vehiculo ?? ''" [abierto]="grupos().vehiculo" (abiertoChange)="ponerGrupo('vehiculo', $event)">
+                  <ng-template qxContenidoPlegable>
+                    <div class="contenido">
+                      <qx-vehiculo-objetivo
+                        [objetivo]="objetivo()"
+                        [url]="lupaUrl()"
+                        [anchoPx]="lupaDimensiones().ancho"
+                        [altoPx]="lupaDimensiones().alto"
+                        [punto]="lupaPunto()"
+                        [comparacion]="comparacionTipos()"
+                        [hechos]="hechos()"
+                        [vehiculo]="vehiculoObjetivo()"
+                        [consultaFallida]="vehiculosConsultaFallida()"
+                      />
+                      <h3 class="sub" id="exp-captura" tabindex="-1">Metadatos de la captura</h3>
+                      <qx-metadatos-captura [reporte]="d.reporte" [originales]="d.originales" />
+                      @if (d.tieneClip) {
+                        <qx-visor-secuencia [reporteId]="d.reporte.id" />
                       }
                     </div>
-                  } @empty {
-                    <p class="nota">Todavía no hay decisiones humanas sobre este expediente.</p>
-                  }
-                </section>
+                  </ng-template>
+                </qx-plegable>
+
+                <qx-plegable clave="evaluacion" testid="grupo-expediente" prefijo="grupo" [titulo]="g.evaluacion.titulo" [ancla]="g.evaluacion.ancla" [atajo]="g.evaluacion.atajo" [icono]="iconoGrupo.evaluacion" [resumen]="resumenes()?.evaluacion ?? ''" [abierto]="grupos().evaluacion" (abiertoChange)="ponerGrupo('evaluacion', $event)">
+                  <ng-template qxContenidoPlegable>
+                    <div class="contenido">
+                      @if (errorAnalisisRecurrente() && d.score) {
+                        <qx-aviso tono="info" titulo="Score de una corrida anterior" testid="aviso-score-historico">
+                          Este score es de una corrida anterior; la corrida actual falló, por lo que no se usa para decidir este cierre.
+                        </qx-aviso>
+                      } @else if (d.score?.card; as card) {
+                        <qx-score-card [card]="card" [evidenciaId]="evidenciaScore()" (evidenciaCambio)="alElegirEnScore($event)" />
+                      } @else if (d.score) {
+                        <qx-aviso tono="danger" titulo="No se puede usar esta evaluación" testid="aviso-score-card-invalido">
+                          No se puede usar esta evaluación para decidir. No registres una decisión basada en ella; informa el expediente y el código SC-FORMA.
+                        </qx-aviso>
+                      } @else {
+                        <qx-aviso tono="info" titulo="Sin evaluación vigente" testid="aviso-sin-score">
+                          El análisis no produjo una evaluación para este expediente.
+                          @if (d.reporte.estado === 'error_analisis') {
+                            Solo se puede devolver.
+                          } @else {
+                            Se puede devolver para un nuevo análisis o rechazar como evidencia insuficiente.
+                          }
+                        </qx-aviso>
+                      }
+                    </div>
+                  </ng-template>
+                </qx-plegable>
+              </div>
+
+              <div class="columna-grupos">
+                <qx-plegable clave="analisis" testid="grupo-expediente" prefijo="grupo" [titulo]="g.analisis.titulo" [ancla]="g.analisis.ancla" [atajo]="g.analisis.atajo" [icono]="iconoGrupo.analisis" [resumen]="resumenes()?.analisis ?? ''" [abierto]="grupos().analisis" (abiertoChange)="ponerGrupo('analisis', $event)">
+                  <ng-template qxContenidoPlegable>
+                    <div class="contenido">
+                      <p class="bajada" data-testid="traza-bajada">Corridas y comprobaciones realizadas para este expediente</p>
+                      <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" [recapturas]="recapturasTraza()" [errorAnalisisRecurrente]="errorAnalisisRecurrente()" />
+                      <h3 class="sub" id="exp-cadena" tabindex="-1">Cadena de custodia</h3>
+                      <qx-chain-timeline
+                        [eventos]="d.custodia"
+                        [auditoria]="d.auditoria"
+                        [totalAuditoria]="d.totalAuditoria"
+                        [integridad]="d.integridad"
+                        [sellos]="d.sellos"
+                        [inmediata]="decisionInmediata()"
+                        [firmas]="firmas()"
+                        [contexto]="contextoCadena()"
+                        [cadenaExpandida]="cadenaAbierta()"
+                        [actividadExpandida]="actividadAbierta()"
+                        (abrirCadena)="abrirHistorialCadena()"
+                        (abrirActividad)="abrirHistorialActividad()"
+                      />
+                    </div>
+                  </ng-template>
+                </qx-plegable>
+
+                <qx-plegable clave="decisiones" testid="grupo-expediente" prefijo="grupo" [titulo]="g.decisiones.titulo" [ancla]="g.decisiones.ancla" [atajo]="g.decisiones.atajo" [icono]="iconoGrupo.decisiones" [resumen]="resumenes()?.decisiones ?? ''" [abierto]="grupos().decisiones" (abiertoChange)="ponerGrupo('decisiones', $event)">
+                  <ng-template qxContenidoPlegable>
+                    @for (dec of d.decisiones; track dec.id) {
+                      <div class="decision-previa" data-testid="decision-previa">
+                        <p>
+                          <strong>{{ etiquetaAccion[dec.accion] }}</strong> · {{ fecha(dec.creadoEn) }} · {{ viaDecision(dec.via) }}
+                          @if (dec.codigo) {
+                            · {{ dec.codigo }}{{ dec.literal ? ' lit. ' + dec.literal : '' }}
+                          }
+                          @if (dec.categoria) {
+                            · {{ etiquetaCategoria[dec.categoria] }}
+                          }
+                          @if (firmaDecision(dec.id); as f) {
+                            <span class="firma-decision" data-testid="decision-firma-verificada" [attr.data-estado]="f.estado" [class.alarma]="esAlarma(f.estado)" [class.ok]="f.estado === 'valida'">
+                              {{ etiquetaVerificacion[f.estado] }}{{ f.estado === 'valida' ? ' ✓' : esAlarma(f.estado) ? ' ✗' : '' }}
+                            </span>
+                          } @else {
+                            <span class="firma-decision" data-testid="decision-sin-firma">Sin firma</span>
+                          }
+                        </p>
+                        @if (dec.motivo !== null) {
+                          <p class="nota">{{ dec.motivo }}</p>
+                        } @else {
+                          <p class="nota" data-testid="decision-motivo-retirado">Motivo retirado por retención de datos</p>
+                        }
+                      </div>
+                    } @empty {
+                      <p class="nota">Todavía no hay decisiones humanas sobre este expediente.</p>
+                    }
+                  </ng-template>
+                </qx-plegable>
+
+                <qx-plegable clave="retroalimentacion" testid="grupo-expediente" prefijo="grupo" [titulo]="g.retroalimentacion.titulo" [ancla]="g.retroalimentacion.ancla" [atajo]="g.retroalimentacion.atajo" [icono]="iconoGrupo.retroalimentacion" [resumen]="resumenes()?.retroalimentacion ?? ''" [abierto]="grupos().retroalimentacion" (abiertoChange)="ponerGrupo('retroalimentacion', $event)">
+                  <ng-template qxContenidoPlegable>
+                    <qx-retroalimentacion-equipo />
+                  </ng-template>
+                </qx-plegable>
+
+                <button type="button" class="alternar-todos" data-testid="btn-alternar-grupos" aria-keyshortcuts="e" (click)="alternarTodos()">
+                  <ng-icon [svg]="todosAbiertos() ? iconoContraer : iconoExpandir" size="16" strokeWidth="1.5" aria-hidden="true" />
+                  {{ todosAbiertos() ? 'Contraer todos los apartados' : 'Expandir todos los apartados' }}
+                  <kbd aria-hidden="true">e</kbd>
+                </button>
               </div>
             </div>
 
-            <div class="barra-decision">
-              <qx-decision [contexto]="contexto()" [propuestas]="d.propuestas" [reglaSinCotejar]="sinCotejar()" (registrada)="alRegistrar($event)" (volverBandeja)="volverABandeja()" />
+            <div class="barra-decision" data-testid="barra-decision">
+              <qx-decision [contexto]="contexto()" [propuestas]="d.propuestas" [reglaSinCotejar]="sinCotejar()" [codigoSugerido]="retro.codigoSugerido()" (registrada)="alRegistrar($event)" (volverBandeja)="volverABandeja()" />
             </div>
           }
         }
       }
     </div>
   `,
-  styles: `
-    .indice { position: sticky; top: var(--qx-alto-cabecera); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 0 var(--qx-space-3); padding: 4px 0; background: var(--qx-bg); border-bottom: 1px solid var(--qx-border-soft); }
-    .indice-rotulo { flex: none; padding-right: var(--qx-space-2); color: var(--qx-text-muted); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); text-transform: uppercase; letter-spacing: 0.04em; }
-    .indice button { flex: none; min-height: 32px; padding: 0 var(--qx-space-2); border: 0; border-radius: var(--qx-radius-sm); background: none; color: var(--qx-text-link); font: inherit; font-size: var(--qx-size-sm); cursor: pointer; }
-    .indice button:hover { background: var(--qx-bg-subtle); }
-    .mas-secciones { position: relative; }
-    .mas-secciones > summary { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-2); border-radius: var(--qx-radius-sm); color: var(--qx-text-link); font-size: var(--qx-size-sm); cursor: pointer; list-style: none; }
-    .mas-secciones > summary::-webkit-details-marker { display: none; }
-    .mas-secciones[open] > summary { background: var(--qx-bg-subtle); }
-    .mas-secciones button { display: block; }
-    .columnas { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--qx-space-5); align-items: start; }
-    .columna { display: flex; flex-direction: column; gap: var(--qx-space-5); min-width: 0; }
-    section { display: flex; flex-direction: column; gap: var(--qx-space-2); scroll-margin-top: calc(var(--qx-alto-cabecera) + 56px); }
-    h2 { margin: 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); scroll-margin-top: calc(var(--qx-alto-cabecera) + 56px); }
-    h2:focus { outline: none; }
-    h2:focus-visible { box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
-    .sub { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); }
-    .bajada { margin: 4px 0 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
-    .nota { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
-    .decision-previa { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-sm); }
-    .decision-previa p { margin: 0; }
-    .firma-decision { margin-left: 4px; font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); color: var(--qx-warning); }
-    .firma-decision.ok { color: var(--qx-success); }
-    .firma-decision.alarma { color: var(--qx-danger); }
-    .barra-decision { position: sticky; bottom: 0; z-index: 5; margin-top: var(--qx-space-4); padding: var(--qx-space-3) var(--qx-space-4); max-height: 55vh; overflow: auto; border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg) var(--qx-radius-lg) 0 0; background: var(--qx-bg); box-shadow: var(--qx-shadow-2); }
-    .enlace { margin-left: var(--qx-space-2); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; }
-    @media (max-width: 1023px) { .columnas { grid-template-columns: 1fr; } }
-    @media (max-width: 767.98px) {
-      .indice { position: static; }
-      .indice button { min-height: var(--qx-tap-min); }
-      section, h2 { scroll-margin-top: 7.5rem; }
-      .barra-decision { bottom: env(safe-area-inset-bottom); max-height: 45dvh; padding: var(--qx-space-2) var(--qx-space-3); }
-    }
-  `,
+  styleUrl: './expediente.component.css',
 })
 export class ExpedienteComponent {
   /** Parámetro de ruta `:id` (withComponentInputBinding). */
   readonly id = input.required<string>();
 
   private readonly servicio = inject(ExpedienteService);
+  /** Retroalimentación del equipo de ESTE expediente (lectura al abrir; escritura solo con «Guardar»). */
+  protected readonly retro = inject(RetroalimentacionEstado);
   private readonly originalServicio = inject(EvidenciaOriginalService);
   private readonly sesion = inject(SesionService);
   private readonly bandeja = inject(BandejaService);
+  private readonly vista = inject(VistaExpedienteService);
   private readonly dialog = inject(Dialog);
   private readonly router = inject(Router);
+  private readonly anunciador = inject(LiveAnnouncer);
+  private readonly injector = inject(Injector);
+  private readonly appRef = inject(ApplicationRef);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly fecha = formatearFechaHora;
@@ -407,11 +413,13 @@ export class ExpedienteComponent {
   protected readonly etiquetaCategoria = ETIQUETA_CATEGORIA;
   protected readonly etiquetaVerificacion = ETIQUETA_VERIFICACION;
   protected readonly esAlarma = esAlarmaFirma;
-  /** Índice «Este expediente»: 6 destinos directos y el resto bajo «Más secciones» (10 en total). */
-  protected readonly seccionesDirectas = SECCIONES.slice(0, 6);
-  protected readonly seccionesRestantes = SECCIONES.slice(6);
   protected readonly sinLectura = { datos: null, disponible: false } as const;
   protected readonly sinTraza = { datos: null, disponible: false } as const;
+  /** Definición de cada apartado (título, ancla y atajo) por id. */
+  protected readonly g = Object.fromEntries(GRUPOS.map((x) => [x.id, x])) as Readonly<Record<IdGrupo, DefinicionGrupo>>;
+  protected readonly iconoGrupo = ICONO_GRUPO;
+  protected readonly iconoExpandir = qxExpandir;
+  protected readonly iconoContraer = qxContraer;
 
   protected readonly datos = signal<ExpedienteCompleto | null>(null);
   protected readonly estadoCarga = signal<EstadoCarga>('cargando');
@@ -433,7 +441,16 @@ export class ExpedienteComponent {
   protected readonly cadenaAbierta = signal(false);
   protected readonly actividadAbierta = signal(false);
 
+  /** Vista del expediente (preferencia del navegador). */
+  protected readonly modo = this.vista.modo;
+  /** Apartados abiertos: la vista fija el estado de partida y la persona abre o pliega cada uno. */
+  protected readonly grupos = signal<EstadoGrupos>(estadoDeVista(this.vista.modo()));
+  protected readonly todosAbiertos = computed(() => todosAbiertos(this.grupos()));
+  /** Estado de los apartados antes de imprimir (se restaura al terminar). */
+  private antesDeImprimir: EstadoGrupos | null = null;
+
   private readonly decision = viewChild(DecisionComponent);
+  private readonly plegables = viewChildren(PlegableComponent);
   /** Contador de solicitudes del original: una respuesta de una solicitud vieja se cierra y se descarta. */
   private solicitudOriginal = 0;
   /** Contador de verificaciones de firmas: un resultado de una carga anterior se descarta. */
@@ -458,7 +475,6 @@ export class ExpedienteComponent {
     const d = this.datos();
     return d ? fichasInfraccion(d.propuestas, d.catalogo?.datos ?? {}, this.hechos()) : [];
   });
-  protected readonly infraccionConfirmada = computed(() => this.fichas().some((f) => f.confirmada));
   protected readonly versionAnalisis = computed(() => this.datos()?.traza?.datos?.corridas[0]?.version ?? null);
   protected readonly accionesCadena = computed(() => [...new Set((this.datos()?.custodia ?? []).map((e) => e.accion))]);
   protected readonly contextoCadena = computed(() => {
@@ -469,12 +485,18 @@ export class ExpedienteComponent {
     const d = this.datos();
     return d ? resumenCaso(d, this.firmas()) : [];
   });
-  /** Alertas por señal del primer vistazo (causa y acción por señal, no un contador). */
-  protected readonly alertas = computed(() => {
+  /** Alertas por señal del primer vistazo (causa y acción por señal); los chips no repiten el desfase de la cabecera. */
+  protected readonly chips = computed(() => {
     const d = this.datos();
-    return d ? alertasPrimerVistazo(d, this.firmas(), this.vistas()) : [];
+    return d ? alertasChips(alertasPrimerVistazo(d, this.firmas(), this.vistas())) : [];
+  });
+  protected readonly resumenes = computed(() => {
+    const d = this.datos();
+    return d ? { ...resumenesGrupos(d), retroalimentacion: resumenRetro(this.retro.items(), this.retro.disponible) } : null;
   });
   protected readonly principal = computed(() => evidenciaPrincipal(this.datos()?.originales ?? []));
+  /** Origen con el que se buscan los casos parecidos (el de la corrida vigente; DA-67). */
+  protected readonly origenCasos = computed(() => origenCasosParecidos(this.datos()?.traza?.datos?.corridas ?? []));
   protected readonly objetivo = computed(() => {
     const d = this.datos();
     return d ? objetivoDelExpediente(d) : null;
@@ -483,13 +505,7 @@ export class ExpedienteComponent {
   protected readonly vehiculosConsultaFallida = computed(() => this.datos()?.vehiculosConsultaFallida ?? false);
   protected readonly comparacionTipos = computed(() => {
     const d = this.datos();
-    const neurocnt = hechoPorClave(this.hechos(), 'vehiculo.tipo')?.valor;
-    return compararTipos([
-      { fuente: 'declarado', valor: d?.reporte.tipoDeclarado },
-      { fuente: 'dispositivo', valor: d?.reporte.metadatos?.objetivo?.clase, confianza: d?.reporte.metadatos?.objetivo?.confianza ?? null },
-      { fuente: 'analisis', valor: this.vehiculoObjetivo()?.tipoVehiculo },
-      { fuente: 'neurocnt', valor: typeof neurocnt === 'string' ? neurocnt : null, confianza: hechoPorClave(this.hechos(), 'vehiculo.tipo')?.confianza ?? null },
-    ]);
+    return d ? comparacionDeTipos(d) : { lecturas: [], consenso: null, discrepancia: false };
   });
   /** Redactada de la evidencia del objetivo (la lupa nunca usa el original). */
   private readonly redactadaObjetivo = computed<EvidenciaDerivada | null>(() => {
@@ -518,6 +534,11 @@ export class ExpedienteComponent {
     if (!aplica) return null;
     const instante = d.contexto?.datos?.instante ?? d.reporte.capturadoEn ?? d.reporte.recibidoEn;
     return explicarPicoPlaca(motor, d.picoPlaca ?? null, instante);
+  });
+  /** Tarjetas del panel de afirmaciones (lo que el sistema afirma de este caso). */
+  protected readonly tarjetas = computed(() => {
+    const d = this.datos();
+    return d ? tarjetasAfirmacion(d, this.firmas(), this.picoPlaca()) : [];
   });
   protected readonly contexto = computed<ContextoDecision>(() => {
     const r = this.datos()?.reporte;
@@ -616,13 +637,41 @@ export class ExpedienteComponent {
     return VIA_DECISION[via] ?? `Registrada desde ${via}`;
   }
 
-  /** Lleva a una sección del expediente y le da el foco (para lectores de pantalla y teclado). */
-  protected irA(id: string): void {
-    const destino = document.getElementById(id);
-    if (!destino) return;
-    const reducido = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    (destino.closest('section') ?? destino).scrollIntoView?.({ behavior: reducido ? 'auto' : 'smooth', block: 'start' });
-    destino.focus?.({ preventScroll: true });
+  /** Cambia la vista (botones o `v`): fija el estado de los apartados, la guarda y la anuncia; no vuelve a leer nada. */
+  protected cambiarVista(modo: ModoVista): void {
+    this.vista.cambiar(modo);
+    this.grupos.set(estadoDeVista(modo));
+    this.anunciador.announce(`Vista ${ETIQUETA_VISTA[modo].toLowerCase()}`, 'polite');
+  }
+
+  protected ponerGrupo(id: IdGrupo, abierto: boolean): void {
+    this.grupos.update((estado) => conGrupo(estado, id, abierto));
+  }
+
+  /** Abre un apartado y, si se pide, lo lleva a la vista y le da el foco (chips, «Detalle», atajos). */
+  protected abrirGrupo(id: IdGrupo, enfocar = true): void {
+    this.ponerGrupo(id, true);
+    if (enfocar) this.llevarAGrupo(id);
+  }
+
+  protected alternarTodos(): void {
+    const siguiente = alternarTodos(this.grupos());
+    this.grupos.set(siguiente);
+    this.anunciador.announce(todosAbiertos(siguiente) ? 'Todos los apartados abiertos' : 'Todos los apartados plegados', 'polite');
+  }
+
+  /** Antes de imprimir se abren todos los apartados y se pintan en el acto (el navegador imprime enseguida). */
+  protected alImprimir(): void {
+    if (this.estadoCarga() !== 'listo') return;
+    this.antesDeImprimir ??= this.grupos();
+    this.grupos.set(estadoUniforme(true));
+    this.appRef.tick();
+  }
+
+  protected trasImprimir(): void {
+    if (!this.antesDeImprimir) return;
+    this.grupos.set(this.antesDeImprimir);
+    this.antesDeImprimir = null;
   }
 
   protected async abrirGuiaCompleta(): Promise<void> {
@@ -689,22 +738,40 @@ export class ExpedienteComponent {
 
   protected alTeclaGlobal(evento: KeyboardEvent): void {
     if (!esTeclaDeAtajo(evento) || this.dialog.openDialogs.length || this.estadoCarga() !== 'listo') return;
-    if (evento.key === '?') {
+    const tecla = evento.key;
+    if (tecla === '?') {
       evento.preventDefault();
       this.abrirAyuda();
       return;
     }
-    if (evento.key === 'b') {
+    if (tecla === 'b') {
       evento.preventDefault();
       this.volverABandeja();
       return;
     }
-    if (evento.key === 'g') {
+    if (tecla === 'g') {
       evento.preventDefault();
       void this.abrirGuiaCompleta();
       return;
     }
-    const accion = TECLAS_DECISION[evento.key];
+    if (tecla === 'v') {
+      evento.preventDefault();
+      this.cambiarVista(this.modo() === 'simplificada' ? 'detallada' : 'simplificada');
+      return;
+    }
+    if (tecla === 'e') {
+      evento.preventDefault();
+      this.alternarTodos();
+      return;
+    }
+    const grupo = grupoDeAtajo(tecla);
+    if (grupo) {
+      evento.preventDefault();
+      this.grupos.update((estado) => alternarGrupo(estado, grupo));
+      this.llevarAGrupo(grupo);
+      return;
+    }
+    const accion = TECLAS_DECISION[tecla];
     if (accion) {
       evento.preventDefault();
       this.decision()?.seleccionarAccion(accion);
@@ -775,6 +842,20 @@ export class ExpedienteComponent {
     this.originalCargando.set(false);
   }
 
+  /** Lleva el apartado a la vista (sin animación con movimiento reducido) y le da el foco a su botón. */
+  private llevarAGrupo(id: IdGrupo): void {
+    afterNextRender(
+      () => {
+        const plegable = this.plegables().find((p) => p.clave() === id);
+        if (!plegable) return;
+        const reducido = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        plegable.elemento.nativeElement.scrollIntoView?.({ behavior: reducido ? 'auto' : 'smooth', block: 'start' });
+        plegable.enfocar();
+      },
+      { injector: this.injector },
+    );
+  }
+
   /** `silencioso`: refresca sin esqueleto (tras decidir, para conservar el aviso de resultado). */
   private async cargar(id: string, silencioso: boolean): Promise<void> {
     if (!silencioso) {
@@ -796,6 +877,7 @@ export class ExpedienteComponent {
       this.estadoCarga.set('listo');
       void this.verificarFirmas(datos);
       if (!silencioso || anterior?.reporte.id !== datos.reporte.id) {
+        void this.retro.cargar(datos.reporte.id, datos.reporte.esPropio === true);
         this.cerrarOriginal();
         this.liberarUrls();
         this.evidenciaVisor.set(this.determinanteId() ?? datos.originales[0]?.id ?? null);

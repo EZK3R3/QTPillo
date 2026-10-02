@@ -91,7 +91,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
         }
         @case ('consentimiento') {
           @if (aviso(); as a) {
-            <qx-consentimiento [aviso]="a" (aceptado)="aceptarConsentimiento()" />
+            <qx-consentimiento [aviso]="a" (aceptado)="aceptarConsentimiento($event.excluirFotosEntrenamiento)" />
           }
         }
         @case ('captura') {
@@ -135,6 +135,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
             [fotos]="fotos()"
             [limite]="limite()"
             [enviando]="enviando()"
+            [excluirPorDefecto]="consentimiento()?.excluir_fotos_entrenamiento ?? false"
             (quitar)="quitarFoto($event)"
             (otraFoto)="paso.set('captura')"
             (enviar)="enviar($event)"
@@ -185,7 +186,7 @@ export class ReportarComponent {
   /** Modo de captura del paso `captura`: no muta las fotos ni el consentimiento al cambiar. */
   protected readonly modoCaptura = signal<ModoCaptura>('foto');
   protected readonly aviso = signal<AvisoLegal | null>(null);
-  private readonly consentimiento = signal<ConsentimientoGuardado | null>(null);
+  protected readonly consentimiento = signal<ConsentimientoGuardado | null>(null);
   /** El último envío volvió rechazado por consentimiento: «Reportar otra» prepara de nuevo la captura. */
   private avisoRechazado = false;
   protected readonly fotos = signal<readonly FotoCapturada[]>([]);
@@ -262,7 +263,7 @@ export class ReportarComponent {
     }
   }
 
-  protected aceptarConsentimiento(): void {
+  protected aceptarConsentimiento(excluirFotosEntrenamiento = false): void {
     const aviso = this.aviso();
     const uid = this.sesion.uid();
     if (!aviso) return;
@@ -270,7 +271,7 @@ export class ReportarComponent {
       void this.preparar();
       return;
     }
-    const registro = this.consentimientos.aceptar(aviso, uid);
+    const registro = this.consentimientos.aceptar(aviso, uid, excluirFotosEntrenamiento);
     this.consentimiento.set(registro);
     this.medicion.registrar({ tipo: 'captura', paso: 'aviso_aceptado' });
     this.reconsentirCola(registro);
@@ -282,16 +283,19 @@ export class ReportarComponent {
    * entrada, la envía sin esperar el backoff. Si la cola falla, lo guardado sigue en el dispositivo y se reestampa la
    * próxima vez que se prepare la captura.
    */
-  private reconsentirCola(registro: Pick<ConsentimientoGuardado, 'aviso_legal_id' | 'sha256'>): void {
+  private reconsentirCola(registro: Pick<ConsentimientoGuardado, 'aviso_legal_id' | 'sha256' | 'excluir_fotos_entrenamiento'>): void {
     void this.cola
-      .reconsentir(registro.aviso_legal_id, registro.sha256)
+      .reconsentir(registro.aviso_legal_id, registro.sha256, registro.excluir_fotos_entrenamiento)
       .then((n) => {
         if (n) void this.cola.procesar({ ignorarEspera: true });
       })
       .catch(() => undefined);
   }
 
-  /** Contexto de envío del clip (Vigilancia `live` o galería `galeria`): sesión + aviso vigente + GPS. */
+  /**
+   * Contexto de envío del clip (Vigilancia `live` o galería `galeria`): sesión + aviso vigente + GPS. La elección de
+   * excluir las fotos del entrenamiento se estampa desde el consentimiento (el clip no tiene paso de revisión).
+   */
   private contextoEnvio(origen: 'live' | 'galeria'): ContextoEnvioClip | null {
     const consentimiento = this.consentimiento();
     const uid = this.sesion.uid();
@@ -306,6 +310,7 @@ export class ReportarComponent {
       precision_m: pos.precision_m,
       capturado_en: new Date().toISOString(),
       origen_captura: origen,
+      ...(consentimiento.excluir_fotos_entrenamiento && { excluir_fotos_entrenamiento: true }),
     };
   }
 

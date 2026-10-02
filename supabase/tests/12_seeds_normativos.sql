@@ -167,11 +167,11 @@ language sql stable as $f$
    where c.clave = p_clave and c.creado_por is null
    order by c.version desc limit 1
 $f$;
-select is((select count(distinct clave)::int from public.configuraciones where creado_por is null), 10,
-          'diez claves sembradas: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites e integracion_demo');
-select is((select count(*)::int from public.configuraciones where creado_por is null), 24,
-          'veinticuatro filas sembradas: pipeline v1..v11, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
-select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 10,
+select is((select count(distinct clave)::int from public.configuraciones where creado_por is null), 11,
+          'once claves sembradas: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites, integracion_demo y neurocnt_casos_referencia');
+select is((select count(*)::int from public.configuraciones where creado_por is null), 25,
+          'veinticinco filas sembradas: pipeline v1..v11, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
+select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 11,
           'exactamente una version vigente por clave, publique o no la administracion');
 select is((select count(*)::int from (
              select clave from public.configuraciones where vigente_hasta is null
@@ -315,10 +315,10 @@ select is((select count(*)::int from public.politicas_retencion where base_legal
           'las siete llevan el marcador [DEFAULT]: los plazos aun no tienen base legal confirmada');
 select ok((select bool_and(activa) from public.politicas_retencion), 'las siete estan activas');
 
-select is((select count(*)::int from public.avisos_legales), 3,
-          'tres avisos legales sembrados: 2026-09-v1 y v2 cerrados, 2026-09-v3 vigente');
-select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v3',
-          'el aviso vigente es 2026-09-v3');
+select is((select count(*)::int from public.avisos_legales), 4,
+          'cuatro avisos legales sembrados: 2026-09-v1, v2 y v3 cerrados, 2026-10-v4 vigente');
+select is((select version from public.avisos_legales where vigente_hasta is null), '2026-10-v4',
+          'el aviso vigente es 2026-10-v4');
 select ok((select vigente_hasta is not null from public.avisos_legales where version = '2026-09-v2'),
           '2026-09-v2 esta cerrado');
 select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_legales where vigente_hasta is null),

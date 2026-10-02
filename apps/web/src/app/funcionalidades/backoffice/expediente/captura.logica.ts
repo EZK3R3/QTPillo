@@ -88,7 +88,8 @@ const unir = (...partes: (string | null | undefined)[]) => partes.filter((p) => 
 
 /**
  * Filas de la tabla de metadatos. `original` es la evidencia principal (la del tap). Sin `metadatos_captura` (una
- * integración que no captura, o un reporte anterior al contrato) la procedencia queda «No declarado».
+ * integración que no captura, o un reporte anterior al contrato) la procedencia queda «No declarado». El origen de la
+ * captura no se repite: lo dice la cabecera.
  */
 export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOriginal | null): FilaCaptura[] {
   const m = reporte.metadatos ?? null;
@@ -100,15 +101,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
   const escrito = m?.exif_escrito;
   const filas: FilaCaptura[] = [];
 
-  filas.push({
-    clave: 'via',
-    etiqueta: 'Cómo se tomó',
-    valor: m ? (m.via === 'camara' ? 'Cámara en vivo' : 'Archivo de galería') : 'No declarado',
-    procedencia: null,
-    nota: null,
-    ayuda: null,
-    alerta: false,
-  });
+  // «Cómo se tomó» no se repite aquí: la cabecera ya dice el origen de la captura (y alerta si la vía no cuadra).
   filas.push({
     clave: 'capturado_en',
     etiqueta: 'Hora informada por el dispositivo',

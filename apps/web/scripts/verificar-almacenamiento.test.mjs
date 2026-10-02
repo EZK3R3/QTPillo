@@ -65,7 +65,7 @@ test('registro vigente: forma válida; declara H1, qtpillo.privacidad y qtpillo.
       'qtpillo.accesibilidad localStorage preferencia',
       'qtpillo.pwa.instalacion localStorage preferencia',
       'qtpillo.picoplaca.recordatorio localStorage preferencia',
-      'qtpillo.backoffice.guia-estado sessionStorage preferencia',
+      'qtpillo.backoffice.vista-expediente localStorage preferencia',
       'qtpillo.vigilancia.sesiones.<fecha> localStorage necesaria',
       'qtpillo.vigilancia.clips.<fecha> localStorage necesaria',
     ].sort(),

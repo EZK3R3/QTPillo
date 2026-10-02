@@ -19,6 +19,7 @@ from qtpillo_worker.adaptadores.inferencia.vlm_innti import (
     PROMPT_VLM_ATRIBUTOS,
     PROMPT_VLM_ATRIBUTOS_SHA256,
     construir_transporte_vlm,
+    politica_transporte,
 )
 from qtpillo_worker.config import VLM_INNTI_BASE_URL_DEFAULT
 
@@ -56,9 +57,12 @@ def _handler(cuerpos, *, falla_atributos=False):
 
 
 def _transporte(cuerpos, *, falla_atributos=False):
+    # Plazo e intentos de la fila `vlm-innti-dev` (lote 105): la política vale para los tres prompts.
+    politica = politica_transporte({"timeout_ms": 30000, "max_intentos": 1})
     return construir_transporte_vlm(
         "innti-dev", api_key="k", base_url=VLM_INNTI_BASE_URL_DEFAULT,
         transporte_http=httpx.MockTransport(_handler(cuerpos, falla_atributos=falla_atributos)),
+        timeout_ms=politica.timeout_ms, max_intentos=politica.max_intentos,
     )
 
 

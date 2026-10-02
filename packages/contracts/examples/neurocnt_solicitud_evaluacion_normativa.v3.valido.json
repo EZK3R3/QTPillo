@@ -1,0 +1,110 @@
+{
+  "value": {
+    "schema_version": "neurocnt_solicitud_evaluacion_normativa.v3",
+    "evaluacion_id": "11111111-1111-4111-8111-111111111111",
+    "modelo_id": "11111111-1111-4111-8111-111111111111",
+    "prompt_version": "neurocnt-evaluacion.v3",
+    "schema_salida": "neurocnt_resultado_normativo.v1",
+    "catalogo_version": 1,
+    "confianza_version": "confianza-informativa.v1",
+    "relato_ciudadano": {
+      "texto": "El carro pasó sin casco.",
+      "procedencia": "ciudadano_reportante",
+      "estatus": "alegacion_no_verificada",
+      "aviso_version": "2026-09-v3"
+    },
+    "casos_referencia": {
+      "procedencia": "equipo_validacion",
+      "estatus": "referencia_no_evidencia",
+      "nivel": 1,
+      "k": 5,
+      "casos": 23,
+      "firma": {
+        "codigo": "C.24",
+        "literal": "e",
+        "fuente": "neurocnt",
+        "tipo_vehiculo": "moto",
+        "hechos": [
+          {
+            "clave": "conductor.casco",
+            "valor": "ausente"
+          },
+          {
+            "clave": "personas.cantidad",
+            "valor": 2
+          }
+        ]
+      },
+      "resultados": [
+        {
+          "accion": "aprobar",
+          "codigo": "C.24",
+          "literal": "e",
+          "categoria_motivo": null,
+          "n": 17
+        },
+        {
+          "accion": "rechazar",
+          "codigo": null,
+          "literal": null,
+          "categoria_motivo": "evidencia_insuficiente",
+          "n": 5
+        }
+      ],
+      "otros": 1
+    },
+    "caso": {
+      "schema_version": "neurocnt_caso_clasificacion.v1",
+      "ejecucion_id": "11111111-1111-4111-8111-111111111111",
+      "hechos": [
+        {
+          "clave": "conductor.casco",
+          "catalogo_version": 1,
+          "valor": "ausente",
+          "indeterminado": false,
+          "confianza": 0.9,
+          "hecho_id": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "contexto": {
+        "disponible": false,
+        "ciudad_id": null,
+        "fecha_hora_local": null
+      },
+      "vehiculo": null,
+      "capacidades_evaluables": [
+        "casco"
+      ],
+      "capacidades_omitidas": []
+    },
+    "consultas": [
+      {
+        "consulta_id": "11111111-1111-4111-8111-111111111111",
+        "fuente_id": "11111111-1111-4111-8111-111111111111",
+        "estado": "completada",
+        "resultados": [
+          {
+            "orden": 1,
+            "url_final": "https://www.mintransporte.gov.co/norma",
+            "titulo": "Norma",
+            "referencia_detectada": null,
+            "fragmento_snapshot": "Fragmento institucional de prueba",
+            "hash_fragmento": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "recuperado_en": "2026-09-09T12:00:00Z",
+            "puntaje_recuperacion": null
+          }
+        ]
+      }
+    ],
+    "catalogo_habilitado": [
+      {
+        "codigo": "C.24",
+        "literal": "e"
+      },
+      {
+        "codigo": "C.02",
+        "literal": null
+      }
+    ]
+  }
+}

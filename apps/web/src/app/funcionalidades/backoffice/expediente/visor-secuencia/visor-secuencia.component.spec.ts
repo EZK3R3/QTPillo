@@ -103,6 +103,32 @@ describe('VisorSecuenciaComponent', () => {
     expect(testid(fixture, 'fotograma-posicion')?.textContent).toContain('1 de 3');
   });
 
+  it('las teclas solo actúan con el foco en el visor: un espacio o una flecha fuera de él no se intercepta', async () => {
+    const { fixture } = montar([foto(0), foto(1), foto(2)]);
+    await estabilizar(fixture);
+    const tecla = (destino: EventTarget, key: string) => {
+      const evento = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      destino.dispatchEvent(evento);
+      fixture.detectChanges();
+      return evento;
+    };
+    const motivo = document.body.appendChild(document.createElement('textarea'));
+    try {
+      expect(tecla(motivo, ' ').defaultPrevented).toBe(false);
+      expect(tecla(document, 'ArrowRight').defaultPrevented).toBe(false);
+      expect(testid(fixture, 'fotograma-posicion')?.textContent).toContain('1 de 3');
+    } finally {
+      motivo.remove();
+    }
+    const opcion = testid(fixture, 'fotograma-0') as HTMLButtonElement;
+    expect(tecla(opcion, 'ArrowRight').defaultPrevented).toBe(true);
+    expect(testid(fixture, 'fotograma-posicion')?.textContent).toContain('2 de 3');
+    expect(tecla(opcion, 'ArrowLeft').defaultPrevented).toBe(true);
+    expect(testid(fixture, 'fotograma-posicion')?.textContent).toContain('1 de 3');
+    // Sobre un botón el espacio conserva su acción propia (activar el botón), no reproduce.
+    expect(tecla(opcion, ' ').defaultPrevented).toBe(false);
+  });
+
   it('pide el video, espera el polling y lo abre como blob; cerrar lo revoca', async () => {
     const { fixture, servicio } = montar([foto(0)]);
     await estabilizar(fixture);

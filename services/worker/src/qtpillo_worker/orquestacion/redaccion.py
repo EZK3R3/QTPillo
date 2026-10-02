@@ -131,7 +131,9 @@ def _coordinar_vlm(
         entregas = procesar_vlm_objetivo(
             redactada,
             transport=vlm_consumidor.get("transport"),
-            timeout_ms=vlm_consumidor.get("timeout_ms") or 60000,
+            # El plazo real lo aplica el transporte con la fila de `modelos_ia`; aquí
+            # solo viaja el que trae el consumidor, sin respaldo numérico propio.
+            timeout_ms=vlm_consumidor.get("timeout_ms"),
             ref_ejecucion=ref_ejecucion,
         )
     except Exception as exc:  # noqa: BLE001 — el fallo VLM nunca tumba la corrida

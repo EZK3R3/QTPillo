@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTEST_SUITES = ["packages/dominio/tests", "packages/adaptadores/tests", "packages/clasificador/tests", "services/api/tests", "services/mcp/tests", "services/sim-externo/tests", "services/simulador/tests", "infra/supabase-remoto/tests", "evaluacion/asistente"]
+PYTEST_SUITES = ["packages/dominio/tests", "packages/adaptadores/tests", "packages/clasificador/tests", "services/api/tests", "services/mcp/tests", "services/sim-externo/tests", "services/simulador/tests", "infra/supabase-remoto/tests", "infra/cloudflare-r2/tests", "evaluacion/asistente"]
 WORKER = (
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion", "-p", "no:cacheprovider",
      "services/worker/tests", "-q"],
@@ -19,6 +19,9 @@ BASE = (
     ["scripts/verificar_base.py"],
     ["packages/contracts/check_contracts.py", "--check"],
     ["packages/contracts/contexto_geotemporal_contracts.py", "--check"],
+    ["packages/contracts/retroalimentacion_contracts.py", "--check"],
+    ["packages/contracts/neurocnt_v3_contracts.py", "--check"],
+    ["packages/contracts/literales_expediente_contracts.py", "--check"],
     ["packages/contracts/scripts/generar_py.py", "--check"],
     ["packages/contracts/scripts/exportar_openapi.py", "--check"],
     ["packages/contracts/scripts/exportar_openapi.py", "--integracion", "--check"],
@@ -30,7 +33,14 @@ BASE = (
       "packages/contracts/test_api_contracts.py", "packages/contracts/test_modelos_py.py",
       "packages/contracts/test_escenarios_integracion.py",
       "packages/contracts/test_contexto_geotemporal_contracts.py",
-      "packages/contracts/test_mapa_territorial_contracts.py", "-q"],
+      "packages/contracts/test_mapa_territorial_contracts.py",
+      "packages/contracts/test_retroalimentacion_contracts.py",
+      "packages/contracts/test_neurocnt_v3_contracts.py",
+      "packages/contracts/test_retroalimentacion_esquemas.py",
+      "packages/contracts/test_casos_parecidos_esquema.py",
+      "packages/contracts/test_neurocnt_v3_esquemas.py",
+      "packages/contracts/test_entrenamiento_esquemas.py",
+      "packages/contracts/test_literales_expediente_esquemas.py", "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion", "-p", "no:cacheprovider",
      "packages/pixelguard/tests", "-q"],
     ["-m", "pytest", "--import-mode=importlib", "-m", "not integracion", "-p", "no:cacheprovider",

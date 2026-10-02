@@ -95,9 +95,12 @@ services/worker/
       analisis.py          cola, perfil fijado, contexto geotemporal y ciclo de corrida
       neurocnt.py          operación durable: cola, posesión, tres fases reanudables, omisiones y cierre
       redaccion.py         coordinación de NeuralMask y evidencia derivada
+    exportacion_entrenamiento.py  dataset de entrenamiento: seudónimo, composición, minimización, manifiesto y corrida sobre puertos
+    exportar_dataset_cli.py       tarea programada de la exportación a Cloudflare R2 (códigos 0/1/2)
     adaptadores/
-      persistencia/        RPC y transacciones con rol limitado
+      persistencia/        RPC y transacciones con rol limitado (entrenamiento.py: funciones del lote 144)
       storage/             acceso auditado y objetos derivados
+      objetos/             firma SigV4 propia (sigv4.py) y cliente S3 de R2 sobre httpx (r2.py)
       inferencia/          clientes de modelos, incluida DINOv2 offline y redacción
       fuentes/             Astral, Open-Meteo y Overpass con caché/allowlist
   tests/
@@ -210,7 +213,8 @@ evaluacion/
   deteccion-pwa/          anotaciones de ejemplo de la detección en la PWA
 
 scripts/
-  entorno.sh              único cargador de los .env.*.local por perfil (deploy, remoto, api, mcp, simulador, worker, e2e, auth);
+  entorno.sh              único cargador de los .env.*.local por perfil (deploy, remoto, api, mcp, simulador, worker, e2e, auth,
+                          cloudflare);
                           nunca imprime valores
   verify.py               gate compartido (pnpm verify)
   verificar_base.py       TOML, enlaces de la documentación, marcas de tiempo de migraciones y fronteras de paquetes
@@ -222,7 +226,9 @@ infra/
                           y configurar_auth.py (Auth del proyecto: SMTP propio, límites, redirecciones, asuntos, plantillas y
                           avisos, idempotente, con --dry-run, respaldo sin secretos y --verificar-dns)
   contenedores/           Dockerfile de web, API, MCP y worker
-  despliegue/             despliegue con Dokploy (dominios, configuración, modelos, operación)
+  despliegue/             despliegue con Dokploy (dominios, configuración, modelos, tarea programada del dataset, operación)
+  cloudflare-r2/          bucket R2 del dataset de entrenamiento: configurar_r2.py (bucket privado, ciclo de vida, sin r2.dev ni
+                          CORS; idempotente, --dry-run, respaldo sin secretos, --comprobar-s3) y su README con la vía MCP
 ```
 
 Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api` arranca con `uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory`; `services/simulador` con `services/simulador/simular.py`, que añade `src` al `sys.path`. `services/mcp` es un paquete instalado del workspace y arranca con `python -m uv run --frozen python -m qtpillo_mcp` (stdio o HTTP según `QTPILLO_MCP_TRANSPORTE`); el arranque de `services/worker` lo documenta su README.
@@ -240,7 +246,7 @@ Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api`
 | Contratos generados (`packages/contracts/generated/py`) | JSON Schema de `schemas/` | Modelos Pydantic que validan el dato crudo contra su esquema | Generado, no se edita; sin imports de servicios (`verificar_base.py`) |
 | PixelGuard | Imágenes, contexto y perfil fijado | `resultado_antifraude.v1` | Sin red ni persistencia; score no decide el expediente |
 | Clasificador | Derivadas, catálogo, hechos, fragmentos y puertos | Contratos NeuroCNT | Sin originales, SQL ni clientes de proveedor concretos |
-| Worker | Trabajos, perfiles y salidas de paquetes | Fases y resultados persistidos | No escribir decisiones humanas ni recalcular el perfil vigente |
+| Worker | Trabajos, perfiles y salidas de paquetes; para la exportación, casos y retiros del lote 144 y las redactadas | Fases y resultados persistidos; en R2, casos seudonimizados, redactadas del nivel completo y manifiestos | No escribir decisiones humanas ni recalcular el perfil vigente; la exportación sin boto3, sin el token de cuenta, sin originales ni identificadores reales y sin transacciones abiertas durante la red ([decisiones.md](decisiones.md) DA-92, DA-93) |
 | Simulador externo (`services/sim-externo`) | api key de un cliente de integración, URL del MCP y de la API, JWT del validador por *password grant* y los escenarios de `packages/contracts/examples/escenarios/` | Una línea JSON por paso (estado, código, latencia, auditoría esperada), informe Markdown y receptor local; códigos 0/1/2 | Cliente externo real: SDK cliente oficial de MCP y `httpx`; solo importa `qtpillo_contratos`; sin base, `service_role` ni webhooks; claves y JWT nunca en salida, informe ni receptor ([decisiones.md](decisiones.md) DA-43) |
 | Simulador (`services/simulador`) | Corridas reservadas, `perfil_por_id`, `senales_catalogo`, identificadores de evidencias y PixelGuard puro | Resultados `simulado` por las funciones `*_simulado` y los mismos triggers del pipeline; evaluaciones simuladas | Rol `qtpillo_simulador` (el proceso termina si `current_user` es otro); nunca corridas reales, credenciales del worker, originales, `service_role` en SQL ni imports del worker ([decisiones.md](decisiones.md) DA-27, DA-28, DA-35) |
 
@@ -268,6 +274,8 @@ NeuralMask queda ubicado como capacidad de redacción coordinada por el worker, 
 | `packages/contracts/openapi` | `services/api/tests/test_openapi.py` (3.1.0, doce operaciones, seguridad por operación incluida la opcional del asistente, subconjunto de integración, iguales a los dos YAML) | `python -m uv run --frozen python packages/contracts/scripts/exportar_openapi.py --check` y `--integracion --check` | `pnpm verify` |
 | `services/mcp` | 436 unitarias: seis tools con `fastmcp.Client` en memoria (argumentos y `outputSchema` del contrato, scopes, validador humano, minimización, límites de entrada), una fila de auditoría por desenlace, límite por cliente, configuración, api key, `/salud`, CORS y 401 con `httpx` ASGI; cobertura 98 % | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/mcp/tests -q` | `pnpm verify`; fronteras y `service_role` en `scripts/verificar_base.py` |
 | `infra/supabase-remoto` | sin red (`httpx.MockTransport` y un DoH simulado): `test_configurar_auth.py` (estado deseado desde `config.toml`, guardas con código 2 sin red, `--dry-run` sin PATCH, orden PATCH 1 → GET → PATCH 2 → GET, unión de `uri_allow_list`, idempotencia, ningún secreto en la salida ni en el respaldo, DNS del remitente con cadenas de CNAME) y `test_plantillas_auth.py` (asunto y archivo por tipo, HTML `lang="es"` sin recursos externos ni `{{ .ConfirmationURL }}`, enlace a página propia con `token_hash` en el fragmento, variables por tipo, contraste de los colores); `scripts/test_entorno.py` prueba el cargador y sus perfiles | `python -m uv run --frozen python -m pytest --import-mode=importlib infra/supabase-remoto/tests scripts/test_entorno.py -q` | `pnpm verify` |
+| Exportación del dataset (`services/worker`) | sin red ni base: `test_sigv4_r2.py` (vectores oficiales de AWS), `test_cliente_r2.py` (R2 sobre `MockTransport` que recalcula la firma; reintentos, errores sin secretos), `test_exportacion_entrenamiento.py` (niveles, acceso registrado antes de descargar, retiros total y de fotos, idempotencia, minimización, sal, fallos) y `test_exportar_dataset_cli.py` (apagada por defecto, guardas 0/1/2, `--dry-run`, `--comprobar`) | `python -m uv run --frozen python -m pytest --import-mode=prepend -m "not integracion" services/worker/tests/test_sigv4_r2.py services/worker/tests/test_cliente_r2.py services/worker/tests/test_exportacion_entrenamiento.py services/worker/tests/test_exportar_dataset_cli.py -q` | `pnpm verify` |
+| `infra/cloudflare-r2` | sin red (`httpx.MockTransport` que se comporta como R2): `test_configurar_r2.py` (estado deseado igual al del MCP, `--dry-run` sin cambios contra él, creación, corrección del ciclo de vida, r2.dev y CORS, deriva no corregible, guardas con código 2 sin red, respaldo fuera del repositorio, token nunca en la salida, `--comprobar-s3`) | `python -m uv run --frozen python -m pytest --import-mode=importlib infra/cloudflare-r2/tests scripts/test_entorno.py -q` | `pnpm verify` |
 | `evaluacion/asistente` | evaluación guionada del asistente con un motor determinista y herramientas de prueba (`test_evaluacion_asistente.py`); la corrida en vivo contra el gateway queda fuera de `pnpm verify` | `python -m uv run --frozen python -m pytest --import-mode=importlib evaluacion/asistente -q`; en vivo, `QTPILLO_ASISTENTE_EVAL_LIVE=1` con `INNTI_DEV_API_KEY` en el entorno (README de la carpeta) | `pnpm verify` (guionada) |
 | los cinco juntos | 1 428 unitarias | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests packages/adaptadores/tests services/api/tests services/mcp/tests services/simulador/tests -q` | `pnpm verify` (`scripts/verify.py`) |
 

@@ -1,12 +1,26 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
-import sharp from 'sharp';
 
-import { scoreCardSintetica } from '../src/app/compartido/ui/score-card.fixtures';
 import { emularEsquema } from './fixtures/esquema';
+import {
+  AUTOR,
+  CARD,
+  EXPEDIENTE,
+  interceptar,
+  ORIGINAL_1,
+  REDACTADA_1,
+  REDACTADA_2,
+  REPORTE,
+  RESPUESTAS,
+  SCORE,
+  sesionSintetica,
+  URL_SUPABASE,
+  VALIDADOR,
+  CLAVE_VISTA_EXPEDIENTE,
+  configurado,
+  hash,
+  type Registro,
+} from './fixtures/expediente';
 
 /**
  * E1 y E8 — expediente en revisión (`/backoffice/:id`) SIN datos reales y SIN iniciar sesión.
@@ -21,243 +35,6 @@ import { emularEsquema } from './fixtures/esquema';
 
 const expect = expectBase.configure({ timeout: 20_000 });
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
-
-function leerEnv(ruta: string): Record<string, string> {
-  if (!existsSync(ruta)) return {};
-  const valores: Record<string, string> = {};
-  for (const linea of readFileSync(ruta, 'utf8').split(/\r?\n/)) {
-    const limpia = linea.trim();
-    const igual = limpia.indexOf('=');
-    if (!limpia || limpia.startsWith('#') || igual < 1) continue;
-    valores[limpia.slice(0, igual).trim()] = limpia.slice(igual + 1).trim().replace(/^['"]|['"]$/g, '');
-  }
-  return valores;
-}
-
-const web = leerEnv(resolve(process.cwd(), '.env'));
-const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] ?? '';
-const configurado = Boolean(URL_SUPABASE && web['PUBLIC_SUPABASE_ANON_KEY']);
-
-// ── Identificadores y datos sintéticos ────────────────────────────────────────────────────
-const VALIDADOR = '0e2e0000-0000-4000-8000-0000000000b1';
-const AUTOR = '0e2e0000-0000-4000-8000-0000000000c1';
-const REPORTE = '0e2e0000-0000-4000-8000-0000000000d1';
-const SCORE = '0e2e0000-0000-4000-8000-0000000000e1';
-const ORIGINAL_1 = '0e2e0000-0000-4000-8000-000000000101';
-const ORIGINAL_2 = '0e2e0000-0000-4000-8000-000000000102';
-const REDACTADA_1 = '0e2e0000-0000-4000-8000-000000000201';
-const REDACTADA_2 = '0e2e0000-0000-4000-8000-000000000202';
-const RUTA_REDACTADA_1 = `${REPORTE}/${REDACTADA_1}.jpg`;
-const RUTA_REDACTADA_2 = `${REPORTE}/${REDACTADA_2}.jpg`;
-const EXPEDIENTE = 'QTP-2026-000342';
-const CARD = scoreCardSintetica([ORIGINAL_1, ORIGINAL_2], [80, 74]);
-
-const b64url = (valor: unknown) => Buffer.from(JSON.stringify(valor)).toString('base64url');
-
-/** Sesión con la forma que persiste supabase-js; el token es sintético y su firma no es válida. */
-function sesionSintetica() {
-  const ahora = Math.floor(Date.now() / 1000);
-  const correo = 'validador.sintetico@example.test';
-  const token = [
-    b64url({ alg: 'HS256', typ: 'JWT' }),
-    b64url({ sub: VALIDADOR, role: 'authenticated', aud: 'authenticated', is_anonymous: false, email: correo, iat: ahora, exp: ahora + 3600 }),
-    Buffer.from('firma-sintetica').toString('base64url'),
-  ].join('.');
-  const user = {
-    id: VALIDADOR,
-    aud: 'authenticated',
-    role: 'authenticated',
-    email: correo,
-    is_anonymous: false,
-    app_metadata: { provider: 'email' },
-    user_metadata: {},
-    created_at: '2026-09-01T00:00:00Z',
-  };
-  return { access_token: token, token_type: 'bearer', expires_in: 3600, expires_at: ahora + 3600, refresh_token: 'refresco-sintetico', user };
-}
-
-const hash = (c: string) => c.repeat(64);
-
-/** Respuestas de PostgREST por recurso (lo que devolvería la base con la RLS del validador). */
-const RESPUESTAS: Readonly<Record<string, unknown[]>> = {
-  perfiles: [{ rol: 'validador' }],
-  reportes: [
-    {
-      id: REPORTE,
-      autor_id: AUTOR,
-      numero_expediente: EXPEDIENTE,
-      estado: 'en_revision',
-      estado_cambiado_en: '2026-09-14T15:05:00Z',
-      recibido_en: '2026-09-14T15:00:00Z',
-      capturado_en: '2026-09-14T14:59:30Z',
-      tipo_vehiculo_declarado: 'carro',
-      origen_captura: 'live',
-      precision_gps_m: 12,
-      score_vigente_id: SCORE,
-      duplicado_de: null,
-      ciudades: { nombre: 'Medellín' },
-    },
-  ],
-  evidencias: [
-    { id: ORIGINAL_1, tipo: 'original', orden: 1, derivada_de: null, ruta_storage: `${AUTOR}/${REPORTE}/${ORIGINAL_1}.jpg`, sha256_servidor: hash('a'), hash_coincide: true, integridad_verificada_en: '2026-09-14T15:00:05Z', detecciones: null },
-    { id: ORIGINAL_2, tipo: 'original', orden: 2, derivada_de: null, ruta_storage: `${AUTOR}/${REPORTE}/${ORIGINAL_2}.jpg`, sha256_servidor: hash('b'), hash_coincide: true, integridad_verificada_en: '2026-09-14T15:00:06Z', detecciones: null },
-    { id: REDACTADA_1, tipo: 'redactada', orden: 1, derivada_de: ORIGINAL_1, ruta_storage: RUTA_REDACTADA_1, sha256_servidor: hash('c'), hash_coincide: null, integridad_verificada_en: null, detecciones: [{ clase: 'persona', bbox: [0.05, 0.1, 0.12, 0.35], confianza: 0.71 }] },
-    { id: REDACTADA_2, tipo: 'redactada', orden: 2, derivada_de: ORIGINAL_2, ruta_storage: RUTA_REDACTADA_2, sha256_servidor: hash('d'), hash_coincide: null, integridad_verificada_en: null, detecciones: [] },
-  ],
-  vehiculos_reporte: [
-    { id: '0e2e0000-0000-4000-8000-000000000301', evidencia_id: ORIGINAL_1, es_objetivo: true, bbox: [0.3, 0.35, 0.4, 0.3], tipo_vehiculo: 'carro', placa: 'QXT127', placa_legible: true, placa_confianza: 0.93, intento_estado: 'obtenida', consulta_fallida: false },
-    { id: '0e2e0000-0000-4000-8000-000000000302', evidencia_id: ORIGINAL_2, es_objetivo: true, bbox: [0.28, 0.4, 0.42, 0.28], tipo_vehiculo: 'carro', placa: null, placa_legible: true, placa_confianza: null, intento_estado: 'sin_resultado', consulta_fallida: false },
-  ],
-  clasificaciones: [
-    {
-      id: '0e2e0000-0000-4000-8000-000000000401',
-      fuente: 'vlm',
-      codigo_infraccion: 'C.02',
-      literal: null,
-      confianza: 0.81,
-      razonamiento: 'Carro detenido sobre el andén peatonal (sintético).',
-      esquema_valido: true,
-      guardrails: { texto_en_imagen: true },
-      detalle: {},
-      creado_en: '2026-09-14T15:04:00Z',
-    },
-    {
-      id: '0e2e0000-0000-4000-8000-000000000402',
-      fuente: 'motor_reglas',
-      codigo_infraccion: 'C.02',
-      literal: null,
-      confianza: 1,
-      razonamiento: 'Regla de estacionamiento prohibido (sintético).',
-      esquema_valido: true,
-      guardrails: {},
-      detalle: { regla_verificada: false, aplica: true, motivo: 'aplica' },
-      creado_en: '2026-09-14T15:04:01Z',
-    },
-  ],
-  custodia_eventos: [
-    { secuencia: 1, accion: 'reporte_creado', actor_tipo: 'ciudadano', ocurrido_en: '2026-09-14T15:00:00Z', hash: hash('1'), firma: null, clave_firma_id: null, payload: { origen_captura: 'live', ciudad_id: '05001' } },
-    { secuencia: 2, accion: 'evidencia_recibida', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:00:05Z', hash: hash('2'), firma: null, clave_firma_id: null, payload: {} },
-    { secuencia: 3, accion: 'score_calculado', actor_tipo: 'ia', ocurrido_en: '2026-09-14T15:03:00Z', hash: hash('3'), firma: null, clave_firma_id: null, payload: {} },
-    { secuencia: 4, accion: 'estado_cambiado', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:05:00Z', hash: hash('4'), firma: null, clave_firma_id: null, payload: {} },
-  ],
-  auditoria_log: [],
-  'rpc/verificar_cadena': [{ integra: true, eventos: 4, primera_ruptura: null, hash_cabeza: hash('4') }],
-  decisiones: [],
-  scores: [{ id: SCORE, score_card: CARD }],
-  sellos_tiempo: [],
-  infracciones: [{ codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos (sintético)', verificado: true }],
-  infraccion_literales: [],
-  // Secciones del expediente rediseñado (T14): ficha oficial, trazabilidad y contexto.
-  valores_comparendo: [{ codigo_infraccion: 'C.02', anio: 2026, valor_teorico: 875452.5, valor_medios_electronicos: null, valor_descuento_50: null, valor_descuento_25: null, fuente_normativa: 'Sintética', verificado: false }],
-  parametros_anuales: [{ anio: 2026, smmlv: 1750905, valor_smldv: 58363.5, decreto: 'Decreto sintético', fuente_url: null, vigente_desde: '2026-01-01' }],
-  analisis: [{ id: '0e2e0000-0000-4000-8000-000000000601', version: 1, intento: 1, max_intentos: 3, estado: 'completado', duracion_ms: 7303, pipeline_version: 'v10', error_codigo: null, origen_dato: 'real', creado_en: '2026-09-14T15:00:01Z', finalizado_en: '2026-09-14T15:00:09Z' }],
-  analisis_etapas: [
-    { orden: 1, etapa: 'integridad', estado: 'ok', duracion_ms: 12, motivo_omision: null, error: null },
-    { orden: 2, etapa: 'splicing', estado: 'omitida', duracion_ms: 0, motivo_omision: 'sin_sospecha_previa', error: null },
-  ],
-  contexto_reporte: [{ direccion_aproximada: 'Carrera sintética 1', barrio: 'Barrio sintético', comuna: 'Comuna sintética', hora_local: '09:59:30', instante_objetivo: '2026-09-14T14:59:30Z', es_dia_habil: true, es_festivo: false, posicion_sol: 'dia', elevacion_solar_deg: 40, clima: { weather_code: 2, cloud_cover: 20, precipitation: 0 }, osm_tags: { highway: 'tertiary' }, fuentes: [{ nombre: 'solar', estado: 'real' }], origen_dato: 'real' }],
-  neurocnt_ejecuciones: [],
-  claves_firma: [],
-};
-
-interface Registro {
-  /** Orden real de `rpc:<evidencia_id>` y `storage:<ruta>` (registro de acceso y descarga). */
-  readonly accesos: string[];
-  readonly escrituras: string[];
-  readonly storageNoPermitido: string[];
-  readonly authRed: string[];
-  readonly sinFixture: string[];
-}
-
-/** Overrides opcionales de los fixtures para los escenarios parametrizados. */
-interface OpcionesIntercepcion {
-  /** Filas sintéticas de `auditoria_log` (201 en el escenario de paginación); por defecto, ninguna. */
-  readonly auditoria?: unknown[];
-  /** Filas sintéticas de `reportes` (para los estados de decisión); por defecto, las de `RESPUESTAS`. */
-  readonly reportes?: readonly unknown[];
-  /** Recursos que responden 500 (p. ej. `vehiculos_reporte` para la consulta fallida). */
-  readonly fallar?: readonly string[];
-}
-
-async function interceptar(page: Page, opciones: OpcionesIntercepcion = {}): Promise<Registro> {
-  const registro: Registro = { accesos: [], escrituras: [], storageNoPermitido: [], authRed: [], sinFixture: [] };
-  const respuestas: Readonly<Record<string, unknown[]>> = {
-    ...RESPUESTAS,
-    ...(opciones.auditoria ? { auditoria_log: opciones.auditoria } : {}),
-    ...(opciones.reportes ? { reportes: [...opciones.reportes] } : {}),
-  };
-  const imagenes: Record<string, Buffer> = {
-    [RUTA_REDACTADA_1]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 92, g: 108, b: 128 } } }).jpeg({ quality: 70 }).toBuffer(),
-    [RUTA_REDACTADA_2]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 120, g: 96, b: 84 } } }).jpeg({ quality: 70 }).toBuffer(),
-  };
-
-  // Auth: la sesión inyectada no debe tocar la red; si lo hace, se registra y se aborta.
-  await page.route('**/auth/v1/**', async (route) => {
-    registro.authRed.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
-    await route.abort('blockedbyclient');
-  });
-
-  await page.route('**/rest/v1/**', async (route) => {
-    const peticion = route.request();
-    const recurso = new URL(peticion.url()).pathname.replace(/^.*\/rest\/v1\//, '');
-    const metodo = peticion.method();
-    if (metodo === 'POST' && recurso === 'rpc/registrar_acceso_evidencia') {
-      const cuerpoRpc = (peticion.postDataJSON() ?? {}) as { p_evidencia_id?: string; p_motivo?: string };
-      const fila = (RESPUESTAS['evidencias'] as { id: string; tipo: string; bucket?: string; ruta_storage: string }[]).find(
-        (e) => e.id === cuerpoRpc.p_evidencia_id,
-      );
-      if (!fila || fila.tipo === 'original' || cuerpoRpc.p_motivo !== 'consulta') {
-        registro.escrituras.push(`${metodo} ${recurso} ${cuerpoRpc.p_evidencia_id ?? '?'} ${cuerpoRpc.p_motivo ?? '?'}`);
-        await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'acceso_denegado' }) });
-        return;
-      }
-      registro.accesos.push(`rpc:${fila.id}`);
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json; charset=utf-8',
-        body: JSON.stringify([{ bucket: 'evidencias-derivadas', ruta_storage: fila.ruta_storage, ttl_segundos: 300 }]),
-      });
-      return;
-    }
-    const esLectura = metodo === 'GET' || metodo === 'HEAD' || (metodo === 'POST' && recurso === 'rpc/verificar_cadena');
-    if (!esLectura) {
-      registro.escrituras.push(`${metodo} ${recurso}`);
-      await route.abort('blockedbyclient');
-      return;
-    }
-    if (opciones.fallar?.includes(recurso)) {
-      await route.fulfill({ status: 500, contentType: 'application/json; charset=utf-8', body: JSON.stringify({ code: 'XX000', message: 'fallo sintético' }) });
-      return;
-    }
-    const filas = respuestas[recurso];
-    if (!filas) registro.sinFixture.push(recurso);
-    const objeto = (peticion.headers()['accept'] ?? '').includes('vnd.pgrst.object');
-    const url = new URL(peticion.url());
-    const offset = Number(url.searchParams.get('offset') ?? '0');
-    const limite = url.searchParams.get('limit');
-    const recorte = limite === null ? filas : (filas ?? []).slice(offset, offset + Number(limite));
-    const cuerpo = objeto ? (recorte?.[0] ?? null) : (recorte ?? []);
-    const encabezados: Record<string, string> = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range' };
-    if (filas && /count=(exact|planned|estimated)/.test(peticion.headers()['prefer'] ?? '')) {
-      encabezados['Content-Range'] = recorte?.length ? `${offset}-${offset + recorte.length - 1}/${filas.length}` : `*/${filas.length}`;
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: encabezados, body: JSON.stringify(cuerpo) });
-  });
-
-  await page.route('**/storage/v1/**', async (route) => {
-    const ruta = decodeURIComponent(new URL(route.request().url()).pathname);
-    const derivada = ruta.split('/object/evidencias-derivadas/')[1];
-    const cuerpo = route.request().method() === 'GET' && derivada ? imagenes[derivada] : undefined;
-    if (cuerpo) {
-      registro.accesos.push(`storage:${derivada}`);
-      await route.fulfill({ status: 200, contentType: 'image/jpeg', body: cuerpo });
-      return;
-    }
-    registro.storageNoPermitido.push(`${route.request().method()} ${ruta}`);
-    await route.abort('blockedbyclient');
-  });
-  return registro;
-}
 
 async function violacionesSerias(page: Page) {
   const resultado = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
@@ -303,32 +80,42 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
 
     // Cabecera y resumen en lenguaje operativo. La verificación pública vive en la fila de identidad, a la derecha,
     // con etiqueta corta visible y el texto completo como nombre accesible (CA-expediente-detalle-compacto).
-    await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveText('Verificación pública');
+    // Verificación pública como ícono: el texto completo es su nombre accesible y su globo.
+    await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveText('Ver verificación pública de este expediente');
     await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveAttribute('aria-label', 'Ver verificación pública de este expediente');
     await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveAttribute('href', `/backoffice/verificar/${EXPEDIENTE}`);
     await expect(page.getByTestId('expediente-cabecera').locator('.fila').getByTestId('lnk-verificar-cabecera')).toHaveCount(1);
     await expect(cabecera).toContainText('Análisis actual · versión 1');
     await expect(cabecera).toContainText('Recibido por el sistema');
     await expect(cabecera).toContainText('Fecha indicada por el dispositivo');
-    await expect(cabecera).toContainText('Margen de precisión de la ubicación');
+    await expect(page.locator('[data-testid="grupo-expediente"][data-grupo="vehiculo"]')).toContainText('Margen de precisión de la ubicación');
     // Sin retorno duplicado a la bandeja en la fila del número.
     await expect(page.locator('[data-testid="expediente-cabecera"] a[href="/backoffice"]')).toHaveCount(0);
     await expect(page.getByTestId('resumen-respaldo')).toContainText('Respaldo disponible: 2 evidencias');
     await expect(page.getByTestId('resumen-que')).toContainText('Propuesta automática; verifica el código con la evidencia');
 
-    // Índice «Este expediente» sticky, bajo la subnavegación, con 6 destinos directos y 4 bajo «Más secciones».
-    const indice = page.getByTestId('indice-expediente');
-    await expect(indice.getByTestId('etiqueta-este-expediente')).toHaveText('Este expediente');
-    await expect(indice.locator(':scope > button')).toHaveCount(6);
-    await expect(indice.locator('details button')).toHaveCount(4);
-    await expect(indice.locator('details summary')).toContainText('Más secciones');
-    expect(await indice.evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
+    // Mesa de decisión (DA-88, RA-08, RA-12): sin índice sticky; siete apartados con su encabezado, su atajo y su ancla;
+    // en la vista Detallada (la que siembra `interceptar`) todos abiertos y el resumen del caso a la vista.
+    await expect(page.getByTestId('indice-expediente')).toHaveCount(0);
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'detallada');
+    await expect(page.getByTestId('opcion-vista-detallada')).toHaveAttribute('aria-checked', 'true');
+    const grupos = page.getByTestId('grupo-expediente');
+    await expect(grupos).toHaveCount(7);
+    expect(await grupos.evaluateAll((g) => g.map((x) => `${x.getAttribute('data-grupo')}:${x.getAttribute('data-abierto')}`))).toEqual([
+      'guia:true', 'infraccion:true', 'vehiculo:true', 'evaluacion:true', 'analisis:true', 'decisiones:true', 'retroalimentacion:true',
+    ]);
+    for (const id of ['guia', 'infraccion', 'vehiculo', 'evaluacion', 'analisis', 'decisiones', 'retroalimentacion']) {
+      await expect(page.getByTestId(`btn-grupo-${id}`)).toHaveAttribute('aria-expanded', 'true');
+    }
+    for (const ancla of ['exp-guia', 'exp-infraccion', 'exp-vehiculo', 'exp-score', 'exp-analisis', 'exp-decisiones', 'exp-retro']) {
+      await expect(page.locator(`#${ancla}`)).toHaveCount(1);
+    }
+    await expect(page.getByTestId('resumen-caso')).toBeVisible();
     await expect(page.locator('[data-testid="navegacion-backoffice"] [data-testid="nav-bandeja"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="navegacion-backoffice"] [data-testid="nav-verificar"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="nav-cabecera-bandeja"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="nav-cabecera-verificar"]')).toHaveCount(0);
-    await expect(indice).toContainText('Evaluación de la evidencia');
-    await expect(indice).toContainText('Custodia e integridad');
+    await expect(page.locator('#exp-score')).toContainText('Evaluación de la evidencia');
 
     // Medición informativa del primer vistazo (no bloqueante): inicio de la evidencia con la guía plegada.
     const inicioEvidencia = await page.getByTestId('evidence-viewer').evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
@@ -548,7 +335,7 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     // Panel «Guía de este estado»: rótulos operativos y decisiones como posibilidades.
     const guia = page.getByTestId('guia-estado');
     await guia.scrollIntoViewIfNeeded();
-    await expect(guia.getByTestId('btn-guia-estado')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('btn-grupo-guia')).toHaveAttribute('aria-expanded', 'true');
     await expect(guia).toContainText('Qué está pasando');
     await expect(guia).toContainText('Se actualizó por');
     await expect(guia).toContainText('Decisiones posibles en este estado');
@@ -627,17 +414,22 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
       await page.goto(`/backoffice/${REPORTE}`);
       await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
 
-      const lista = page.getByTestId('resumen-alertas');
-      await expect(lista).toBeVisible();
-      // La desfase se toma íntegra de su productora y la alarma interpolada conserva «(es la #5)» de la fuente.
-      await expect(lista.locator('.causa')).toHaveText([
-        'Difiere de la recepción en 8 días 11 h (más de 5 min)',
-        'El nacimiento del expediente no es la secuencia 1 (es la #5).',
-      ]);
-      await expect(lista.locator('.accion')).toHaveText([
-        'Revisa la captura antes de decidir.',
+      // El desfase vive solo en la cabecera (chip-desfase) y no se repite como alerta (RA-05, RA-06); la alarma del
+      // evento es un chip con su detalle desplegable, con causa y acción en spans propios (interpolada íntegra).
+      const chipDesfase = page.getByTestId('expediente-cabecera').getByTestId('chip-desfase');
+      await expect(chipDesfase).toBeVisible();
+      await expect(chipDesfase).toContainText('Difiere de la recepción en 8 días 11 h (más de 5 min)');
+      const chips = page.getByTestId('alerta-chip');
+      await expect(chips).toHaveCount(1);
+      await expect(page.getByTestId('alertas-chips')).not.toContainText('Difiere de la recepción');
+      await expect(page.getByTestId('btn-alerta-0')).toHaveAttribute('aria-expanded', 'false');
+      await page.getByTestId('btn-alerta-0').click();
+      await expect(page.getByTestId('btn-alerta-0')).toHaveAttribute('aria-expanded', 'true');
+      const detalle = page.getByTestId('alerta-chip-detalle').first();
+      await expect(detalle.locator('.causa')).toHaveText('El nacimiento del expediente no es la secuencia 1 (es la #5).');
+      await expect(detalle.locator('.accion')).toHaveText(
         'Si el origen declarado no coincide con los metadatos, pedir ayuda a administración para revisarlo.',
-      ]);
+      );
       // Sin contador «alertas: N» en el párrafo del respaldo.
       await expect(page.getByTestId('resumen-respaldo')).not.toContainText('alertas:');
 
@@ -656,11 +448,23 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
       const registro = await interceptar(page);
       await page.goto(`/backoffice/${REPORTE}`);
       await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
-      const lista = page.getByTestId('resumen-alertas');
-      await expect(lista).toBeVisible();
-      await expect(lista.locator('.causa')).toHaveText(['No está disponible la imagen protegida.']);
-      await expect(lista.locator('.accion')).toHaveText(['No decidas sin poder revisar la evidencia; recargá o escalá el caso.']);
-      await expect(lista.getByTestId('alerta-referencia')).toHaveText('Evidencia 2');
+      const chip = page.getByTestId('alerta-chip');
+      await expect(chip).toHaveCount(1);
+      await expect(chip.getByTestId('alerta-referencia')).toHaveText('Evidencia 2');
+      await page.getByTestId('btn-alerta-0').click();
+      const detalle = page.getByTestId('alerta-chip-detalle').first();
+      await expect(detalle.locator('.causa')).toHaveText('No está disponible la imagen protegida.');
+      await expect(detalle.locator('.accion')).toHaveText('No decidas sin poder revisar la evidencia; recargá o escalá el caso.');
+      // Prefijo separado del texto que sigue y guion causa—acción con espacios a ambos lados.
+      const prefijo = detalle.getByTestId('alerta-prefijo');
+      await expect(prefijo).toHaveText(/Requiere atención|A tener en cuenta/);
+      const separacion = await prefijo.evaluate((el) => {
+        const estilo = getComputedStyle(el);
+        return { display: estilo.display, flexBasis: estilo.flexBasis };
+      });
+      expect(separacion.display === 'block' || separacion.flexBasis === '100%').toBe(true);
+      const margenSeparador = await detalle.locator('.separador').first().evaluate((el) => getComputedStyle(el).marginLeft);
+      expect(parseFloat(margenSeparador)).toBeGreaterThan(0);
       expect(registro.escrituras).toEqual([]);
       expect(registro.sinFixture).toEqual([]);
     });
@@ -683,7 +487,7 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
       const fila = cabecera.locator('.fila');
       const enlace = page.getByTestId('lnk-verificar-cabecera');
       await expect(fila.getByTestId('lnk-verificar-cabecera')).toBeVisible();
-      await expect(enlace).toHaveText('Verificación pública');
+      await expect(enlace).toHaveText('Ver verificación pública de este expediente');
       await expect(enlace).toHaveAttribute('aria-label', 'Ver verificación pública de este expediente');
       await expect(enlace).toHaveAttribute('href', `/backoffice/verificar/${EXPEDIENTE}`);
       const tooltip = cabecera.locator('#tooltip-verificacion-fila');
@@ -699,31 +503,12 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
       await page.keyboard.press('Tab');
       await expect(tooltip).toBeVisible();
 
-      // (2) Tarjetas síntesis y bloque de alertas de ancho completo inmediatamente debajo, sin recorte ni scroll.
-      const bloque = page.getByTestId('bloque-alertas-expediente');
-      await expect(bloque).toBeVisible();
-      await expect(bloque).toContainText('Alertas de este expediente');
-      const lista = page.getByTestId('resumen-alertas');
-      await expect(lista).toBeVisible();
-      const cajaTarjetas = await page.getByTestId('resumen-caso').locator('.tarjetas').boundingBox();
-      const cajaBloque = await bloque.boundingBox();
-      expect(cajaBloque!.y).toBeGreaterThanOrEqual(cajaTarjetas!.y + cajaTarjetas!.height - 1);
-      expect(cajaBloque!.width).toBeGreaterThanOrEqual(cajaTarjetas!.width - 1);
-      const overflow = await lista.evaluate((el) => getComputedStyle(el).overflow);
-      expect(['auto', 'hidden', 'scroll']).not.toContain(overflow);
-      // La tarjeta de respaldo ya no contiene la lista de alertas.
+      // (2) El desfase anómalo es un chip en la fila de la cabecera, con el texto completo en su nombre accesible, y no se
+      // repite como alerta: con solo el desfase no hay chips de alerta. La tarjeta de respaldo no lista alertas.
+      await expect(fila.getByTestId('chip-desfase')).toBeVisible();
+      await expect(fila.getByTestId('chip-desfase')).toHaveAttribute('data-tono', /aviso|alarma/);
+      await expect(page.getByTestId('alerta-chip')).toHaveCount(0);
       await expect(page.getByTestId('resumen-respaldo')).not.toContainText('Requiere atención');
-
-      // (3) Prefijo separado del texto que sigue y guion causa—acción con espacios a ambos lados.
-      const prefijo = page.getByTestId('alerta-prefijo').first();
-      await expect(prefijo).toHaveText(/Requiere atención|A tener en cuenta/);
-      const separacion = await prefijo.evaluate((el) => {
-        const estilo = getComputedStyle(el);
-        return { display: estilo.display, flexBasis: estilo.flexBasis };
-      });
-      expect(separacion.display === 'block' || separacion.flexBasis === '100%').toBe(true);
-      const margenSeparador = await lista.locator('.separador').first().evaluate((el) => getComputedStyle(el).marginLeft);
-      expect(parseFloat(margenSeparador)).toBeGreaterThan(0);
 
       // (4) Síntesis reetiquetada que remite al fundamento; la ficha completa sigue con su sello.
       const que = page.getByTestId('resumen-que');
@@ -991,6 +776,98 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     expect(registro.storageNoPermitido).toEqual([]);
     expect(registro.authRed).toEqual([]);
     expect(registro.sinFixture).toEqual([]);
+  });
+});
+
+test.describe('mesa de decisión: Simplificada por defecto, apartados plegables y atajos (RA-01, RA-02, RA-08, RA-10)', () => {
+  test.skip(() => !configurado, 'Falta PUBLIC_SUPABASE_URL (apps/web/.env o el entorno): la clave del almacenamiento de la sesión sale de ahí');
+  test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
+
+  test('sin preferencia abre en Simplificada con los siete apartados plegados; v, 3 y e alternan sin escribir ni registrar accesos', async ({ page }) => {
+    test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const registro = await interceptar(page, { vista: null });
+
+    await page.goto(`/backoffice/${REPORTE}`);
+    await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'simplificada');
+    await expect(page.getByTestId('opcion-vista-simplificada')).toHaveAttribute('aria-checked', 'true');
+    const grupos = page.getByTestId('grupo-expediente');
+    await expect(grupos).toHaveCount(7);
+    expect(await grupos.evaluateAll((g) => g.map((x) => x.getAttribute('data-abierto')))).toEqual(Array(7).fill('false'));
+    // Plegado, cada apartado dice en una línea lo que contiene.
+    await expect(page.getByTestId('grupo-resumen')).toHaveCount(7);
+    // Lo que decide va en la mesa: visor y tarjetas de infracción, vehículo y evaluación, sin el resumen del caso.
+    await expect(page.getByTestId('evidence-viewer')).toBeVisible();
+    for (const tipo of ['infraccion', 'vehiculo', 'evaluacion']) {
+      await expect(page.locator(`[data-testid="afirmacion"][data-tipo="${tipo}"]`)).toBeVisible();
+    }
+    await expect(page.getByTestId('resumen-caso')).toHaveCount(0);
+    await expect(page.getByTestId('dato-autor')).toHaveCount(0);
+    await expect(page.getByTestId('barra-decision')).toBeVisible();
+    const accesos = registro.accesos.length;
+
+    // Detallada: todos abiertos, el resumen del caso y la preferencia guardada con su forma exacta.
+    await page.getByTestId('opcion-vista-detallada').click();
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'detallada');
+    expect(await grupos.evaluateAll((g) => g.map((x) => x.getAttribute('data-abierto')))).toEqual(Array(7).fill('true'));
+    await expect(page.getByTestId('resumen-caso')).toBeVisible();
+    expect(await page.evaluate((k) => localStorage.getItem(k), CLAVE_VISTA_EXPEDIENTE)).toBe('{"esquema":1,"modo":"detallada"}');
+
+    // Atajos: v vuelve a Simplificada; 3 alterna «Vehículo y captura»; e abre y cierra todos.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('v');
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'simplificada');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('3');
+    await expect(page.locator('[data-testid="grupo-expediente"][data-grupo="vehiculo"]')).toHaveAttribute('data-abierto', 'true');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('e');
+    expect(await grupos.evaluateAll((g) => g.map((x) => x.getAttribute('data-abierto')))).toEqual(Array(7).fill('true'));
+    await page.getByTestId('btn-alternar-grupos').click();
+    expect(await grupos.evaluateAll((g) => g.map((x) => x.getAttribute('data-abierto')))).toEqual(Array(7).fill('false'));
+
+    // Abrir, plegar o cambiar de vista no escribe ni registra accesos nuevos.
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.retro).toEqual([]);
+    expect(registro.accesos.length).toBe(accesos);
+    expect(registro.authRed).toEqual([]);
+  });
+
+  test('una preferencia con otra forma se ignora: abre en Simplificada (lectura con fallo cerrado)', async ({ page }) => {
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    await page.addInitScript((k) => localStorage.setItem(k, '{"esquema":2,"modo":"detallada"}'), CLAVE_VISTA_EXPEDIENTE);
+    const registro = await interceptar(page, { vista: null });
+    await page.goto(`/backoffice/${REPORTE}`);
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'simplificada');
+    expect(registro.escrituras).toEqual([]);
+  });
+
+  test('la retroalimentación sale solo con una acción explícita y por registrar_retroalimentacion (RB-01, RB-02)', async ({ page }) => {
+    test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const registro = await interceptar(page);
+    await page.goto(`/backoffice/${REPORTE}`);
+    await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+    const controles = page.locator('[data-testid="afirmacion"][data-tipo="infraccion"] [data-testid="controles-retro"]').first();
+    test.skip(
+      (await page.getByTestId('controles-retro').count()) === 0,
+      'Las RPC de retroalimentación se publican en database.types.ts tras el db push: sin tipos la interfaz las oculta',
+    );
+    // Abrir el expediente y los apartados no envía nada.
+    expect(registro.retro).toEqual([]);
+    await controles.getByTestId('btn-retro-correcto').click();
+    expect(registro.retro).toEqual([]);
+    await controles.getByTestId('btn-retro-guardar').click();
+    await expect(controles.getByTestId('retro-estado')).toHaveAttribute('data-estado', 'guardado');
+    expect(registro.retro).toHaveLength(1);
+    expect(registro.retro[0]).toMatchObject({ version: 1, reporte_id: REPORTE, campo: 'infraccion', objetivo_tipo: 'clasificacion', veredicto: 'correcto', valor_corregido: null });
+    // La solicitud nunca lleva lo que fija el servidor.
+    expect(Object.keys(registro.retro[0] as object)).not.toEqual(expect.arrayContaining(['valor_sistema']));
+    expect(registro.escrituras).toEqual([]);
   });
 });
 

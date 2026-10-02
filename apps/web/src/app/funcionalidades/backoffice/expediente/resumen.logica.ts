@@ -70,6 +70,47 @@ export function desfaseCaptura(capturadoEn: string | null, recibidoEn: string): 
     : { tono: 'ok', minutos, texto };
 }
 
+/**
+ * Texto corto del chip de desfase de la cabecera (solo con tono aviso o alarma): «Desfase de 8 días 11 h» o, si la
+ * fecha indicada es posterior a la recepción, «Fecha posterior a la recepción». `null` con tono ok o neutro.
+ */
+export function etiquetaChipDesfase(desfase: DesfaseCaptura): string | null {
+  if (desfase.tono === 'alarma') return 'Fecha posterior a la recepción';
+  if (desfase.tono === 'aviso' && desfase.minutos !== null) return `Desfase de ${duracionHumana(desfase.minutos * MINUTO)}`;
+  return null;
+}
+
+const relativo = new Intl.RelativeTimeFormat('es-CO', { numeric: 'auto' });
+
+/**
+ * «hace 5 minutos», «hace 3 horas», «ayer», «hace 4 días»: cuánto hace que el sistema recibió el reporte, respecto de
+ * `ahora`. Un instante futuro (reloj adelantado) o inválido no inventa nada: «ahora» o `null`.
+ */
+export function tiempoRelativo(iso: string | null | undefined, ahora: number = Date.now()): string | null {
+  const instante = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(instante)) return null;
+  const segundos = Math.round((ahora - instante) / 1000);
+  if (segundos < 60) return 'ahora';
+  const minutos = Math.floor(segundos / 60);
+  if (minutos < 60) return relativo.format(-minutos, 'minute');
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return relativo.format(-horas, 'hour');
+  const dias = Math.floor(horas / 24);
+  if (dias < 30) return relativo.format(-dias, 'day');
+  const meses = Math.floor(dias / 30);
+  if (meses < 12) return relativo.format(-meses, 'month');
+  return relativo.format(-Math.floor(dias / 365), 'year');
+}
+
+/** Globo del dato «recibido»: el instante probatorio del servidor y la fecha que indicó el dispositivo (una señal). */
+export function detalleRecibido(recibidoEn: string, capturadoEn: string | null, formatear: (iso: string | null) => string): string {
+  const desfase = desfaseCaptura(capturadoEn, recibidoEn);
+  const partes = [`Recibido por el sistema: ${formatear(recibidoEn)}`];
+  partes.push(capturadoEn ? `Fecha indicada por el dispositivo: ${formatear(capturadoEn)}` : 'Sin fecha indicada por el dispositivo');
+  if (desfase.minutos !== null) partes.push(desfase.texto);
+  return partes.join(' · ');
+}
+
 export interface OrigenCapturaVista {
   readonly etiqueta: string;
   readonly demo: boolean;
@@ -259,6 +300,28 @@ export interface AlertaPrioritaria {
   readonly destino: 'exp-evidencia' | 'exp-cadena' | 'exp-captura' | 'cabecera' | 'exp-score' | 'exp-vehiculo';
   readonly referencia?: string;
   readonly detalle?: string;
+}
+
+/** Texto corto de cada chip de alerta de la mesa de decisión (la causa y la acción completas van en su detalle). */
+export const ETIQUETA_ALERTA: Readonly<Record<AlertaPrioritaria['categoria'], string>> = {
+  'evidencia-inaccesible': 'Imagen no disponible',
+  'integridad-rota': 'Cadena rota',
+  'firma-alarma': 'Firma con alerta',
+  'alarma-evento': 'Alerta en la cadena',
+  'cotejo-no-coincide': 'Archivo no coincide',
+  desfase: 'Desfase de la fecha',
+  'score-no-utilizable': 'Sin evaluación utilizable',
+  'origen-incoherente': 'Origen incoherente',
+  'vehiculo-discrepancia': 'Difiere del registro',
+  'firma-no-comprobable': 'Firma no comprobable',
+};
+
+/**
+ * Alertas para los chips de la mesa: las mismas de `alertasPrimerVistazo` salvo el desfase, que ya está en la cabecera
+ * como `chip-desfase` (no se repite).
+ */
+export function alertasChips(alertas: readonly AlertaPrioritaria[]): readonly AlertaPrioritaria[] {
+  return alertas.filter((a) => a.categoria !== 'desfase');
 }
 
 /** Instrucción accionable que cierra una explicación de la fuente (última frase). */

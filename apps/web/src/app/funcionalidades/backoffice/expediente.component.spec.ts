@@ -11,6 +11,7 @@ import { vi } from 'vitest';
 
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
 import { ErrorApi, type MotivoOriginal } from '../../compartido/clientes/api-custodia.logica';
+import { TRANSPORTE_CONTRATO, type TransporteContrato } from '../../compartido/clientes/rpc-contrato';
 import { SesionService, type RolUsuario } from '../../compartido/clientes/sesion.service';
 import { EvidenceViewerComponent } from '../../compartido/ui/evidence-viewer.component';
 import { leerDetecciones } from '../../compartido/ui/evidence-viewer.logica';
@@ -23,6 +24,7 @@ import { ExpedienteComponent } from './expediente.component';
 import { CONTEXTO, RELATO_HOSTIL, RELATO_SIMPLE, expedienteCompleto, expedienteConRelato } from './expediente/expediente.fixtures';
 import { GuiaEstadosDialogoComponent } from './expediente/guia-estados-dialogo.component';
 import { HistorialesDialogoComponent } from './expediente/historiales-dialogo.component';
+import { CLAVE_VISTA_EXPEDIENTE, serializarPreferenciaVista, type ModoVista } from './expediente/vista-expediente.service';
 import { MotivoOriginalComponent } from './motivo-original.component';
 import { leerDetalleMotor, leerGuardrails } from './propuestas.logica';
 import { BandejaService } from './servicios/bandeja.service';
@@ -244,6 +246,13 @@ interface Opciones {
   abrirOriginal?: (id: string, motivo: MotivoOriginal, alRevocar?: () => void) => Promise<OriginalAbierto>;
   /** Reemplaza la carga del servicio (p. ej. para simular un fallo quién-expide sin relato). */
   cargar?: () => Promise<ExpedienteCompleto | null>;
+  /**
+   * Vista guardada antes de abrir. Por defecto `detallada` (todos los apartados abiertos) para comprobar el contenido
+   * de cada sección; `null` deja el navegador sin preferencia (abre en Simplificada).
+   */
+  vista?: ModoVista | null;
+  /** Doble de las funciones con contrato (retroalimentación, casos parecidos); por defecto, no disponibles. */
+  transporte?: TransporteContrato;
 }
 
 async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
@@ -281,9 +290,13 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
       { provide: Dialog, useValue: dialog },
       { provide: BandejaService, useValue: { seleccionId: signal<string | null>(null) } },
       { provide: SesionService, useValue: { rol: signal<RolUsuario>(opciones.rol ?? 'validador'), cerrarSesion: vi.fn(async () => undefined) } },
+      ...(opciones.transporte ? [{ provide: TRANSPORTE_CONTRATO, useValue: opciones.transporte }] : []),
     ],
     deferBlockBehavior: DeferBlockBehavior.Manual,
   });
+  const vista = opciones.vista === undefined ? 'detallada' : opciones.vista;
+  if (vista) localStorage.setItem(CLAVE_VISTA_EXPEDIENTE, serializarPreferenciaVista(vista));
+  else localStorage.removeItem(CLAVE_VISTA_EXPEDIENTE);
   const fixture = TestBed.createComponent(ExpedienteComponent);
   fixture.componentRef.setInput('id', REPORTE);
   const refrescar = async () => {
@@ -292,17 +305,21 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
   };
   await refrescar();
   await refrescar();
-  // Las secciones diferidas pueden traer bloques propios: se renderizan hasta que no aparece ninguno nuevo.
+  // Las secciones diferidas pueden traer bloques propios: se renderizan hasta que no aparece ninguno nuevo. Al abrir
+  // un apartado después, `diferidos()` pinta los bloques que acaban de aparecer.
   const renderizados = new Set<unknown>();
-  for (let ronda = 0; ronda < 3; ronda++) {
-    const nuevos = (await fixture.getDeferBlocks()).filter((b) => !renderizados.has(b));
-    if (!nuevos.length) break;
-    for (const bloque of nuevos) {
-      renderizados.add(bloque);
-      await bloque.render(DeferBlockState.Complete);
+  const diferidos = async () => {
+    for (let ronda = 0; ronda < 3; ronda++) {
+      const nuevos = (await fixture.getDeferBlocks()).filter((b) => !renderizados.has(b));
+      if (!nuevos.length) break;
+      for (const bloque of nuevos) {
+        renderizados.add(bloque);
+        await bloque.render(DeferBlockState.Complete);
+      }
+      await refrescar();
     }
-    await refrescar();
-  }
+  };
+  await diferidos();
   const raiz = fixture.nativeElement as HTMLElement;
   return {
     fixture,
@@ -314,6 +331,7 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
     dialog,
     cierres,
     refrescar,
+    diferidos,
     porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`),
     todos: (id: string) => [...raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
   };
@@ -329,7 +347,10 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
     }
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.removeItem(CLAVE_VISTA_EXPEDIENTE);
+  });
 
   it('pinta visor redactado con original deshabilitado, score card, candidatas con guardrails, cadena y decisión', async () => {
     const { raiz, servicio, porTestid, todos } = await montar(expediente());
@@ -371,6 +392,29 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     // Decisión: cuatro acciones habilitadas y aviso de regla sin cotejar.
     expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([false, false, false, false]);
     expect(porTestid('aviso-regla-sin-cotejar')).not.toBeNull();
+  });
+
+  it('RB-01: abrir el expediente solo lee la retroalimentación y los casos parecidos; «Opinar» aparece y nada se registra', async () => {
+    const llamadas: string[] = [];
+    const transporte: TransporteContrato = {
+      disponible: true,
+      llamar: async (funcion) => {
+        llamadas.push(funcion);
+        if (funcion === 'retroalimentaciones_reporte') return { version: 1, reporte_id: REPORTE, generado_en: '2026-10-01T14:05:00Z', items: [] };
+        throw Object.assign(new Error('casos_parecidos_reporte_inexistente: x'), { code: 'P0001' });
+      },
+    };
+    const { porTestid, refrescar } = await montar(expediente(), { transporte });
+    // La lectura de la retroalimentación y la validación de su esquema (import diferido) tardan más con la suite completa.
+    await vi.waitFor(
+      async () => {
+        await refrescar();
+        expect(porTestid('btn-retro-tarjeta-infraccion')).not.toBeNull();
+      },
+      { timeout: 10_000 },
+    );
+    expect(new Set(llamadas)).toEqual(new Set(['retroalimentaciones_reporte', 'casos_parecidos']));
+    expect(porTestid('retro-vacia')).not.toBeNull();
   });
 
   it('N-04: accesos al cargar = número de redactadas; abrir el mapa forense suma uno; reabrirlo no suma', async () => {
@@ -569,19 +613,25 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
   });
 
   describe('expediente rediseñado (T14)', () => {
-    it('cabecera, resumen en 10 s, guía del estado, índice y todas las secciones con datos', async () => {
-      const { porTestid, todos, servicio } = await montar(expedienteCompleto({ score: { id: SCORE, card: card() } }));
-      expect(porTestid('cabecera-desfase')?.textContent).toContain('Difiere de la recepción en');
+    it('cabecera, resumen en 10 s, guía del estado, apartados con sus anclas y todas las secciones con datos (Detallada)', async () => {
+      const { porTestid, todos, servicio, raiz } = await montar(expedienteCompleto({ score: { id: SCORE, card: card() } }));
+      expect(porTestid('chip-desfase')).toBeNull();
+      expect(porTestid('dato-recibido')?.getAttribute('aria-label')).toMatch(/^Recibido: /);
       expect(porTestid('cabecera-version')?.textContent).toContain('Análisis actual · versión 1');
       expect(porTestid('resumen-vehiculo')?.textContent).toContain('Automóvil');
       expect(porTestid('resumen-respaldo')?.textContent).toContain('Respaldo disponible: 1 evidencia');
       expect(porTestid('guia-estado')?.textContent).toContain('En revisión');
-      const indice = todos('indice-expediente')[0];
-      expect(indice?.querySelector('[data-testid="etiqueta-este-expediente"]')?.textContent).toContain('Este expediente');
-      expect(indice?.querySelectorAll(':scope > button')).toHaveLength(6);
-      expect(indice?.querySelectorAll('details button')).toHaveLength(4);
-      expect(indice?.querySelectorAll('button')).toHaveLength(10);
-      expect(indice?.querySelector('details summary')?.textContent).toContain('Más secciones');
+      // RA-12: sin índice fijo; los #exp-* siguen como anclas en los encabezados de los apartados.
+      expect(porTestid('indice-expediente')).toBeNull();
+      expect(todos('grupo-expediente').map((g) => g.dataset['grupo'])).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion', 'analisis', 'decisiones', 'retroalimentacion']);
+      for (const ancla of ['exp-guia', 'exp-infraccion', 'exp-vehiculo', 'exp-score', 'exp-analisis', 'exp-decisiones', 'exp-retro']) {
+        expect(raiz.querySelector(`#${ancla}`)?.tagName, ancla).toBe('H2');
+      }
+      for (const ancla of ['exp-evidencia', 'exp-propuesta', 'exp-captura', 'exp-contexto', 'exp-cadena', 'exp-picoplaca']) {
+        expect(raiz.querySelector(`#${ancla}`), ancla).not.toBeNull();
+      }
+      expect(todos('grupo-expediente').every((g) => g.dataset['abierto'] === 'true')).toBe(true);
+      expect(porTestid('btn-alternar-grupos')?.textContent).toContain('Contraer todos los apartados');
       expect(todos('ficha-infraccion').map((f) => f.dataset['codigo'])).toEqual(['C.14', 'C.02']);
       expect(porTestid('ficha-hechos')?.textContent).toContain('sobre el andén');
       expect(porTestid('pico-placa')?.textContent).toContain('Placa terminada en 7');
@@ -601,21 +651,28 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
     });
 
-    it('las alertas por señal llegan al resumen con causa y acción, no como contador', async () => {
+    it('las alertas por señal llegan como chips con causa y acción; el desfase vive en la cabecera y no se repite', async () => {
       const base = expedienteCompleto();
-      const { porTestid } = await montar({
+      const { porTestid, todos, refrescar } = await montar({
         ...base,
         score: null,
         reporte: { ...base.reporte, capturadoEn: '2026-09-06T03:00:00Z' },
       });
-      const lista = porTestid('resumen-alertas');
-      expect(lista).not.toBeNull();
-      expect([...lista!.querySelectorAll('.causa')].map((s) => s.textContent)).toEqual([
-        'Difiere de la recepción en 8 días 11 h (más de 5 min)',
-        'resultado del análisis: sin score vigente',
-      ]);
-      expect([...lista!.querySelectorAll('.accion')]).not.toHaveLength(0);
+      expect(porTestid('chip-desfase')?.textContent).toContain('Desfase de 8 días 11 h');
+      expect(porTestid('chip-desfase')?.dataset['tono']).toBe('aviso');
+      const chips = todos('alerta-chip');
+      expect(chips.map((c) => c.dataset['senal'])).toEqual(['score-no-utilizable']);
+      const boton = chips[0]?.querySelector('button') as HTMLButtonElement;
+      expect(boton.getAttribute('aria-expanded')).toBe('false');
+      boton.click();
+      await refrescar();
+      expect(boton.getAttribute('aria-expanded')).toBe('true');
+      const detalle = porTestid('alerta-chip-detalle');
+      expect(detalle?.hidden).toBe(false);
+      expect(detalle?.querySelector('.causa')?.textContent).toBe('resultado del análisis: sin score vigente');
+      expect(detalle?.querySelector('.accion')?.textContent).toBe('No registres una decisión basada en ella.');
       expect(porTestid('resumen-respaldo')?.textContent).not.toContain('alertas:');
+      expect(porTestid('resumen-alertas')).toBeNull();
     });
 
     it('estados vacíos honestos: sin propuestas, sin contexto, sin corridas, sin metadatos', async () => {
@@ -641,6 +698,124 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       const { dialog } = await montar(expediente());
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' }));
       await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledWith(GuiaEstadosDialogoComponent, expect.objectContaining({ data: { pestana: 'estados', estado: 'en_revision' } })));
+    });
+  });
+
+  describe('mesa de decisión (DA-88)', () => {
+    it('sin preferencia abre en Simplificada: apartados plegados con su resumen, panel de afirmaciones y sin resumen del caso', async () => {
+      const { porTestid, todos, servicio, raiz } = await montar(expedienteCompleto({ score: { id: SCORE, card: card() } }), { vista: null });
+      expect(porTestid('expediente')?.dataset['vista']).toBe('simplificada');
+      expect(porTestid('opcion-vista-simplificada')?.getAttribute('aria-checked')).toBe('true');
+      const grupos = todos('grupo-expediente');
+      expect(grupos).toHaveLength(7);
+      for (const g of grupos) {
+        const boton = g.querySelector<HTMLButtonElement>(`[data-testid="btn-grupo-${g.dataset['grupo']}"]`);
+        expect(boton?.getAttribute('aria-expanded'), g.dataset['grupo']).toBe('false');
+        expect(boton?.getAttribute('aria-controls')).toBeTruthy();
+        expect(g.querySelector('[data-testid="grupo-resumen"]')?.textContent?.trim().length, g.dataset['grupo']).toBeGreaterThan(0);
+      }
+      // El contenido de los apartados no existe hasta abrirlos.
+      expect(raiz.querySelector('qx-score-card')).toBeNull();
+      expect(porTestid('chain-timeline')).toBeNull();
+      expect(porTestid('guia-estado')).toBeNull();
+      expect(porTestid('resumen-caso')).toBeNull();
+      expect(porTestid('cabecera-version')).toBeNull();
+      expect(porTestid('dato-autor')).toBeNull();
+      // Primer pliegue: evidencia, afirmaciones y barra de decisión.
+      expect(porTestid('visor-evidencia')).not.toBeNull();
+      expect(todos('afirmacion').map((a) => a.dataset['tipo'])).toEqual(['infraccion', 'vehiculo', 'evaluacion', 'hechos', 'cadena', 'picoplaca']);
+      expect(porTestid('medidor-score')?.getAttribute('aria-valuetext')).toBe('80 de 100: Revisión alta');
+      expect(porTestid('afirmacion-cadena')?.dataset['integra']).toBe('true');
+      expect(porTestid('barra-decision')?.querySelector('[data-testid="btn-decidir-movil"]')).not.toBeNull();
+      expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
+    });
+
+    it('cambiar de vista con el control abre o pliega todo, se guarda y se anuncia, sin leer de nuevo ni registrar accesos (RA-02, RA-10)', async () => {
+      const { porTestid, todos, servicio, decision, refrescar, diferidos } = await montar(expediente(), { vista: null });
+      porTestid('opcion-vista-detallada')?.click();
+      await refrescar();
+      await diferidos();
+      expect(porTestid('expediente')?.dataset['vista']).toBe('detallada');
+      expect(todos('grupo-expediente').every((g) => g.dataset['abierto'] === 'true')).toBe(true);
+      expect(porTestid('resumen-caso')).not.toBeNull();
+      expect(porTestid('score-card')).not.toBeNull();
+      expect(JSON.parse(localStorage.getItem(CLAVE_VISTA_EXPEDIENTE) ?? 'null')).toEqual({ esquema: 1, modo: 'detallada' });
+      await vi.waitFor(() => expect(document.body.textContent).toContain('Vista detallada'));
+
+      porTestid('opcion-vista-simplificada')?.click();
+      await refrescar();
+      expect(todos('grupo-expediente').every((g) => g.dataset['abierto'] === 'false')).toBe(true);
+      expect(porTestid('resumen-caso')).toBeNull();
+      expect(servicio.cargar).toHaveBeenCalledTimes(1);
+      expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
+      expect(servicio.actividadOperativa).not.toHaveBeenCalled();
+      expect(decision.registrar).not.toHaveBeenCalled();
+    });
+
+    it('atajos: «v» alterna la vista, «e» expande o contrae todo y 1–7 alternan su apartado y le dan el foco', async () => {
+      const { porTestid, todos, refrescar } = await montar(expediente(), { vista: null });
+      const tecla = async (key: string) => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        await refrescar();
+      };
+      await tecla('3');
+      expect(porTestid('btn-grupo-vehiculo')?.getAttribute('aria-expanded')).toBe('true');
+      await vi.waitFor(() => expect(document.activeElement).toBe(porTestid('btn-grupo-vehiculo')));
+      await tecla('3');
+      expect(porTestid('btn-grupo-vehiculo')?.getAttribute('aria-expanded')).toBe('false');
+
+      await tecla('e');
+      expect(todos('grupo-expediente').every((g) => g.dataset['abierto'] === 'true')).toBe(true);
+      await tecla('e');
+      expect(todos('grupo-expediente').every((g) => g.dataset['abierto'] === 'false')).toBe(true);
+
+      await tecla('v');
+      expect(porTestid('expediente')?.dataset['vista']).toBe('detallada');
+      await tecla('v');
+      expect(porTestid('expediente')?.dataset['vista']).toBe('simplificada');
+
+      // Con modificadores o en un campo editable no son atajos.
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', ctrlKey: true }));
+      await refrescar();
+      expect(porTestid('btn-grupo-infraccion')?.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('«Detalle» de una tarjeta y «Ver en …» de un chip abren su apartado', async () => {
+      const d = expediente();
+      const { porTestid, refrescar } = await montar({ ...d, integridad: { ...d.integridad!, integra: false } }, { vista: null });
+      porTestid('btn-ver-detalle-evaluacion')?.click();
+      await refrescar();
+      expect(porTestid('btn-grupo-evaluacion')?.getAttribute('aria-expanded')).toBe('true');
+
+      const chip = porTestid('alerta-chip')?.querySelector('button') as HTMLButtonElement;
+      chip.click();
+      await refrescar();
+      porTestid('btn-alerta-ir-analisis')?.click();
+      await refrescar();
+      expect(porTestid('btn-grupo-analisis')?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('al imprimir se abren todos los apartados y al terminar vuelve el estado anterior (RA-09)', async () => {
+      const { porTestid, todos, refrescar } = await montar(expediente(), { vista: null });
+      porTestid('btn-grupo-guia')?.click();
+      await refrescar();
+      window.dispatchEvent(new Event('beforeprint'));
+      await refrescar();
+      expect(todos('grupo-expediente').every((g) => g.dataset['abierto'] === 'true')).toBe(true);
+      window.dispatchEvent(new Event('afterprint'));
+      await refrescar();
+      expect(todos('grupo-expediente').filter((g) => g.dataset['abierto'] === 'true').map((g) => g.dataset['grupo'])).toEqual(['guia']);
+    });
+
+    it('«Expandir todos los apartados» y su texto cuando todo está abierto', async () => {
+      const { porTestid, todos, refrescar } = await montar(expediente(), { vista: null });
+      const boton = porTestid('btn-alternar-grupos') as HTMLButtonElement;
+      expect(boton.textContent).toContain('Expandir todos los apartados');
+      expect(boton.getAttribute('aria-keyshortcuts')).toBe('e');
+      boton.click();
+      await refrescar();
+      expect(todos('grupo-expediente').every((g) => g.dataset['abierto'] === 'true')).toBe(true);
+      expect(boton.textContent).toContain('Contraer todos los apartados');
     });
   });
 

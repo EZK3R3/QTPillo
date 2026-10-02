@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 
 import dobles_api as da
@@ -263,4 +264,36 @@ def test_ingesta_clip_422_metadatos_incoherentes_sin_tocar_la_base(cliente: Test
     cuerpo = d.cuerpo_ingesta_clip(origen_captura="live", metadatos_captura=d.metadatos_captura("galeria"))
     respuesta = enviar_clip(cliente, cuerpo, recibo_clip, recibo_foto)
     assert respuesta.status_code == 422 and respuesta.json()["code"] == "metadatos_incoherentes"
+    assert mundo.repo.llamadas == []
+
+
+# --------------------------------------------------------------------- exclusion del entrenamiento (DA-94)
+
+
+def _enviar_clip_con(cliente: TestClient, mundo, extra: dict):  # noqa: ANN001, ANN202
+    preparar_reporte(mundo, creado=True)
+    recibo_clip = mundo.recibos.emitir(d.datos_recibo_clip())
+    recibo_foto = mundo.recibos.emitir(d.datos_recibo())
+    return enviar_clip(cliente, d.cuerpo_ingesta_clip() | extra, recibo_clip, recibo_foto)
+
+
+def test_ingesta_clip_201_fotos_excluidas_del_entrenamiento_llegan_a_crear_reporte_clip(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    respuesta = _enviar_clip_con(cliente, mundo, {"excluir_fotos_entrenamiento": True})
+    assert respuesta.status_code == 201, respuesta.text
+    nombre, _, argumentos = mundo.repo.llamadas[0]
+    assert nombre == "crear_reporte_clip" and argumentos["p_excluir_fotos_entrenamiento"] is True
+
+
+@pytest.mark.parametrize("extra", [{}, {"excluir_fotos_entrenamiento": False}])
+def test_ingesta_clip_201_sin_exclusion_no_envia_el_parametro(cliente: TestClient, mundo, extra) -> None:  # noqa: ANN001
+    respuesta = _enviar_clip_con(cliente, mundo, extra)
+    assert respuesta.status_code == 201, respuesta.text
+    assert "p_excluir_fotos_entrenamiento" not in mundo.repo.llamadas[0][2]
+
+
+@pytest.mark.parametrize("valor", ["true", 1, None, 0, "false", "valor-rechazado-77"])
+def test_ingesta_clip_422_exclusion_no_booleana_sin_coercion_ni_eco(cliente: TestClient, mundo, valor) -> None:  # noqa: ANN001
+    respuesta = _enviar_clip_con(cliente, mundo, {"excluir_fotos_entrenamiento": valor})
+    assert respuesta.status_code == 422 and respuesta.json()["code"] == "contrato_invalido", respuesta.text
+    assert "valor-rechazado-77" not in respuesta.text
     assert mundo.repo.llamadas == []

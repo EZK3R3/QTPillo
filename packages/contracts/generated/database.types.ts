@@ -1260,6 +1260,80 @@ export type Database = {
           },
         ]
       }
+      casos_entrenamiento_exportados: {
+        Row: {
+          exportado_en: string
+          fotos_exportadas: number
+          fotos_retiradas_en: string | null
+          huella_caso: string
+          huella_materia: string
+          nivel: Database["public"]["Enums"]["nivel_entrenamiento"]
+          primera_exportacion_id: string
+          reporte_id: string
+          retirado_en: string | null
+          retiro_fotos_solicitado_en: string | null
+          retiro_solicitado_en: string | null
+          ultima_exportacion_id: string
+        }
+        Insert: {
+          exportado_en?: string
+          fotos_exportadas?: number
+          fotos_retiradas_en?: string | null
+          huella_caso: string
+          huella_materia: string
+          nivel: Database["public"]["Enums"]["nivel_entrenamiento"]
+          primera_exportacion_id: string
+          reporte_id: string
+          retirado_en?: string | null
+          retiro_fotos_solicitado_en?: string | null
+          retiro_solicitado_en?: string | null
+          ultima_exportacion_id: string
+        }
+        Update: {
+          exportado_en?: string
+          fotos_exportadas?: number
+          fotos_retiradas_en?: string | null
+          huella_caso?: string
+          huella_materia?: string
+          nivel?: Database["public"]["Enums"]["nivel_entrenamiento"]
+          primera_exportacion_id?: string
+          reporte_id?: string
+          retirado_en?: string | null
+          retiro_fotos_solicitado_en?: string | null
+          retiro_solicitado_en?: string | null
+          ultima_exportacion_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "casos_entrenamiento_exportados_primera_exportacion_id_fkey"
+            columns: ["primera_exportacion_id"]
+            isOneToOne: false
+            referencedRelation: "exportaciones_entrenamiento"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "casos_entrenamiento_exportados_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "casos_entrenamiento_exportados_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "casos_entrenamiento_exportados_ultima_exportacion_id_fkey"
+            columns: ["ultima_exportacion_id"]
+            isOneToOne: false
+            referencedRelation: "exportaciones_entrenamiento"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ciudades: {
         Row: {
           activa: boolean
@@ -3139,6 +3213,69 @@ export type Database = {
           },
         ]
       }
+      exportaciones_entrenamiento: {
+        Row: {
+          bucket: string
+          casos_con_error: number | null
+          casos_sin_cambios: number | null
+          casos_subidos: number | null
+          contrato: string
+          destino: string
+          estado: Database["public"]["Enums"]["estado_exportacion_entrenamiento"]
+          fotos_borradas: number | null
+          fotos_subidas: number | null
+          herramienta_version: string
+          id: string
+          iniciada_en: string
+          manifiesto_sha256: string | null
+          prefijo: string
+          retiros: number | null
+          retiros_fotos: number | null
+          retiros_total: number | null
+          terminada_en: string | null
+        }
+        Insert: {
+          bucket: string
+          casos_con_error?: number | null
+          casos_sin_cambios?: number | null
+          casos_subidos?: number | null
+          contrato: string
+          destino?: string
+          estado?: Database["public"]["Enums"]["estado_exportacion_entrenamiento"]
+          fotos_borradas?: number | null
+          fotos_subidas?: number | null
+          herramienta_version: string
+          id?: string
+          iniciada_en?: string
+          manifiesto_sha256?: string | null
+          prefijo?: string
+          retiros?: number | null
+          retiros_fotos?: number | null
+          retiros_total?: number | null
+          terminada_en?: string | null
+        }
+        Update: {
+          bucket?: string
+          casos_con_error?: number | null
+          casos_sin_cambios?: number | null
+          casos_subidos?: number | null
+          contrato?: string
+          destino?: string
+          estado?: Database["public"]["Enums"]["estado_exportacion_entrenamiento"]
+          fotos_borradas?: number | null
+          fotos_subidas?: number | null
+          herramienta_version?: string
+          id?: string
+          iniciada_en?: string
+          manifiesto_sha256?: string | null
+          prefijo?: string
+          retiros?: number | null
+          retiros_fotos?: number | null
+          retiros_total?: number | null
+          terminada_en?: string | null
+        }
+        Relationships: []
+      }
       extraccion_evidencias: {
         Row: {
           evidencia_id: string
@@ -4105,6 +4242,9 @@ export type Database = {
           decision_final_en: string | null
           descripcion_ciudadano: string | null
           duplicado_de: string | null
+          entrenamiento_excluido_en: string | null
+          entrenamiento_exclusion_via: string | null
+          entrenamiento_fotos_excluidas: boolean
           estado: Database["public"]["Enums"]["estado_reporte"]
           estado_cambiado_en: string
           fingerprint_dispositivo: string | null
@@ -4141,6 +4281,9 @@ export type Database = {
           decision_final_en?: string | null
           descripcion_ciudadano?: string | null
           duplicado_de?: string | null
+          entrenamiento_excluido_en?: string | null
+          entrenamiento_exclusion_via?: string | null
+          entrenamiento_fotos_excluidas?: boolean
           estado?: Database["public"]["Enums"]["estado_reporte"]
           estado_cambiado_en?: string
           fingerprint_dispositivo?: string | null
@@ -4177,6 +4320,9 @@ export type Database = {
           decision_final_en?: string | null
           descripcion_ciudadano?: string | null
           duplicado_de?: string | null
+          entrenamiento_excluido_en?: string | null
+          entrenamiento_exclusion_via?: string | null
+          entrenamiento_fotos_excluidas?: boolean
           estado?: Database["public"]["Enums"]["estado_reporte"]
           estado_cambiado_en?: string
           fingerprint_dispositivo?: string | null
@@ -4311,6 +4457,121 @@ export type Database = {
             foreignKeyName: "reportes_clips_reporte_id_fkey"
             columns: ["reporte_id"]
             isOneToOne: true
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      retroalimentaciones: {
+        Row: {
+          analisis_id: string | null
+          anonimizado_en: string | null
+          campo: Database["public"]["Enums"]["campo_retroalimentacion"]
+          comentario: string | null
+          creado_en: string
+          fuente: Database["public"]["Enums"]["fuente_sugerencia"]
+          id: string
+          modelo_id: string | null
+          objetivo_clave: string | null
+          objetivo_evidencia_id: string | null
+          objetivo_id: string | null
+          objetivo_tipo: Database["public"]["Enums"]["objetivo_retroalimentacion"]
+          placa_distancia: number | null
+          placa_forma_valida: boolean | null
+          prompt_version: string | null
+          reemplaza_id: string | null
+          reporte_id: string
+          validador_id: string
+          valor_corregido: Json | null
+          valor_sistema: Json | null
+          veredicto: Database["public"]["Enums"]["veredicto_retroalimentacion"]
+        }
+        Insert: {
+          analisis_id?: string | null
+          anonimizado_en?: string | null
+          campo: Database["public"]["Enums"]["campo_retroalimentacion"]
+          comentario?: string | null
+          creado_en?: string
+          fuente: Database["public"]["Enums"]["fuente_sugerencia"]
+          id?: string
+          modelo_id?: string | null
+          objetivo_clave?: string | null
+          objetivo_evidencia_id?: string | null
+          objetivo_id?: string | null
+          objetivo_tipo: Database["public"]["Enums"]["objetivo_retroalimentacion"]
+          placa_distancia?: number | null
+          placa_forma_valida?: boolean | null
+          prompt_version?: string | null
+          reemplaza_id?: string | null
+          reporte_id: string
+          validador_id: string
+          valor_corregido?: Json | null
+          valor_sistema?: Json | null
+          veredicto: Database["public"]["Enums"]["veredicto_retroalimentacion"]
+        }
+        Update: {
+          analisis_id?: string | null
+          anonimizado_en?: string | null
+          campo?: Database["public"]["Enums"]["campo_retroalimentacion"]
+          comentario?: string | null
+          creado_en?: string
+          fuente?: Database["public"]["Enums"]["fuente_sugerencia"]
+          id?: string
+          modelo_id?: string | null
+          objetivo_clave?: string | null
+          objetivo_evidencia_id?: string | null
+          objetivo_id?: string | null
+          objetivo_tipo?: Database["public"]["Enums"]["objetivo_retroalimentacion"]
+          placa_distancia?: number | null
+          placa_forma_valida?: boolean | null
+          prompt_version?: string | null
+          reemplaza_id?: string | null
+          reporte_id?: string
+          validador_id?: string
+          valor_corregido?: Json | null
+          valor_sistema?: Json | null
+          veredicto?: Database["public"]["Enums"]["veredicto_retroalimentacion"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "retroalimentaciones_analisis_id_fkey"
+            columns: ["analisis_id"]
+            isOneToOne: false
+            referencedRelation: "analisis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retroalimentaciones_modelo_id_fkey"
+            columns: ["modelo_id"]
+            isOneToOne: false
+            referencedRelation: "modelos_ia"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retroalimentaciones_objetivo_evidencia_id_fkey"
+            columns: ["objetivo_evidencia_id"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retroalimentaciones_reemplaza_id_fkey"
+            columns: ["reemplaza_id"]
+            isOneToOne: true
+            referencedRelation: "retroalimentaciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retroalimentaciones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retroalimentaciones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
             referencedRelation: "v_integridad_cadena"
             referencedColumns: ["reporte_id"]
           },
@@ -4880,6 +5141,15 @@ export type Database = {
       }
     }
     Functions: {
+      abrir_exportacion_entrenamiento: {
+        Args: {
+          p_bucket: string
+          p_contrato: string
+          p_herramienta_version: string
+          p_prefijo: string
+        }
+        Returns: string
+      }
       analisis_exigir_posesion: {
         Args: {
           p_fila: Database["public"]["Tables"]["analisis"]["Row"]
@@ -4971,6 +5241,35 @@ export type Database = {
         Returns: undefined
       }
       cancelar_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
+      caso_entrenamiento_materia: {
+        Args: {
+          p_nivel: Database["public"]["Enums"]["nivel_entrenamiento"]
+          p_reporte_id: string
+        }
+        Returns: Json
+      }
+      caso_entrenamiento_nivel: {
+        Args: { p_reporte_id: string }
+        Returns: Database["public"]["Enums"]["nivel_entrenamiento"]
+      }
+      casos_entrenamiento_pendientes: {
+        Args: { p_limite?: number }
+        Returns: {
+          huella_materia: string
+          materia: Json
+          nivel: string
+          redactadas: Json
+          reporte_id: string
+        }[]
+      }
+      casos_parecidos: {
+        Args: {
+          p_origen?: Database["public"]["Enums"]["origen_dato"]
+          p_reporte_id: string
+        }
+        Returns: Json
+      }
+      casos_parecidos_firma: { Args: { p_reporte_id: string }; Returns: Json }
       causa_visible_desde: { Args: { p_error: string }; Returns: string }
       cerrar_clip: {
         Args: {
@@ -4987,6 +5286,10 @@ export type Database = {
           intento_n: number
           reencolado: boolean
         }[]
+      }
+      cerrar_exportacion_entrenamiento: {
+        Args: { p_estado: string; p_exportacion_id: string; p_resumen: Json }
+        Returns: undefined
       }
       cerrar_transferencia_ia_generada: {
         Args: {
@@ -5055,6 +5358,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      confirmar_retiros_entrenamiento: {
+        Args: { p_exportacion_id: string; p_retiros: Json }
+        Returns: number
       }
       constancia_clip: {
         Args: { p_ruta_sha256: string; p_uid: string }
@@ -5163,6 +5470,7 @@ export type Database = {
           p_consentimiento_hash?: string
           p_descripcion?: string
           p_evidencias?: Json
+          p_excluir_fotos_entrenamiento?: boolean
           p_fingerprint_dispositivo?: string
           p_metadatos_captura?: Json
           p_origen_captura?: Database["public"]["Enums"]["origen_captura"]
@@ -5189,6 +5497,7 @@ export type Database = {
           p_consentimiento_hash: string
           p_descripcion?: string
           p_evidencias: Json
+          p_excluir_fotos_entrenamiento?: boolean
           p_fingerprint_dispositivo?: string
           p_metadatos_captura?: Json
           p_origen_captura: string
@@ -5243,6 +5552,7 @@ export type Database = {
         }
         Returns: Json
       }
+      distancia_edicion: { Args: { p_a: string; p_b: string }; Returns: number }
       ejecutar_retencion: { Args: { p_simular?: boolean }; Returns: Json }
       emitir_custodia: {
         Args: {
@@ -5352,6 +5662,11 @@ export type Database = {
           valor: number
         }[]
       }
+      excluir_reporte_entrenamiento: {
+        Args: { p_reporte_id: string }
+        Returns: Json
+      }
+      exportacion_guarda: { Args: never; Returns: undefined }
       fijar_cache_ia_generada: {
         Args: {
           p_clasificacion: string
@@ -5819,6 +6134,15 @@ export type Database = {
         }
         Returns: Json
       }
+      metricas_retroalimentacion: {
+        Args: {
+          p_ciudad_id?: string
+          p_desde: string
+          p_hasta: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: Json
+      }
       metricas_universo: {
         Args: {
           p_ciudad_id: string
@@ -5904,6 +6228,10 @@ export type Database = {
         }[]
       }
       ping_actividad: { Args: never; Returns: undefined }
+      preferencia_entrenamiento: {
+        Args: { p_reporte_id: string }
+        Returns: Json
+      }
       preparar_benchmark_ia_generada: {
         Args: { p_particion: string; p_version: string }
         Returns: {
@@ -6038,6 +6366,10 @@ export type Database = {
           p_transferencia_id: string
         }
         Returns: string
+      }
+      registrar_casos_exportados: {
+        Args: { p_casos: Json; p_exportacion_id: string }
+        Returns: number
       }
       registrar_clave_firma: {
         Args: {
@@ -6247,6 +6579,10 @@ export type Database = {
         Args: { p_identidad?: Json; p_propuestas: Json; p_reporte_id: string }
         Returns: number
       }
+      registrar_retroalimentacion: {
+        Args: { p_solicitud: Json }
+        Returns: Json
+      }
       reintentar_analisis: {
         Args: {
           p_analisis_id: string
@@ -6317,6 +6653,28 @@ export type Database = {
       retirar_evaluacion_corrida: {
         Args: { p_corrida_id: string; p_motivo: string }
         Returns: undefined
+      }
+      retiros_entrenamiento_pendientes: {
+        Args: never
+        Returns: {
+          reporte_id: string
+          tipo: string
+        }[]
+      }
+      retroalimentacion_item: {
+        Args: {
+          p: Database["public"]["Tables"]["retroalimentaciones"]["Row"]
+          p_uid: string
+        }
+        Returns: Json
+      }
+      retroalimentacion_solicitud_valida: {
+        Args: { p: Json }
+        Returns: boolean
+      }
+      retroalimentaciones_reporte: {
+        Args: { p_reporte_id: string }
+        Returns: Json
       }
       rotar_cliente_integracion: {
         Args: { p_cliente_id: string }
@@ -6534,6 +6892,18 @@ export type Database = {
         | "ia"
         | "integracion"
         | "anonimo"
+      campo_retroalimentacion:
+        | "placa"
+        | "tipo_vehiculo"
+        | "color"
+        | "marca"
+        | "vehiculo_objetivo"
+        | "infraccion"
+        | "hecho_visual"
+        | "evaluacion_autenticidad"
+        | "senal"
+        | "contexto"
+        | "otro"
       cardinalidad_hecho: "unico" | "multiple"
       categoria_infraccion: "A" | "B" | "C" | "D" | "E" | "F"
       categoria_motivo:
@@ -6572,6 +6942,7 @@ export type Database = {
         | "sin_coincidencias"
         | "datos_insuficientes"
         | "fallida"
+      estado_exportacion_entrenamiento: "abierta" | "completada" | "fallida"
       estado_extraccion_visual: "en_proceso" | "valida" | "invalida" | "fallida"
       estado_neurocnt_ejecucion:
         | "pendiente"
@@ -6626,6 +6997,26 @@ export type Database = {
         | "calidad"
         | "captura"
       fuente_clasificacion: "vlm" | "motor_reglas" | "humano" | "neurocnt"
+      fuente_sugerencia:
+        | "ocr"
+        | "analisis"
+        | "declarado"
+        | "dispositivo"
+        | "vlm"
+        | "motor_reglas"
+        | "neurocnt"
+        | "neurocnt_percepcion"
+        | "pixelguard"
+        | "contexto"
+        | "sistema"
+      nivel_entrenamiento: "completo" | "reducido"
+      objetivo_retroalimentacion:
+        | "vehiculo"
+        | "reporte"
+        | "clasificacion"
+        | "hecho"
+        | "score"
+        | "senal"
       objetivo_sello: "evidencia" | "expediente"
       origen_captura: "live" | "galeria" | "desconocido"
       origen_dato: "real" | "simulado"
@@ -6669,6 +7060,11 @@ export type Database = {
         | "camion"
         | "bicicleta"
         | "otro"
+      veredicto_retroalimentacion:
+        | "correcto"
+        | "incorrecto"
+        | "parcial"
+        | "no_evaluable"
       via_decision: "backoffice" | "mcp" | "api"
     }
     CompositeTypes: {
@@ -6841,6 +7237,19 @@ export const Constants = {
         "integracion",
         "anonimo",
       ],
+      campo_retroalimentacion: [
+        "placa",
+        "tipo_vehiculo",
+        "color",
+        "marca",
+        "vehiculo_objetivo",
+        "infraccion",
+        "hecho_visual",
+        "evaluacion_autenticidad",
+        "senal",
+        "contexto",
+        "otro",
+      ],
       cardinalidad_hecho: ["unico", "multiple"],
       categoria_infraccion: ["A", "B", "C", "D", "E", "F"],
       categoria_motivo: [
@@ -6884,6 +7293,7 @@ export const Constants = {
         "datos_insuficientes",
         "fallida",
       ],
+      estado_exportacion_entrenamiento: ["abierta", "completada", "fallida"],
       estado_extraccion_visual: ["en_proceso", "valida", "invalida", "fallida"],
       estado_neurocnt_ejecucion: [
         "pendiente",
@@ -6942,6 +7352,28 @@ export const Constants = {
         "captura",
       ],
       fuente_clasificacion: ["vlm", "motor_reglas", "humano", "neurocnt"],
+      fuente_sugerencia: [
+        "ocr",
+        "analisis",
+        "declarado",
+        "dispositivo",
+        "vlm",
+        "motor_reglas",
+        "neurocnt",
+        "neurocnt_percepcion",
+        "pixelguard",
+        "contexto",
+        "sistema",
+      ],
+      nivel_entrenamiento: ["completo", "reducido"],
+      objetivo_retroalimentacion: [
+        "vehiculo",
+        "reporte",
+        "clasificacion",
+        "hecho",
+        "score",
+        "senal",
+      ],
       objetivo_sello: ["evidencia", "expediente"],
       origen_captura: ["live", "galeria", "desconocido"],
       origen_dato: ["real", "simulado"],
@@ -6988,6 +7420,12 @@ export const Constants = {
         "camion",
         "bicicleta",
         "otro",
+      ],
+      veredicto_retroalimentacion: [
+        "correcto",
+        "incorrecto",
+        "parcial",
+        "no_evaluable",
       ],
       via_decision: ["backoffice", "mcp", "api"],
     },

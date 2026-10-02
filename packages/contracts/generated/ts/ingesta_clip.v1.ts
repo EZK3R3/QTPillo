@@ -66,6 +66,10 @@ export interface IngestaClipV1 {
    * Identificador del reporte en el sistema que lo origino (SSDD, Dei, Innti); ausente cuando nace en la PWA.
    */
   reporte_externo_id?: string;
+  /**
+   * Eleccion del ciudadano en la tarjeta de consentimiento (casilla «Excluir mis fotos del entrenamiento»), estampada en el envio al crearlo. true excluye del dataset de entrenamiento sus fotos y los fotogramas del clip (el reporte se exporta en el nivel reducido) y es irreversible; ausente equivale a false: las fotos quedan incluidas. Llega a public.crear_reporte_clip() como p_excluir_fotos_entrenamiento.
+   */
+  excluir_fotos_entrenamiento?: boolean;
   metadatos_captura?: MetadatosCapturaV1;
   /**
    * El clip original ya subido, un unico video por envio, en el orden de captura. Limites de limites_clip.v1: 33554432 bytes, duracion entre 1 y 23 s, video/mp4 o video/webm. La API recalcula sha256_servidor sobre el objeto subido y confirma que cuelga de <uid>/<reporte_id>/.

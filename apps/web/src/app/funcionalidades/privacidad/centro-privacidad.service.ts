@@ -22,6 +22,7 @@ import { ALMACEN_COLA, NOMBRE_BD_COLA, crearAlmacenCola, type AlmacenCola, type 
 import { EJECUTOR_EXCLUSIVO, FABRICA_CANAL_COLA, NOMBRE_CERROJO } from '../captura/servicios/cola-offline.service';
 import { CLAVE_CONSENTIMIENTO } from '../captura/servicios/consentimiento.service';
 import { SalidaSesionService, type ResultadoSalida } from '../captura/servicios/salida-sesion.service';
+import { NOMBRE_BD_CLIPS } from '../captura/vigilancia/almacen-clips';
 import { DATOS_BORRAR_PREFERENCIAS, datosBorrarTodo, type DondeCola } from './centro-privacidad.logica';
 
 /** Lo que el centro lee y hace en el navegador. Inyectable: las pruebas usan almacenamiento falso. */
@@ -190,7 +191,7 @@ function leer(storage: Storage | null, clave: string): string | null {
  * cancelar no borra nada. Después, en orden: los reportes sin enviar dentro del cerrojo de la cola (nunca lo que otra
  * pestaña está subiendo; ocupado = no se borra nada; si apareció uno que la confirmación no contó, tampoco), la sesión
  * con `SalidaSesionService` (con la cola ya vacía no vuelve a preguntar; sin red se cierra la copia local; si no se
- * cierra, se detiene ahí y lo dice), lo propio de `localStorage`, `sessionStorage`, la base `qtpillo-cola` y un
+ * cierra, se detiene ahí y lo dice), lo propio de `localStorage`, `sessionStorage`, las bases `qtpillo-cola` y `qtpillo-cola-clips` y un
  * arranque limpio en `/`. Las cachés del service worker no se borran: no guardan datos personales y permiten abrir
  * QTPillo sin conexión. Sin IndexedDB los reportes sin enviar no se cuentan: viven en la memoria de `/reportar`.
  */
@@ -331,6 +332,7 @@ export class CentroPrivacidadService {
       // Sin acceso a sessionStorage: no hay nada que quitar.
     }
     await this.entorno.borrarBaseDeDatos(NOMBRE_BD_COLA);
+    await this.entorno.borrarBaseDeDatos(NOMBRE_BD_CLIPS);
     this.entorno.ir('/');
     return 'borrado';
   }

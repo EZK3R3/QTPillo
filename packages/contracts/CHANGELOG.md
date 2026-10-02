@@ -7,6 +7,25 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `ingesta_clip.v1`: campo opcional `excluir_fotos_entrenamiento` (booleano; ausente = fotos y fotogramas incluidos), ampliacion compatible de v1 con el precedente de `ingesta_reporte.v1`; la API lo pasa a `crear_reporte_clip()` como `p_excluir_fotos_entrenamiento` solo cuando es true (DA-94, lote 143). Pydantic, TS y `qtpillo-api.yaml` regenerados.
+- Diez contratos del change `reto1-expediente-validador` (DA-89 a DA-95), con pareja de ejemplos `.valido`/`.invalido`
+  (el inválido falla por dos motivos o más), lint `pg_jsonschema` limpio y semánticas 2020-12 y draft-7 iguales. Tipos TS
+  publicados (`PUBLICADOS`, 45) y modelos Pydantic (`PUBLICADOS_PY`, 36). Las ramas de `allOf` llevan `$comment`, no
+  `description`, para que el tipo TS no se abra con un índice `[k: string]`:
+  - `retroalimentacion_solicitud.v1` (lote 140, copia literal en `registrar_retroalimentacion`), con la matriz campo ×
+    objetivo × veredicto × valor de la spec en `allOf` de `if`/`then`; no admite lo que copia el servidor.
+  - `retroalimentacion_expediente.v1` (lectura del equipo sin identificar a la persona, única con la placa corregida) y
+    `metricas_retroalimentacion.v1` (lote 141, campo × fuente con los pares de la spec, cobertura, descartes y acuerdo).
+  - `casos_parecidos.v1` (lote 142): niveles 1 a 3 con la firma recortada, `k ≥ 5`, supresión sin cifras.
+  - `neurocnt_solicitud_evaluacion_normativa.v3` (v2 + `casos_referencia`, dato no confiable con `$ref` a
+    `casos_parecidos.v1`), `neurocnt_casos_referencia.v1` (interruptor `{schema_version, habilitado, max_casos}`) y
+    `metricas_concordancia_evaluador.v1` (concordancia por `prompt_version`), del lote 145.
+  - `caso_entrenamiento.v1` y `manifiesto_entrenamiento.v1` (lote 144, objetos de R2): nivel completo con
+    `fotos/v1/<seudonimo>/<orden>.jpg` y `placa`; nivel reducido sin esas claves ni una placa corregida.
+  - `preferencia_entrenamiento.v1` (lote 143): la exclusión de las fotos vista por el autor.
+  Pruebas: `test_retroalimentacion_esquemas.py`, `test_casos_parecidos_esquema.py`, `test_neurocnt_v3_esquemas.py` y
+  `test_entrenamiento_esquemas.py`. `literales_expediente_contracts.py --check` (con `test_literales_expediente_esquemas.py`)
+  exige que las copias literales de las migraciones y pgTAP 140–145 sean el esquema expandido vigente.
 - `openapi/qtpillo-api.yaml`: `recibirClip` declara 429 `limite_clips` (clips por sesión o por dirección, con
   `Retry-After`; cupo propio, distinto del de originales) y 503 `autenticacion_no_disponible` (change
   `reto1-seguridad-escalabilidad`); ningún JSON Schema cambia.
@@ -255,6 +274,10 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Changed
 
+- `ingesta_reporte.v1` gana la propiedad opcional `excluir_fotos_entrenamiento` (booleano; ausente equivale a false),
+  ampliación compatible como `metadatos_captura`: todo payload válido antes sigue siéndolo. Llega a `crear_reporte()`
+  como `p_excluir_fotos_entrenamiento`; `POST /v1/reportes` la envía solo cuando es true. Regenerados el tipo TS, el
+  modelo Pydantic y `openapi/qtpillo-api.yaml` (`qtpillo-integracion.yaml` no cambia).
 - `ingesta_reporte.v1`: propiedad opcional `metadatos_captura`, copia literal de `metadatos_captura.v1` sin `$schema` ni
   `$id` (el generador Pydantic no admite `$ref` a otro archivo). Ampliación compatible: no entra en `required` y todo
   payload válido antes lo sigue siendo.

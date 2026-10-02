@@ -29,6 +29,8 @@ PERMITIDOS = {
     "adaptadores/inferencia/neurocnt_evaluador.py",
     # Arneses de smoke del propio evaluador: no son consumidores del análisis, sino su comprobación.
     "neurocnt_evaluador_smoke_cli.py",
+    # El exportador del dataset solo nombra el campo en su lista de claves prohibidas (nunca lo lee).
+    "exportacion_entrenamiento.py",
 }
 
 
@@ -72,7 +74,7 @@ def test_ningun_otro_consumidor_del_worker_recibe_la_descripcion() -> None:
     patron = re.compile(r"descripcion_ciudadano|relato_ciudadano")
     infractores: list[str] = []
     for archivo in sorted(RAIZ_WORKER.rglob("*.py")):
-        relativo = str(archivo.relative_to(RAIZ_WORKER))
+        relativo = archivo.relative_to(RAIZ_WORKER).as_posix()
         if relativo in PERMITIDOS:
             continue
         if patron.search(archivo.read_text(encoding="utf-8")):

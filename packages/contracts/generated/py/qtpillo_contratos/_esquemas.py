@@ -1111,6 +1111,10 @@ _TEXTOS = {
       "type": "array",
       "uniqueItems": true
     },
+    "excluir_fotos_entrenamiento": {
+      "description": "Eleccion de la persona en la tarjeta de consentimiento (casilla «Excluir mis fotos del entrenamiento»), estampada en el envio al crearlo. true excluye las fotos del dataset de entrenamiento (el reporte se exporta en el nivel reducido); ausente equivale a false. Llega a public.crear_reporte() como p_excluir_fotos_entrenamiento.",
+      "type": "boolean"
+    },
     "fingerprint_dispositivo": {
       "description": "Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa envios del mismo dispositivo para la senal de rafaga.",
       "pattern": "^[0-9a-f]{16,64}$",
@@ -1669,6 +1673,10 @@ _TEXTOS = {
       "minItems": 1,
       "type": "array",
       "uniqueItems": true
+    },
+    "excluir_fotos_entrenamiento": {
+      "description": "Eleccion del ciudadano en la tarjeta de consentimiento (casilla «Excluir mis fotos del entrenamiento»), estampada en el envio al crearlo. true excluye del dataset de entrenamiento sus fotos y los fotogramas del clip (el reporte se exporta en el nivel reducido) y es irreversible; ausente equivale a false: las fotos quedan incluidas. Llega a public.crear_reporte_clip() como p_excluir_fotos_entrenamiento.",
+      "type": "boolean"
     },
     "fingerprint_dispositivo": {
       "description": "Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa envios del mismo dispositivo para la senal de rafaga.",
@@ -11043,6 +11051,2238 @@ _TEXTOS = {
     "velocidades"
   ],
   "title": "voz_estado.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.metricas_retroalimentacion_v1.MetricasRetroalimentacionV1': r"""{
+  "$defs": {
+    "campo": {
+      "enum": [
+        "placa",
+        "tipo_vehiculo",
+        "color",
+        "marca",
+        "vehiculo_objetivo",
+        "infraccion",
+        "hecho_visual",
+        "evaluacion_autenticidad",
+        "senal",
+        "contexto",
+        "otro"
+      ],
+      "type": "string"
+    },
+    "conteo": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "conteo_positivo": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "dia": {
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "fuente": {
+      "enum": [
+        "ocr",
+        "analisis",
+        "declarado",
+        "dispositivo",
+        "vlm",
+        "motor_reglas",
+        "neurocnt",
+        "neurocnt_percepcion",
+        "pixelguard",
+        "contexto",
+        "sistema"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_retroalimentacion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Acierto de las sugerencias del sistema según la retroalimentación del equipo: salida de public.metricas_retroalimentacion(p_origen, p_desde, p_hasta, p_ciudad_id), que solo ejecutan validación y administración (errores de metricas_guardas). Un solo origen por respuesta, el del análisis del score vigente de cada reporte (DA-12, DA-67); los reportes del rango sin score vigente solo cuentan en universo.sin_origen. Cuenta las retroalimentaciones vigentes (no reemplazadas) de los reportes del origen recibidos en el rango (días de America/Bogota, extremos incluidos, 1 a 366 días) y de la ciudad si se filtra. Mide solo lo que el equipo revisó y opinó: no es la exactitud global del motor (sesgo de verificación) y no repite la concordancia del código propuesto con el confirmado de metricas_evaluacion_continua.v1. Solo conteos y enums de catálogo: sin placas, identificadores, autores, validadores, coordenadas ni textos. Los intervalos de Wilson y el aviso de n pequeño los calcula la web.",
+  "properties": {
+    "acuerdo": {
+      "description": "Acuerdo entre personas por campo: objetivos con retroalimentación vigente de dos o más personas, pares de personas sobre el mismo objetivo y cuántos de esos pares dan el mismo veredicto. Los campos sin objetivos compartidos se omiten.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "campo": {
+            "$ref": "#/$defs/campo"
+          },
+          "coinciden": {
+            "$ref": "#/$defs/conteo"
+          },
+          "objetivos": {
+            "$ref": "#/$defs/conteo_positivo"
+          },
+          "pares": {
+            "$ref": "#/$defs/conteo_positivo"
+          }
+        },
+        "required": [
+          "campo",
+          "objetivos",
+          "pares",
+          "coinciden"
+        ],
+        "type": "object"
+      },
+      "maxItems": 11,
+      "type": "array"
+    },
+    "ciudad_id": {
+      "anyOf": [
+        {
+          "maxLength": 5,
+          "minLength": 5,
+          "pattern": "^[0-9]{5}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Código DANE de la ciudad filtrada; null sin filtro."
+    },
+    "cobertura": {
+      "additionalProperties": false,
+      "description": "Reportes del origen con decisión humana (revisados), cuántos de ellos tienen retroalimentación vigente y, por campo, cuántos reportes revisados tienen al menos una retroalimentación vigente de ese campo (los campos sin ninguna se omiten).",
+      "properties": {
+        "con_retroalimentacion": {
+          "$ref": "#/$defs/conteo"
+        },
+        "por_campo": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "campo": {
+                "$ref": "#/$defs/campo"
+              },
+              "reportes": {
+                "$ref": "#/$defs/conteo_positivo"
+              }
+            },
+            "required": [
+              "campo",
+              "reportes"
+            ],
+            "type": "object"
+          },
+          "maxItems": 11,
+          "type": "array"
+        },
+        "revisados": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "revisados",
+        "con_retroalimentacion",
+        "por_campo"
+      ],
+      "type": "object"
+    },
+    "descartados": {
+      "additionalProperties": false,
+      "description": "Auditoría de los descartes de la IA por muestreo: reportes del origen descartados por la IA en el rango, cuántos tienen retroalimentación vigente y el veredicto vigente sobre su evaluacion_autenticidad.",
+      "properties": {
+        "con_retroalimentacion": {
+          "$ref": "#/$defs/conteo"
+        },
+        "correctos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "incorrectos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "no_evaluables": {
+          "$ref": "#/$defs/conteo"
+        },
+        "reportes": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "reportes",
+        "con_retroalimentacion",
+        "correctos",
+        "incorrectos",
+        "no_evaluables"
+      ],
+      "type": "object"
+    },
+    "desde": {
+      "$ref": "#/$defs/dia"
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "hasta": {
+      "$ref": "#/$defs/dia"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado"
+      ],
+      "type": "string"
+    },
+    "por_campo": {
+      "description": "Una fila por combinación presente de campo y fuente de la sugerencia, con n retroalimentaciones vigentes (n = correctos + incorrectos + parciales + no_evaluables). Una combinación ausente vale 0; la combinación no se repite.",
+      "items": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "const": "placa"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "ocr"
+                }
+              }
+            }
+          },
+          {
+            "$comment": "Color y marca son los observados por el VLM (vehiculos_reporte.color_obs y marca_obs), nunca la ficha registral.",
+            "if": {
+              "properties": {
+                "campo": {
+                  "enum": [
+                    "color",
+                    "marca"
+                  ]
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "vlm"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "const": "tipo_vehiculo"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "enum": [
+                    "analisis",
+                    "declarado",
+                    "dispositivo"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "const": "vehiculo_objetivo"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "analisis"
+                },
+                "no_evaluables": {
+                  "const": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "const": "infraccion"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "enum": [
+                    "vlm",
+                    "motor_reglas",
+                    "neurocnt"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "const": "hecho_visual"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "neurocnt_percepcion"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "enum": [
+                    "evaluacion_autenticidad",
+                    "senal"
+                  ]
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "pixelguard"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "const": "contexto"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fuente": {
+                  "const": "contexto"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "campo": {
+                  "const": "otro"
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "correctos": {
+                  "const": 0
+                },
+                "fuente": {
+                  "const": "sistema"
+                },
+                "incorrectos": {
+                  "const": 0
+                }
+              }
+            }
+          },
+          {
+            "$comment": "parcial solo existe en placa e infraccion.",
+            "if": {
+              "properties": {
+                "campo": {
+                  "not": {
+                    "enum": [
+                      "placa",
+                      "infraccion"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "campo"
+              ]
+            },
+            "then": {
+              "properties": {
+                "parciales": {
+                  "const": 0
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "campo": {
+            "$ref": "#/$defs/campo"
+          },
+          "correctos": {
+            "$ref": "#/$defs/conteo"
+          },
+          "fuente": {
+            "$ref": "#/$defs/fuente"
+          },
+          "incorrectos": {
+            "$ref": "#/$defs/conteo"
+          },
+          "n": {
+            "$ref": "#/$defs/conteo_positivo"
+          },
+          "no_evaluables": {
+            "$ref": "#/$defs/conteo"
+          },
+          "parciales": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "campo",
+          "fuente",
+          "n",
+          "correctos",
+          "incorrectos",
+          "parciales",
+          "no_evaluables"
+        ],
+        "type": "object"
+      },
+      "maxItems": 15,
+      "type": "array"
+    },
+    "universo": {
+      "additionalProperties": false,
+      "description": "reportes: del origen en el rango; con_decision: con al menos una decisión humana; con_retroalimentacion: con al menos una retroalimentación vigente; sin_origen: del rango sin score vigente, fuera de todos los demás bloques.",
+      "properties": {
+        "con_decision": {
+          "$ref": "#/$defs/conteo"
+        },
+        "con_retroalimentacion": {
+          "$ref": "#/$defs/conteo"
+        },
+        "reportes": {
+          "$ref": "#/$defs/conteo"
+        },
+        "sin_origen": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "reportes",
+        "con_decision",
+        "con_retroalimentacion",
+        "sin_origen"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "origen",
+    "desde",
+    "hasta",
+    "ciudad_id",
+    "generado_en",
+    "universo",
+    "por_campo",
+    "cobertura",
+    "descartados",
+    "acuerdo"
+  ],
+  "title": "metricas_retroalimentacion.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.casos_parecidos_v1.CasosParecidosV1': r"""{
+  "$defs": {
+    "codigo": {
+      "maxLength": 4,
+      "minLength": 4,
+      "pattern": "^[A-H][.][0-9]{2}$",
+      "type": "string"
+    },
+    "firma": {
+      "additionalProperties": false,
+      "properties": {
+        "codigo": {
+          "$ref": "#/$defs/codigo"
+        },
+        "fuente": {
+          "anyOf": [
+            {
+              "enum": [
+                "vlm",
+                "motor_reglas",
+                "neurocnt"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hechos": {
+          "description": "Hechos clave de la propuesta (clave de public.hechos_catalogo y su valor), sin repetir clave.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clave": {
+                "maxLength": 60,
+                "minLength": 3,
+                "pattern": "^[a-z][a-z_]*[.][a-z][a-z_]*$",
+                "type": "string"
+              },
+              "valor": {
+                "anyOf": [
+                  {
+                    "maxLength": 60,
+                    "minLength": 1,
+                    "pattern": "^[a-z0-9_]+$",
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 1000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "clave",
+              "valor"
+            ],
+            "type": "object"
+          },
+          "maxItems": 5,
+          "type": "array"
+        },
+        "literal": {
+          "$ref": "#/$defs/literal"
+        },
+        "tipo_vehiculo": {
+          "anyOf": [
+            {
+              "enum": [
+                "carro",
+                "moto",
+                "taxi",
+                "bus",
+                "camion",
+                "bicicleta",
+                "otro"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "codigo",
+        "literal",
+        "fuente",
+        "tipo_vehiculo",
+        "hechos"
+      ],
+      "type": "object"
+    },
+    "literal": {
+      "anyOf": [
+        {
+          "maxLength": 1,
+          "minLength": 1,
+          "pattern": "^[a-z]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "resultado": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "categoria_motivo": {
+                "type": "string"
+              },
+              "codigo": {
+                "type": "null"
+              },
+              "literal": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "accion": {
+                "const": "aprobar"
+              }
+            },
+            "required": [
+              "accion"
+            ]
+          },
+          "then": {
+            "properties": {
+              "categoria_motivo": {
+                "type": "null"
+              },
+              "codigo": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "accion": {
+          "enum": [
+            "aprobar",
+            "rechazar"
+          ],
+          "type": "string"
+        },
+        "categoria_motivo": {
+          "anyOf": [
+            {
+              "enum": [
+                "evidencia_insuficiente",
+                "fraude_sospechado",
+                "no_es_infraccion",
+                "duplicado",
+                "datos_incompletos",
+                "fuera_de_jurisdiccion",
+                "otro"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "codigo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/codigo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "literal": {
+          "$ref": "#/$defs/literal"
+        },
+        "n": {
+          "minimum": 5,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "accion",
+        "codigo",
+        "literal",
+        "categoria_motivo",
+        "n"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/casos_parecidos.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "properties": {
+          "casos": {
+            "type": "integer"
+          },
+          "firma": {
+            "type": "object"
+          },
+          "motivo_supresion": {
+            "type": "null"
+          },
+          "nivel": {
+            "type": "integer"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "suprimido": {
+            "const": true
+          }
+        },
+        "required": [
+          "suprimido"
+        ]
+      },
+      "then": {
+        "properties": {
+          "casos": {
+            "type": "null"
+          },
+          "firma": {
+            "type": "null"
+          },
+          "motivo_supresion": {
+            "type": "string"
+          },
+          "nivel": {
+            "type": "null"
+          },
+          "otros": {
+            "const": 0
+          },
+          "resultados": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "nivel": {
+            "const": 2
+          }
+        },
+        "required": [
+          "nivel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "firma": {
+            "properties": {
+              "fuente": {
+                "type": "null"
+              },
+              "hechos": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "nivel": {
+            "const": 3
+          }
+        },
+        "required": [
+          "nivel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "firma": {
+            "properties": {
+              "fuente": {
+                "type": "null"
+              },
+              "hechos": {
+                "maxItems": 0
+              },
+              "literal": {
+                "type": "null"
+              },
+              "tipo_vehiculo": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "description": "Casos parecidos ya decididos por el equipo: salida de public.casos_parecidos(p_reporte_id, p_origen), que ejecutan validación y administración con cuenta y qtpillo_worker. Compara la firma estructurada de la propuesta vigente del reporte con los otros reportes del mismo origen (DA-67) cuya última decisión es aprobar o rechazar, nivel por nivel: 1 (código, literal, fuente, tipo de vehículo y hechos clave), 2 (código, literal y tipo de vehículo) y 3 (código), y responde con el primer nivel que reúne k casos, k = greatest(5, k_minimo de mapa_calor). Cada resultado agrupa los casos por la última decisión; los grupos con menos de k casos se suman en otros (casos = suma de resultados + otros). Sin propuesta o sin k casos en ningún nivel, la respuesta va suprimida. Es una referencia del equipo, no evidencia del caso: sin ids, placas, fechas, textos ni coordenadas.",
+  "properties": {
+    "casos": {
+      "anyOf": [
+        {
+          "minimum": 5,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Casos parecidos del nivel; null si está suprimida."
+    },
+    "firma": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/firma"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Firma de la propuesta con la que se buscó, recortada al nivel: en 2 sin fuente ni hechos; en 3 solo el código. null si está suprimida."
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "k": {
+      "description": "Mínimo de casos por nivel y por resultado publicado.",
+      "maximum": 100,
+      "minimum": 5,
+      "type": "integer"
+    },
+    "motivo_supresion": {
+      "anyOf": [
+        {
+          "enum": [
+            "sin_propuesta",
+            "casos_insuficientes"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "sin_propuesta: el reporte no tiene una propuesta con código; casos_insuficientes: ningún nivel reúne k casos. null si no está suprimida."
+    },
+    "nivel": {
+      "anyOf": [
+        {
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Nivel de la firma que reunió k casos; null si está suprimida."
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado"
+      ],
+      "type": "string"
+    },
+    "otros": {
+      "description": "Casos de los grupos con menos de k casos.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "resultados": {
+      "description": "Grupos de al menos k casos por última decisión, de mayor a menor n: aprobar con el código y el literal confirmados, rechazar con la categoría del motivo.",
+      "items": {
+        "$ref": "#/$defs/resultado"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "suprimido": {
+      "type": "boolean"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "origen",
+    "k",
+    "suprimido",
+    "motivo_supresion",
+    "nivel",
+    "firma",
+    "casos",
+    "resultados",
+    "otros",
+    "generado_en"
+  ],
+  "title": "casos_parecidos.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.neurocnt_casos_referencia_v1.NeurocntCasosReferenciaV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_casos_referencia.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Interruptor de los casos de referencia del evaluador NeuroCNT: valor de la clave neurocnt_casos_referencia de public.configuraciones, publicado solo con public.publicar_configuracion y leído por el worker con public.neurocnt_casos_referencia_vigente(). Con habilitado true, la solicitud neurocnt_solicitud_evaluacion_normativa.v3 lleva el apartado casos_referencia con como máximo max_casos resultados de casos_parecidos; con false, o sin casos publicables, sale sin el apartado. Rige en la corrida siguiente, sin redespliegue.",
+  "properties": {
+    "habilitado": {
+      "type": "boolean"
+    },
+    "max_casos": {
+      "description": "Máximo de resultados (grupos por decisión) que se entregan al evaluador; el resto se suma en otros.",
+      "maximum": 10,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "neurocnt_casos_referencia.v1"
+    }
+  },
+  "required": [
+    "schema_version",
+    "habilitado",
+    "max_casos"
+  ],
+  "title": "neurocnt_casos_referencia.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.metricas_concordancia_evaluador_v1.MetricasConcordanciaEvaluadorV1': r"""{
+  "$defs": {
+    "conteo": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "dia": {
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_concordancia_evaluador.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Concordancia del evaluador normativo NeuroCNT con la decisión humana, por versión del prompt: salida de public.metricas_concordancia_evaluador(p_origen, p_desde, p_hasta, p_ciudad_id), que solo ejecutan validación y administración (errores de metricas_guardas). Un solo origen por respuesta (DA-12, DA-67); días de America/Bogota sobre recibido_en, extremos incluidos, de 1 a 366 días; ciudad opcional. Cuenta los reportes del origen cuya última decisión es aprobar y que tienen una evaluación NeuroCNT cerrada del análisis del score vigente; cada uno cuenta en la prompt_version de esa evaluación. Solo conteos y versiones de catálogo: sin códigos por reporte, identificadores, placas, autores, validadores, coordenadas ni textos. La web calcula los intervalos de Wilson.",
+  "properties": {
+    "ciudad_id": {
+      "anyOf": [
+        {
+          "maxLength": 5,
+          "minLength": 5,
+          "pattern": "^[0-9]{5}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Código DANE de la ciudad filtrada; null sin filtro."
+    },
+    "desde": {
+      "$ref": "#/$defs/dia"
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "hasta": {
+      "$ref": "#/$defs/dia"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado"
+      ],
+      "type": "string"
+    },
+    "por_prompt": {
+      "description": "Una fila por prompt_version presente, sin repetirla. n: aprobados evaluados con esa versión; coincide: la candidata principal (mayor confianza) propone el código confirmado; en_candidatas: el código confirmado aparece en alguna candidata; sin_candidatas: la evaluación no propuso candidatas. coincide ≤ en_candidatas ≤ n − sin_candidatas.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "coincide": {
+            "$ref": "#/$defs/conteo"
+          },
+          "en_candidatas": {
+            "$ref": "#/$defs/conteo"
+          },
+          "n": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "prompt_version": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_.:-]{1,120}$",
+            "type": "string"
+          },
+          "sin_candidatas": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "prompt_version",
+          "n",
+          "coincide",
+          "en_candidatas",
+          "sin_candidatas"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "type": "array"
+    },
+    "universo": {
+      "additionalProperties": false,
+      "description": "aprobados: reportes del origen en el rango cuya última decisión es aprobar; con_evaluacion: cuántos de ellos tienen una evaluación NeuroCNT cerrada; sin_origen: reportes del rango sin score vigente, fuera de los demás conteos.",
+      "properties": {
+        "aprobados": {
+          "$ref": "#/$defs/conteo"
+        },
+        "con_evaluacion": {
+          "$ref": "#/$defs/conteo"
+        },
+        "sin_origen": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "aprobados",
+        "con_evaluacion",
+        "sin_origen"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "origen",
+    "desde",
+    "hasta",
+    "ciudad_id",
+    "generado_en",
+    "universo",
+    "por_prompt"
+  ],
+  "title": "metricas_concordancia_evaluador.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.caso_entrenamiento_v1.CasoEntrenamientoV1': r"""{
+  "$defs": {
+    "clave": {
+      "maxLength": 64,
+      "minLength": 2,
+      "pattern": "^[a-z][a-z0-9_]{1,63}$",
+      "type": "string"
+    },
+    "codigo": {
+      "maxLength": 4,
+      "minLength": 4,
+      "pattern": "^[A-H][.][0-9]{2}$",
+      "type": "string"
+    },
+    "color": {
+      "enum": [
+        "blanco",
+        "negro",
+        "gris",
+        "plateado",
+        "rojo",
+        "azul",
+        "verde",
+        "amarillo",
+        "naranja",
+        "marron",
+        "beige",
+        "dorado",
+        "morado",
+        "otro"
+      ],
+      "type": "string"
+    },
+    "confianza": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "hex64": {
+      "maxLength": 64,
+      "minLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "literal": {
+      "anyOf": [
+        {
+          "maxLength": 1,
+          "minLength": 1,
+          "pattern": "^[a-z]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "marca": {
+      "maxLength": 30,
+      "minLength": 2,
+      "pattern": "^[A-Za-z0-9À-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ .-]{1,29}$",
+      "type": "string"
+    },
+    "nombre_territorial": {
+      "maxLength": 120,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9À-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ .,'()/-]{0,119}$",
+      "type": "string"
+    },
+    "placa": {
+      "maxLength": 6,
+      "minLength": 6,
+      "pattern": "^[A-Z]{3}[0-9]{2}[0-9A-Z]$",
+      "type": "string"
+    },
+    "tipo_vehiculo": {
+      "enum": [
+        "carro",
+        "moto",
+        "taxi",
+        "bus",
+        "camion",
+        "bicicleta",
+        "otro"
+      ],
+      "type": "string"
+    },
+    "valor_catalogo": {
+      "anyOf": [
+        {
+          "maxLength": 60,
+          "minLength": 1,
+          "pattern": "^[a-z0-9_]+$",
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        }
+      ],
+      "description": "Valor de un hecho o de un dato del contexto: texto de catálogo, número o booleano."
+    },
+    "valor_ilegible": {
+      "additionalProperties": false,
+      "properties": {
+        "ilegible": {
+          "const": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ilegible"
+      ],
+      "type": "object"
+    },
+    "valor_placa": {
+      "additionalProperties": false,
+      "properties": {
+        "placa": {
+          "$ref": "#/$defs/placa"
+        }
+      },
+      "required": [
+        "placa"
+      ],
+      "type": "object"
+    },
+    "version_catalogo": {
+      "maxLength": 120,
+      "minLength": 1,
+      "pattern": "^[a-zA-Z0-9_.:-]{1,120}$",
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/caso_entrenamiento.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "$comment": "Completo: fotos y placa obligatorias. Reducido: sin las claves fotos ni placa, sin marca (texto que podría identificar) y sin placa ni marca corregidas en la retroalimentación.",
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "fotos"
+              ]
+            },
+            {
+              "required": [
+                "placa"
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "retroalimentacion": {
+            "items": {
+              "properties": {
+                "valor_corregido": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "placa"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "required": [
+                          "marca"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "vehiculos": {
+            "items": {
+              "properties": {
+                "marca": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "nivel": {
+            "const": "completo"
+          }
+        },
+        "required": [
+          "nivel"
+        ]
+      },
+      "then": {
+        "required": [
+          "fotos",
+          "placa"
+        ]
+      }
+    }
+  ],
+  "description": "Un reporte real en el dataset de entrenamiento: objeto casos/v1/<seudonimo>.json del bucket privado de Cloudflare R2, escrito por python -m qtpillo_worker.exportar_dataset_cli con la materia que entrega public.casos_entrenamiento_pendientes() (lote 144, solo qtpillo_worker) más el seudónimo, el nivel y las fotos. seudonimo = HMAC-SHA256(QTPILLO_DATASET_SAL, reporte_id) en hexadecimal; la sal vive fuera de la base. Nivel completo cuando el aviso aceptado es 2026-10-v4 o posterior y las fotos no están excluidas: lleva las derivadas redactadas (fotos/v1/<seudonimo>/<orden>.jpg) y la placa del OCR y la corregida. Nivel reducido con aviso 2026-09-v3 o anterior, o con las fotos excluidas: sin fotos, sin placa, sin marca y sin texto libre (ni las claves fotos y placa, ni marca en los vehículos, ni placa o marca corregidas en la retroalimentación). En ningún nivel el original, coordenadas, la dirección, el relato, comentarios, el motivo de la decisión, rutas de Storage ni ids reales: los vehículos se nombran por su posición en la lista y el territorio es la ciudad, la comuna y el barrio.",
+  "properties": {
+    "aviso_version": {
+      "description": "Versión del aviso de privacidad que aceptó el reporte (avisos_legales.version).",
+      "maxLength": 40,
+      "minLength": 1,
+      "pattern": "^[0-9]{4}-[0-9]{2}-v[0-9]{1,3}$",
+      "type": "string"
+    },
+    "contexto": {
+      "additionalProperties": false,
+      "description": "Condiciones de la escena calculadas por el sistema (contexto_reporte): posición del sol, día hábil o festivo, código de tiempo de Open-Meteo y tipo de vía de OSM. Sin hora exacta ni nombre de la vía.",
+      "properties": {
+        "es_dia_habil": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "es_festivo": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posicion_sol": {
+          "anyOf": [
+            {
+              "enum": [
+                "dia",
+                "crepusculo",
+                "noche"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tipo_via": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "pattern": "^[a-z_]{1,40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weather_code": {
+          "anyOf": [
+            {
+              "maximum": 99,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "posicion_sol",
+        "es_dia_habil",
+        "es_festivo",
+        "weather_code",
+        "tipo_via"
+      ],
+      "type": "object"
+    },
+    "decision": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "accion": {
+              "enum": [
+                "aprobar",
+                "rechazar",
+                "devolver",
+                "marcar_duplicado"
+              ],
+              "type": "string"
+            },
+            "categoria_motivo": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "evidencia_insuficiente",
+                    "fraude_sospechado",
+                    "no_es_infraccion",
+                    "duplicado",
+                    "datos_incompletos",
+                    "fuera_de_jurisdiccion",
+                    "otro"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "codigo_confirmado": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/codigo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "literal_confirmado": {
+              "$ref": "#/$defs/literal"
+            }
+          },
+          "required": [
+            "accion",
+            "codigo_confirmado",
+            "literal_confirmado",
+            "categoria_motivo"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Última decisión humana sin su motivo ni quién la tomó; null sin decisión."
+    },
+    "fotos": {
+      "description": "Solo en el nivel completo: las derivadas redactadas del reporte (nunca el original), una por evidencia con su orden.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "clave": {
+            "maxLength": 79,
+            "minLength": 79,
+            "pattern": "^fotos/v1/[0-9a-f]{64}/[1-3][.]jpg$",
+            "type": "string"
+          },
+          "orden": {
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sha256": {
+            "$ref": "#/$defs/hex64"
+          }
+        },
+        "required": [
+          "orden",
+          "clave",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "type": "array"
+    },
+    "nivel": {
+      "enum": [
+        "completo",
+        "reducido"
+      ],
+      "type": "string"
+    },
+    "placa": {
+      "additionalProperties": false,
+      "description": "Solo en el nivel completo: la placa del vehículo objetivo leída por el OCR y la corregida por el equipo (vigente; null sin corrección).",
+      "properties": {
+        "corregida": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/valor_placa"
+            },
+            {
+              "$ref": "#/$defs/valor_ilegible"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ocr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/placa"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ocr_confianza": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/confianza"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ocr_legible": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ocr",
+        "ocr_confianza",
+        "ocr_legible",
+        "corregida"
+      ],
+      "type": "object"
+    },
+    "reporte": {
+      "additionalProperties": false,
+      "description": "Lo que declaró el reporte, sin texto libre: tipo de vehículo declarado y procedencia de las fotos.",
+      "properties": {
+        "origen_captura": {
+          "enum": [
+            "live",
+            "galeria",
+            "desconocido"
+          ],
+          "type": "string"
+        },
+        "tipo_vehiculo_declarado": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/tipo_vehiculo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tipo_vehiculo_declarado",
+        "origen_captura"
+      ],
+      "type": "object"
+    },
+    "retroalimentacion": {
+      "description": "Retroalimentaciones vigentes del equipo sin identificar a la persona ni copiar comentarios; el objetivo se nombra por la clave del dato (señal, hecho o dato del reporte) cuando no basta el campo y la fuente.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "campo": {
+            "enum": [
+              "placa",
+              "tipo_vehiculo",
+              "color",
+              "marca",
+              "vehiculo_objetivo",
+              "infraccion",
+              "hecho_visual",
+              "evaluacion_autenticidad",
+              "senal",
+              "contexto",
+              "otro"
+            ],
+            "type": "string"
+          },
+          "clave": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 2,
+                "pattern": "^[a-z][a-z0-9_.]{1,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fuente": {
+            "enum": [
+              "ocr",
+              "analisis",
+              "declarado",
+              "dispositivo",
+              "vlm",
+              "motor_reglas",
+              "neurocnt",
+              "neurocnt_percepcion",
+              "pixelguard",
+              "contexto",
+              "sistema"
+            ],
+            "type": "string"
+          },
+          "valor_corregido": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/valor_placa"
+              },
+              {
+                "$ref": "#/$defs/valor_ilegible"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "tipo": {
+                    "$ref": "#/$defs/tipo_vehiculo"
+                  }
+                },
+                "required": [
+                  "tipo"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "color": {
+                    "$ref": "#/$defs/color"
+                  }
+                },
+                "required": [
+                  "color"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "marca": {
+                    "$ref": "#/$defs/marca"
+                  }
+                },
+                "required": [
+                  "marca"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "El vehículo objetivo correcto, por su posicion en vehiculos.",
+                "properties": {
+                  "vehiculo_posicion": {
+                    "maximum": 20,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "vehiculo_posicion"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "ninguno": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ninguno"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "codigo": {
+                    "$ref": "#/$defs/codigo"
+                  },
+                  "literal": {
+                    "$ref": "#/$defs/literal"
+                  }
+                },
+                "required": [
+                  "codigo",
+                  "literal"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "valor": {
+                    "$ref": "#/$defs/valor_catalogo"
+                  }
+                },
+                "required": [
+                  "valor"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "indeterminado": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "indeterminado"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "autenticidad": {
+                    "enum": [
+                      "autentica",
+                      "manipulada",
+                      "no_determinable"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "autenticidad"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "veredicto": {
+            "enum": [
+              "correcto",
+              "incorrecto",
+              "parcial",
+              "no_evaluable"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "campo",
+          "fuente",
+          "clave",
+          "veredicto",
+          "valor_corregido"
+        ],
+        "type": "object"
+      },
+      "maxItems": 200,
+      "type": "array"
+    },
+    "salidas": {
+      "additionalProperties": false,
+      "description": "Lo que propuso el sistema en el análisis del score vigente.",
+      "properties": {
+        "clasificaciones": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "codigo": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/codigo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "confianza": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/confianza"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fuente": {
+                "enum": [
+                  "vlm",
+                  "motor_reglas",
+                  "neurocnt"
+                ],
+                "type": "string"
+              },
+              "literal": {
+                "$ref": "#/$defs/literal"
+              },
+              "prompt_version": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/version_catalogo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "fuente",
+              "codigo",
+              "literal",
+              "confianza",
+              "prompt_version"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "hechos": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clave": {
+                "maxLength": 60,
+                "minLength": 3,
+                "pattern": "^[a-z][a-z_]*[.][a-z][a-z_]*$",
+                "type": "string"
+              },
+              "confianza": {
+                "$ref": "#/$defs/confianza"
+              },
+              "indeterminado": {
+                "type": "boolean"
+              },
+              "valor": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/valor_catalogo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "clave",
+              "valor",
+              "indeterminado",
+              "confianza"
+            ],
+            "type": "object"
+          },
+          "maxItems": 30,
+          "type": "array"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "banda": {
+                  "enum": [
+                    "descartar",
+                    "revisar",
+                    "aceptar"
+                  ],
+                  "type": "string"
+                },
+                "calibrado": {
+                  "type": "boolean"
+                },
+                "score": {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "score",
+                "banda",
+                "calibrado"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "senales": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clave": {
+                "$ref": "#/$defs/clave"
+              },
+              "evidencia_orden": {
+                "maximum": 3,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "valor": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "evidencia_orden",
+              "clave",
+              "valor"
+            ],
+            "type": "object"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "clasificaciones",
+        "score",
+        "senales",
+        "hechos"
+      ],
+      "type": "object"
+    },
+    "schema_version": {
+      "const": "caso_entrenamiento.v1"
+    },
+    "seudonimo": {
+      "$ref": "#/$defs/hex64"
+    },
+    "territorio": {
+      "additionalProperties": false,
+      "description": "Dónde ocurrió, sin coordenadas ni dirección: código DANE de la ciudad, comuna y barrio de contexto_reporte (null si no se calcularon).",
+      "properties": {
+        "barrio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nombre_territorial"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ciudad_id": {
+          "maxLength": 5,
+          "minLength": 5,
+          "pattern": "^[0-9]{5}$",
+          "type": "string"
+        },
+        "comuna": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nombre_territorial"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ciudad_id",
+        "comuna",
+        "barrio"
+      ],
+      "type": "object"
+    },
+    "vehiculos": {
+      "description": "Vehículos detectados con su caja; posicion (1..n) es el nombre del vehículo dentro del caso. color y marca son los observados por el VLM en la foto (vehiculos_reporte.color_obs y marca_obs); ningún dato registral (RUNT, comparación con la ficha) cabe en el caso.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "bbox": {
+            "description": "[x, y, ancho, alto] normalizado en [0, 1] desde la esquina superior izquierda (detecciones.v1).",
+            "items": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/color"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Color observado por el VLM; null sin observación."
+          },
+          "es_objetivo": {
+            "type": "boolean"
+          },
+          "evidencia_orden": {
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "marca": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/marca"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Marca observada por el VLM; null sin observación."
+          },
+          "posicion": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tipo_vehiculo": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/tipo_vehiculo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "posicion",
+          "evidencia_orden",
+          "es_objetivo",
+          "tipo_vehiculo",
+          "bbox",
+          "color",
+          "marca"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "seudonimo",
+    "nivel",
+    "aviso_version",
+    "territorio",
+    "contexto",
+    "reporte",
+    "vehiculos",
+    "salidas",
+    "retroalimentacion",
+    "decision"
+  ],
+  "title": "caso_entrenamiento.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.manifiesto_entrenamiento_v1.ManifiestoEntrenamientoV1': r"""{
+  "$defs": {
+    "conteo": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/manifiesto_entrenamiento.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 144). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
+  "properties": {
+    "casos": {
+      "description": "Ordenados por clave, sin repetirla.",
+      "items": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "properties": {
+                "fotos": {
+                  "minimum": 1
+                }
+              }
+            },
+            "if": {
+              "properties": {
+                "nivel": {
+                  "const": "reducido"
+                }
+              },
+              "required": [
+                "nivel"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fotos": {
+                  "const": 0
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "clave": {
+            "maxLength": 78,
+            "minLength": 78,
+            "pattern": "^casos/v1/[0-9a-f]{64}[.]json$",
+            "type": "string"
+          },
+          "fotos": {
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nivel": {
+            "enum": [
+              "completo",
+              "reducido"
+            ],
+            "type": "string"
+          },
+          "sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clave",
+          "sha256",
+          "nivel",
+          "fotos"
+        ],
+        "type": "object"
+      },
+      "maxItems": 100000,
+      "type": "array"
+    },
+    "contrato_caso": {
+      "const": "caso_entrenamiento.v1"
+    },
+    "creado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "herramienta_version": {
+      "maxLength": 120,
+      "minLength": 1,
+      "pattern": "^[a-zA-Z0-9_.:/-]{1,120}$",
+      "type": "string"
+    },
+    "huella_sal": {
+      "maxLength": 16,
+      "minLength": 16,
+      "pattern": "^[0-9a-f]{16}$",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "manifiesto_entrenamiento.v1"
+    },
+    "totales": {
+      "additionalProperties": false,
+      "properties": {
+        "casos_con_error": {
+          "$ref": "#/$defs/conteo"
+        },
+        "casos_sin_cambios": {
+          "$ref": "#/$defs/conteo"
+        },
+        "casos_subidos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fotos_borradas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fotos_subidas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "retiros_fotos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "retiros_total": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "casos_subidos",
+        "casos_sin_cambios",
+        "casos_con_error",
+        "fotos_subidas",
+        "fotos_borradas",
+        "retiros_total",
+        "retiros_fotos"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "creado_en",
+    "herramienta_version",
+    "contrato_caso",
+    "huella_sal",
+    "casos",
+    "totales"
+  ],
+  "title": "manifiesto_entrenamiento.v1",
   "type": "object"
 }""",
     'qtpillo_contratos.oauth_transaccion_v1.OauthTransaccionV1': r"""{

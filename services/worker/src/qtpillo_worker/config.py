@@ -485,6 +485,11 @@ def cargar_configuracion_neurocnt_evaluador(
     base_url = env.get("NEUROCNT_EVALUADOR_BASE_URL", "").strip()
     modelo_id = env.get("NEUROCNT_EVALUADOR_MODELO_ID", "").strip()
     api_key = env.get("INNTI_DEV_API_KEY", "").strip()
+    # Deuda documentada (B-06): plazo e intentos del evaluador se leen del entorno, con
+    # los mismos valores que publica `modelos_ia.parametros` de la identidad (timeout_s=60,
+    # max_intentos=2, lote 109). Llevarlos a la fila exige pasar la política por el puerto
+    # puro `ProveedorEvaluacion` en cada evaluación; hasta entonces el entorno manda y la
+    # fila es la referencia. El VLM de capacidades ya toma los suyos de la fila.
     try:
         timeout_s = int(env.get("NEUROCNT_EVALUADOR_TIMEOUT_S", "60"))
         max_intentos = int(env.get("NEUROCNT_EVALUADOR_MAX_INTENTOS", "2"))
@@ -608,6 +613,83 @@ def cargar_configuracion_ocr(
         token=token,
         timeout_ms=timeout_ms,
         confianza_min=confianza_min,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguracionExportacion:
+    """Exportación del dataset de entrenamiento a Cloudflare R2 (DA-92, DA-93).
+
+    Apagada salvo ``QTPILLO_EXPORTACION_HABILITADA=1``: sin la bandera la herramienta sale con 0 sin tocar la base
+    ni R2. Encendida, exige la cuenta, el bucket, el token de objetos (``R2_ACCESS_KEY_ID`` = id del token,
+    ``R2_SECRET_ACCESS_KEY`` = SHA-256 de su valor), la sal del seudónimo y las conexiones del worker. Las formas
+    (cuenta de 32 hex, nombre de bucket, sal ≥ 32 bytes) se validan al construir el cliente y el exportador.
+    ``repr`` solo dice qué está definido, nunca un valor.
+    """
+
+    habilitada: bool = False
+    cuenta_id: str = ""
+    bucket: str = ""
+    r2_id_clave: str = ""
+    r2_secreto: str = ""
+    sal: str = ""
+    limite: int = 200
+    database_url: str = ""
+    supabase_url: str = ""
+    service_role_key: str = ""
+
+    def faltantes_r2(self) -> tuple[str, ...]:
+        """Variables de R2 ausentes (lo único que necesita ``--comprobar``)."""
+        return tuple(nombre for nombre, valor in (
+            ("CLOUDFLARE_ACCOUNT_ID", self.cuenta_id), ("R2_BUCKET", self.bucket),
+            ("R2_ACCESS_KEY_ID", self.r2_id_clave), ("R2_SECRET_ACCESS_KEY", self.r2_secreto),
+        ) if not valor)
+
+    def faltantes(self) -> tuple[str, ...]:
+        """Todas las variables que la exportación encendida necesita y no están."""
+        return self.faltantes_r2() + tuple(nombre for nombre, valor in (
+            ("QTPILLO_DATASET_SAL", self.sal), ("QTPILLO_DATABASE_URL", self.database_url),
+            ("SUPABASE_URL", self.supabase_url), ("SUPABASE_SERVICE_ROLE_KEY", self.service_role_key),
+        ) if not valor)
+
+    def __repr__(self) -> str:
+        return (
+            "ConfiguracionExportacion(habilitada={!r}, bucket={!r}, limite={!r}, cuenta_configurada={!r}, "
+            "credenciales_r2_configuradas={!r}, sal_configurada={!r}, conexiones_configuradas={!r})"
+        ).format(self.habilitada, self.bucket, self.limite, bool(self.cuenta_id),
+                 bool(self.r2_id_clave and self.r2_secreto), bool(self.sal),
+                 bool(self.database_url and self.supabase_url and self.service_role_key))
+
+
+#: Casos por corrida cuando no se indica ``QTPILLO_EXPORTACION_LIMITE`` ni ``--limite`` (parámetro operativo).
+EXPORTACION_LIMITE_DEFECTO = 200
+EXPORTACION_LIMITE_MAXIMO = 5000
+
+
+def validar_limite_exportacion(crudo: object, nombre: str = "QTPILLO_EXPORTACION_LIMITE") -> int:
+    try:
+        limite = int(str(crudo).strip())
+    except (TypeError, ValueError) as exc:
+        raise ConfiguracionInvalida(f"{nombre} inválido") from exc
+    if not 1 <= limite <= EXPORTACION_LIMITE_MAXIMO:
+        raise ConfiguracionInvalida(f"{nombre} debe estar entre 1 y {EXPORTACION_LIMITE_MAXIMO}")
+    return limite
+
+
+def cargar_configuracion_exportacion(env: Mapping[str, str] | None = None) -> ConfiguracionExportacion:
+    """Lee la exportación del entorno. Bandera o límite inválidos → ``ConfiguracionInvalida``; nunca lee la red."""
+    env = os.environ if env is None else env
+    return ConfiguracionExportacion(
+        habilitada=_booleano(env, "QTPILLO_EXPORTACION_HABILITADA"),
+        cuenta_id=env.get("CLOUDFLARE_ACCOUNT_ID", "").strip(),
+        bucket=env.get("R2_BUCKET", "").strip(),
+        r2_id_clave=env.get("R2_ACCESS_KEY_ID", "").strip(),
+        r2_secreto=env.get("R2_SECRET_ACCESS_KEY", "").strip(),
+        sal=env.get("QTPILLO_DATASET_SAL", "").strip(),
+        limite=validar_limite_exportacion(env.get("QTPILLO_EXPORTACION_LIMITE", str(EXPORTACION_LIMITE_DEFECTO))),
+        database_url=env.get("QTPILLO_DATABASE_URL", "").strip(),
+        supabase_url=env.get("SUPABASE_URL", "").strip().rstrip("/"),
+        service_role_key=env.get("SUPABASE_SERVICE_ROLE_KEY", "").strip(),
     )
 
 

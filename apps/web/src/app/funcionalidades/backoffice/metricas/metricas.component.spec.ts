@@ -2,8 +2,10 @@ import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import metasValidas from '@contratos/examples/metas_reto.v1.valido.json';
+import concordanciaValida from '@contratos/examples/metricas_concordancia_evaluador.v1.valido.json';
 import continuaValida from '@contratos/examples/metricas_evaluacion_continua.v1.valido.json';
 import operacionValida from '@contratos/examples/metricas_operacion.v1.valido.json';
+import retroValida from '@contratos/examples/metricas_retroalimentacion.v1.valido.json';
 import usoValido from '@contratos/examples/metricas_uso.v1.valido.json';
 import type { MetasRetoV1 } from '@contratos/generated/ts/metas_reto.v1';
 import { provideEchartsCore } from 'ngx-echarts';
@@ -14,6 +16,7 @@ import { SalidaSesionService } from '../../captura/servicios/salida-sesion.servi
 import { GEOJSON_COMUNAS, mapaComunas } from '../mapa/territorial/mapa-territorial.fixtures';
 import { PUERTO_MAPA_TERRITORIAL } from '../mapa/territorial/puerto-mapa-territorial';
 import { EvaluacionService } from './evaluacion/evaluacion.service';
+import { MetricasPersonalService } from './evaluacion/personal.service';
 import { IMPACTO } from './impacto/impacto.fixtures';
 import { ImpactoService } from './impacto/impacto.service';
 import { SOMBRA_COMPLETA } from './evaluacion/sombra.fixtures';
@@ -165,6 +168,7 @@ async function montar(
     ...parcialEvaluacion,
   };
   const uso = { cargar: vi.fn(async () => usoValido.value) };
+  const personal = { retroalimentacion: vi.fn(async () => retroValida.value), concordancia: vi.fn(async () => concordanciaValida.value) };
   const impacto = { cargar: vi.fn(async (f: { origen: 'real' | 'simulado' }) => ({ ...IMPACTO, origen: f.origen })), descripciones: vi.fn(async () => new Map<string, string>()) };
   const territorial = { geojson: vi.fn(async () => GEOJSON_COMUNAS), agregados: vi.fn(async () => mapaComunas()), detalle: vi.fn(), codigos: vi.fn(async () => []) };
   const usuario = signal({ id: 'u1' });
@@ -181,6 +185,7 @@ async function montar(
       { provide: OperacionService, useValue: operacion },
       { provide: UsoService, useValue: uso },
       { provide: EvaluacionService, useValue: evaluacion },
+      { provide: MetricasPersonalService, useValue: personal },
       { provide: ImpactoService, useValue: impacto },
       { provide: PUERTO_MAPA_TERRITORIAL, useValue: territorial },
     ],
@@ -204,7 +209,7 @@ async function montar(
     await sinEsqueleto();
   };
   await sinEsqueleto();
-  return { fixture, raiz, servicio, operacion, uso, impacto, territorial, evaluacion, porTestid, todos, elegir, pulsar, sinEsqueleto, tick };
+  return { fixture, raiz, servicio, operacion, uso, impacto, territorial, evaluacion, personal, porTestid, todos, elegir, pulsar, sinEsqueleto, tick };
 }
 
 /** Paneles de pestaña visibles (fuera de un contenedor `hidden`). */
@@ -351,11 +356,46 @@ const DIAS_90 = (() => {
   return { desde: sumarDias(hasta, -89), hasta };
 })();
 
+describe('MetricasComponent — Evaluación: según el personal y concordancia', () => {
+  it('«Según el personal» se pide solo al abrirla, con el filtro vigente, declara el sesgo y muestra la precisión con IC', async () => {
+    const { personal, pulsar, porTestid, elegir } = await montar();
+    expect(personal.retroalimentacion).not.toHaveBeenCalled();
+    expect(personal.concordancia).not.toHaveBeenCalled();
+    await pulsar('tab-metricas-personal');
+    expect(personal.retroalimentacion).toHaveBeenCalledWith({ origen: 'real', rango: DIAS_90, ciudadId: null });
+    expect(porTestid('met-retro')?.dataset['origen']).toBe('real');
+    expect(porTestid('met-retro-sesgo')?.textContent).toContain('no son la exactitud global');
+    expect(porTestid('met-retro-precision')?.textContent).toContain('31 de 39');
+    expect(porTestid('met-retro-n-pequeno')).not.toBeNull();
+    await elegir('ev-selector-origen', 'simulado');
+    expect(personal.retroalimentacion).toHaveBeenLastCalledWith({ origen: 'simulado', rango: DIAS_90, ciudadId: null });
+    expect(personal.concordancia).not.toHaveBeenCalled();
+  });
+
+  it('Producción muestra la concordancia por versión del prompt; un error no oculta el resto', async () => {
+    const { personal, pulsar, porTestid, tick } = await montar();
+    await pulsar('tab-metricas-produccion');
+    expect(personal.concordancia).toHaveBeenCalledWith({ origen: 'real', rango: DIAS_90, ciudadId: null });
+    await esperarA(() => porTestid('met-concordancia-tabla') !== null, tick, 5_000);
+    expect(porTestid('met-concordancia-tabla')?.textContent).toContain('neurocnt-evaluacion.v3');
+    expect(porTestid('panel-produccion')).not.toBeNull();
+  });
+
+  it('sin la función: MET-NO-DISPONIBLE a la vista', async () => {
+    const { personal, pulsar, porTestid } = await montar();
+    personal.retroalimentacion.mockImplementationOnce(async () => {
+      throw new ErrorMetricas('MET-NO-DISPONIBLE', 'no disponible');
+    });
+    await pulsar('tab-metricas-personal');
+    expect(porTestid('met-retro-error')?.textContent).toContain('MET-NO-DISPONIBLE');
+  });
+});
+
 describe('MetricasComponent — Evaluación: contenedor y Resumen', () => {
   it('subpestañas en orden, Resumen por defecto y sus lecturas en paralelo: benchmark, sombra, producción de 90 días, vistas en vivo y metas', async () => {
     const { raiz, servicio, evaluacion, operacion, porTestid } = await montar();
     const pestanas = [...raiz.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Secciones de la evaluación"] [role="tab"]')];
-    expect(pestanas.map((p) => p.textContent?.trim())).toEqual(['Resumen', 'Producción', 'Detectores en sombra', 'Benchmark', 'Evolución', 'En vivo']);
+    expect(pestanas.map((p) => p.textContent?.trim())).toEqual(['Resumen', 'Producción', 'Según el personal', 'Detectores en sombra', 'Benchmark', 'Evolución', 'En vivo']);
     expect(porTestid('tab-metricas-resumen')?.getAttribute('aria-selected')).toBe('true');
     expect(evaluacion.benchmark).toHaveBeenCalledWith({ origen: 'real', particion: 'test' });
     expect(evaluacion.sombra).toHaveBeenCalledWith({ origen: 'real', particion: 'test' });

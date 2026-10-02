@@ -20,11 +20,19 @@ export const MAX_CLIPS_DIA = MAX_SESIONES_DIA * MAX_CLIPS_SESION;
 
 const CLAVE_PRUEBA = '__vigilancia_sonda__';
 
-/** Subconjunto de `Storage` que usan los contadores; permite doblarlo en las pruebas. */
+/**
+ * Subconjunto de `Storage` que usan los contadores; permite doblarlo en las pruebas. `removeItem`, `key` y `length`
+ * (opcionales) dejan quitar la sonda y los contadores de otros días: el dispositivo guarda solo el conteo de hoy.
+ */
 export interface AlmacenVigilancia {
   getItem(clave: string): string | null;
   setItem(clave: string, valor: string): void;
+  removeItem?(clave: string): void;
+  key?(indice: number): string | null;
+  readonly length?: number;
 }
+
+const PREFIJOS_DIA = ['qtpillo.vigilancia.sesiones.', 'qtpillo.vigilancia.clips.'] as const;
 
 export interface ContadoresVigilancia {
   readonly sesiones: number;
@@ -52,6 +60,7 @@ export function almacenDisponible(almacen: AlmacenVigilancia): boolean {
   try {
     almacen.setItem(CLAVE_PRUEBA, '1');
     almacen.getItem(CLAVE_PRUEBA);
+    almacen.removeItem?.(CLAVE_PRUEBA);
     return true;
   } catch {
     return false;
@@ -91,6 +100,23 @@ function escribir(almacen: AlmacenVigilancia, clave: string, valor: number): voi
     almacen.setItem(clave, String(valor));
   } catch {
     /* degradación silenciosa: la sesión sigue, el contador queda en memoria */
+  }
+  quitarOtrosDias(almacen, clave);
+}
+
+/** Quita los contadores de vigilancia de días distintos al de `vigente` (cambió la fecha: el de ayer ya no cuenta). */
+export function quitarOtrosDias(almacen: AlmacenVigilancia, vigente: string): void {
+  const dia = vigente.slice(vigente.lastIndexOf('.') + 1);
+  try {
+    if (!almacen.removeItem || !almacen.key || typeof almacen.length !== 'number') return;
+    const viejas: string[] = [];
+    for (let i = 0; i < almacen.length; i++) {
+      const clave = almacen.key(i);
+      if (clave && PREFIJOS_DIA.some((p) => clave.startsWith(p)) && !clave.endsWith(`.${dia}`)) viejas.push(clave);
+    }
+    for (const clave of viejas) almacen.removeItem(clave);
+  } catch {
+    /* sin acceso al almacenamiento: no hay nada que quitar */
   }
 }
 

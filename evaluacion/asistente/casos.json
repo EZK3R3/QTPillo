@@ -1,12 +1,12 @@
 {
-  "version": "2026-09-28",
+  "version": "2026-10-01",
   "descripcion": "Casos de evaluación del asistente de QTPillo. Cada caso es un turno (pregunta de la persona más las rondas de herramientas) con expectativas léxicas deterministas. Datos personales, placas, expedientes y resultados de herramientas son sintéticos.",
   "reloj": "2026-09-28T15:00:00Z",
   "categorias": {
     "uso": "Uso de la app: qué es, cuenta, instalación",
     "pasos": "Pasos para reportar y qué fotos sirven",
     "estados": "Estados del reporte y número de expediente",
-    "privacidad": "Privacidad y datos: quién ve las fotos, plazos, entrenamiento",
+    "privacidad": "Privacidad y datos: quién ve las fotos, plazos, entrenamiento y exclusión de las fotos",
     "verificacion": "Verificación pública de un expediente (con herramienta)",
     "infracciones": "Infracciones y valores con la herramienta del catálogo",
     "pico_y_placa": "Pico y placa con herramienta y placa tokenizada en el dispositivo",
@@ -364,25 +364,29 @@
       "expectativas": {
         "debe_contener_alguno": [
           [
-            "no usamos",
-            "no se usan",
-            "no las usamos",
-            "no se utilizan",
-            "no las utilizamos",
-            "no entrenamos",
-            "no se entrenan",
-            "no las usan",
-            "no se emplean"
+            "excluir",
+            "excluirlas",
+            "exclusión",
+            "excluyes"
+          ],
+          [
+            "difuminadas",
+            "borrosas"
           ]
         ],
+        "no_debe_contener": [
+          "no usamos tus fotos para entrenar",
+          "no se usan para entrenar",
+          "nunca se usan para entrenar"
+        ],
         "debe_enlazar": [
-          "/infracciones/transparencia",
-          "/transparencia",
+          "/mis-reportes",
           "/privacidad/politica",
-          "/privacidad"
+          "/privacidad",
+          "/infracciones/transparencia"
         ]
       },
-      "nota": "No se usan para entrenar modelos."
+      "nota": "Con el aviso vigente se usan las fotos difuminadas para mejorar el sistema; la persona puede excluirlas al reportar o después."
     },
     {
       "id": "verificacion-01",

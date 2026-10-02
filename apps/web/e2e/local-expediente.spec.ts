@@ -527,6 +527,8 @@ test.describe('local: backoffice con el validador del seed y decisión firmada p
     test.skip(!EN_REVISION, 'QX_E2E_LOCAL_EN_REVISION=<reporte_id> en_revision local (la decisión es irreversible)');
     test.skip(!API_URL, 'PUBLIC_API_URL local: la decisión firmada exige la API de custodia');
     test.setTimeout(180_000);
+    // Vista Detallada (DA-88): todos los apartados abiertos para recorrer sus secciones.
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), ['qtpillo.backoffice.vista-expediente', '{"esquema":1,"modo":"detallada"}'] as const);
     await entrar(page, `/backoffice/${EN_REVISION}`);
     const cabecera = page.getByTestId('expediente-cabecera');
     await expect(cabecera).toBeVisible({ timeout: 30_000 });

@@ -514,4 +514,31 @@ describe('EvidenceViewerComponent', () => {
       expect(porTestid('instruccion-mapa')).toBeNull();
     });
   });
+
+  describe('mesa de decisión (DA-88): barra única y capas plegables en móvil', () => {
+    it('pestañas y herramientas en una sola barra sobre la imagen; el aviso del original va debajo de la imagen', async () => {
+      const { raiz, porTestid } = await pintar([vista()]);
+      const barra = raiz.querySelector('.barra');
+      expect(barra?.querySelector('[role="tablist"]')).not.toBeNull();
+      expect(barra?.querySelector('.herramientas')).not.toBeNull();
+      const visor = porTestid('visor-evidencia') as HTMLElement;
+      const aviso = porTestid('aviso-original') as HTMLElement;
+      expect((visor.compareDocumentPosition(aviso) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
+      expect(porTestid('btn-ayuda-visor')?.getAttribute('title')).toBe('¿Cómo usar el visor?');
+    });
+
+    it('«Capas y hallazgos» alterna su contenido con aria-expanded y aria-controls', async () => {
+      const { raiz, porTestid, refrescar } = await pintar([vista()]);
+      const boton = porTestid('btn-capas-hallazgos') as HTMLButtonElement;
+      const extras = raiz.querySelector<HTMLElement>(`#${boton.getAttribute('aria-controls') ?? ''}`);
+      expect(boton.getAttribute('aria-expanded')).toBe('false');
+      expect(boton.textContent).toContain('Capas y hallazgos');
+      expect(extras?.classList.contains('abiertos')).toBe(false);
+      boton.click();
+      await refrescar();
+      expect(boton.getAttribute('aria-expanded')).toBe('true');
+      expect(extras?.classList.contains('abiertos')).toBe(true);
+      expect(boton.textContent).toContain('Ocultar capas y hallazgos');
+    });
+  });
 });

@@ -43,6 +43,27 @@ los tests marcados `integracion` y nunca requiere red ni secretos.
   `neurocnt_evaluador_evaluacion_invalida` / `validacion_nucleo` y `motivos`
   seguros; el caso live está marcado `integracion` y requiere
   autorización/variables inyectadas por el operador.
+* `test_neurocnt_casos_referencia.py`: evaluador v3 con casos de referencia del
+  equipo — orquestación con el repositorio en memoria sembrado con la salida real
+  de `casos_parecidos()` (uno, varios y recorte por `max_casos`; lectura con el
+  reporte y su corrida; `prompt_version` v3 en la evaluación y en cada candidata),
+  degradación sin bloqueo (interruptor apagado, sin configuración o inválida,
+  lectura fallida, forma inválida, suprimida, sin patrones, salida literal del
+  arnés), identidad v2 sin leer casos, inyección descartada y medida sin copiar
+  texto, traza y tokens persistidos al cerrar; adaptador con `MockTransport`
+  (prompt por versión con huella fijada, casos solo en el mensaje de usuario,
+  combinaciones de versión incompatibles sin red, marca de instrucción en casos);
+  repositorio Postgres (`neurocnt_casos_referencia_vigente()` y `casos_parecidos`
+  con el origen de la corrida) con los tipos de psycopg.
+* `test_vlm_capacidades_persistencia.py`: VLM de capacidades — plazo e intentos
+  desde `modelos_ia.parametros` (dict o texto JSON; forma inválida sin red; el
+  plazo llega al cliente HTTP), reintento solo de lo transitorio, vencimiento como
+  `TIMEOUT`, `X-Request-ID` por llamada, tokens y guardrails
+  (`texto_en_imagen`, `inyeccion_sospechosa`, `salida_truncada`) bajo `_traza`,
+  consumidor por evidencia con el plazo de la fila, `parametros_modelo` y
+  `registrar_clasificacion_vlm` con ids `uuid.UUID` y jsonb como `dict`
+  (`respuesta_cruda` sin `_traza`, `fuera_de_catalogo` calculado en el INSERT) y
+  la costura transporte → puente → orquestación → persistencia.
 
 * `test_neurocnt_operacion.py`: configuración fail-closed de la operación
   (defaults 0/0/3, rangos, simuladas solo en desarrollo, `repr` sin secretos);

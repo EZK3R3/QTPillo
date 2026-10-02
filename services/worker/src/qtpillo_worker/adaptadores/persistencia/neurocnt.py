@@ -419,6 +419,38 @@ class RepositorioNeuroCNTPostgres:
             "aviso_version": fila.get("aviso_version"),
         }
 
+    def casos_referencia_configuracion(self) -> dict[str, Any] | None:
+        """Interruptor publicado de los casos de referencia (`neurocnt_casos_referencia.v1`).
+
+        Lo lee la función de la base solo para `qtpillo_worker` (lote `neurocnt_casos_referencia`); `None` si no hay
+        configuración publicada. Apagarlo en `configuraciones` vuelve a la solicitud sin
+        apartado en la corrida siguiente, sin redespliegue.
+        """
+        with self._fase("neurocnt_casos_referencia_configuracion") as cur:
+            self._ejecutar(cur, "select public.neurocnt_casos_referencia_vigente()", ())
+            fetchone = getattr(cur, "fetchone", None)
+            fila = fetchone() if callable(fetchone) else None
+        return _jsonb_objeto(fila[0] if fila else None)
+
+    def casos_parecidos(self, reporte_id: str, analisis_id: str) -> dict[str, Any] | None:
+        """Patrones agregados del equipo para el reporte (`casos_parecidos.v1`, lote `casos_parecidos`).
+
+        El universo es el del origen de la corrida (real o simulado, DA-67): un análisis
+        simulado nunca recibe antecedentes reales. Sin la fila del análisis no se asume
+        ningún origen: no se consulta y devuelve ``None`` (la evaluación sigue sin el
+        apartado). La base agrega por firma estructurada con k mínimo y no devuelve ids,
+        placas, fechas, textos ni coordenadas.
+        """
+        with self._fase("neurocnt_casos_parecidos") as cur:
+            self._ejecutar(cur, """
+                select public.casos_parecidos(a.reporte_id, a.origen_dato)
+                  from public.analisis a
+                 where a.id = %s::uuid and a.reporte_id = %s::uuid
+            """, (analisis_id, reporte_id))
+            fetchone = getattr(cur, "fetchone", None)
+            fila = fetchone() if callable(fetchone) else None
+        return _jsonb_objeto(fila[0] if fila else None)
+
     def extraccion_confirmada(
         self, ejecucion_id: str, *, paso_clave: str = "principal",
     ) -> dict[str, Any] | None:
@@ -710,6 +742,18 @@ class RepositorioNeuroCNTPostgres:
     @staticmethod
     def _ejecutar(cur: Any, sql: str, params: tuple[Any, ...]) -> None:
         cur.execute(sql, params)
+
+
+def _jsonb_objeto(valor: Any) -> dict[str, Any] | None:
+    """Objeto `jsonb` como lo entrega psycopg (`dict`) o como texto JSON; `None` en otro caso."""
+    if isinstance(valor, (bytes, bytearray)):
+        valor = bytes(valor).decode("utf-8", errors="replace")
+    if isinstance(valor, str):
+        try:
+            valor = json.loads(valor)
+        except ValueError:
+            return None
+    return dict(valor) if isinstance(valor, dict) else None
 
 
 def _fila_cursor(cur: Any) -> dict[str, Any] | None:
@@ -1037,6 +1081,30 @@ class RepositorioNeuroCNTMemoria:
     def relato_autorizado(self, reporte_id: str) -> dict[str, Any]:
         return dict(self._relato)
 
+    def sembrar_casos_referencia(
+        self, *, configuracion: dict[str, Any] | BaseException | None = None,
+        casos: dict[str, Any] | BaseException | None = None,
+    ) -> None:
+        """Interruptor y patrones del equipo; una excepción sembrada se lanza al leer."""
+        self._casos_configuracion = configuracion
+        self._casos_parecidos = casos
+        self.lecturas_casos: list[tuple[str, str]] = []
+
+    def casos_referencia_configuracion(self) -> dict[str, Any] | None:
+        valor = getattr(self, "_casos_configuracion", None)
+        if isinstance(valor, BaseException):
+            raise valor
+        return None if valor is None else json.loads(json.dumps(valor))
+
+    def casos_parecidos(self, reporte_id: str, analisis_id: str) -> dict[str, Any] | None:
+        lecturas = getattr(self, "lecturas_casos", None)
+        if lecturas is not None:
+            lecturas.append((reporte_id, analisis_id))
+        valor = getattr(self, "_casos_parecidos", None)
+        if isinstance(valor, BaseException):
+            raise valor
+        return None if valor is None else json.loads(json.dumps(valor))
+
     def extraccion_confirmada(
         self, ejecucion_id: str, *, paso_clave: str = "principal",
     ) -> dict[str, Any] | None:
@@ -1180,6 +1248,8 @@ class RepositorioNeuroCNTMemoria:
                 raise ErrorClasificado("neurocnt_paso_ya_confirmado", "persistencia", False)
             self.evaluaciones[evaluacion_id] = {
                 "id": evaluacion_id, "ejecucion_id": ejecucion_id,
+                "modelo_id": modelo_id, "prompt_version": prompt_version,
+                "schema_version": schema_version,
                 "paso_clave": paso_clave, "estado": "en_proceso",
                 "entrada_canonica": dict(entrada_canonica), "respuesta_canonica": None,
                 "hechos_ids": [], "consultas_ids": [],
@@ -1205,6 +1275,7 @@ class RepositorioNeuroCNTMemoria:
                 clasificacion_id = str(uuid4())
                 self.clasificaciones.append({
                     "id": clasificacion_id, "ejecucion_id": ejecucion_id,
+                    "prompt_version": evaluacion.get("prompt_version"),
                     "analisis_id": analisis_id, "reporte_id": reporte_id,
                     "codigo": candidata["codigo"], "literal": candidata.get("literal"),
                     "confianza": float(candidata["confianza"]),
@@ -1215,6 +1286,10 @@ class RepositorioNeuroCNTMemoria:
                 ids.append(clasificacion_id)
             evaluacion["estado"] = estado
             evaluacion["respuesta_canonica"] = dict(respuesta_canonica)
+            evaluacion["traza_id"] = traza_id
+            evaluacion["tokens_entrada"] = tokens_entrada
+            evaluacion["tokens_salida"] = tokens_salida
+            evaluacion["costo_usd"] = costo_usd
             evaluacion["finalizado_en"] = self._ahora()
             return ids
 

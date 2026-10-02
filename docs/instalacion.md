@@ -1,6 +1,6 @@
 # Instalación y verificación
 
-Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto; cómo instalar y probar la aplicación web (§6); cómo arrancar la API de custodia y el simulador en local (§7); y dónde está el despliegue de producción (§10).
+Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto; cómo instalar y probar la aplicación web (§6); cómo arrancar la API de custodia y el simulador en local (§7); dónde está el despliegue de producción (§10); y cómo se configura el bucket de Cloudflare R2 del dataset de entrenamiento y se enciende su exportación (§11).
 
 ## 0. Requisitos
 
@@ -48,12 +48,13 @@ Los valores con secretos viven fuera de git, en un único directorio: `QTPILLO_E
 | `.env.worker.local` | `QTPILLO_WORKER_ID`, `QTPILLO_ENTORNO`, `DINOV2_MODELO_DIR`, `MODELOS_DIR`, rutas de NeuralMask (EgoBlur) y CAT-Net, banderas `NEUROCNT_*`, tiempos `WORKER_*` (sin secretos) | worker |
 | `.env.mcp.local` | variables `QTPILLO_MCP_*` (opcional) | MCP |
 | `.env.smtp.local` | SMTP propio de Auth (Resend): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (la API key de envío, secreto), `SMTP_REMITENTE` y `SMTP_NOMBRE` | `infra/supabase-remoto/configurar_auth.py`, con el perfil `auth` (§4.2) |
+| `.env.cloudflare.local` | Cloudflare R2 del dataset: `CLOUDFLARE_API_TOKEN` (token de cuenta, secreto), `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET`, `R2_LOCATION_HINT`, `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` (token de objetos del worker, secreto) y `QTPILLO_DATASET_SAL` (secreto) | `infra/cloudflare-r2/configurar_r2.py` con el perfil `cloudflare`; el perfil `worker` toma de aquí todo salvo `CLOUDFLARE_API_TOKEN` (§11) |
 | `.env.web-e2e.local` | usuarios `E2E_*` de prueba | e2e de `apps/web` |
 
 `scripts/entorno.sh` es el único cargador: no ejecuta el contenido de los archivos, tolera CRLF, comillas y `export`, respeta lo que ya define el proceso y nunca imprime valores. `${NOMBRE}` toma el valor ya definido, como en `.env.example` (`${MODELOS_DIR}/…`); entre comillas simples o sin definir queda literal.
 
 ```bash
-source scripts/entorno.sh worker          # deploy | remoto | api | mcp | simulador | worker | e2e | auth | todo
+source scripts/entorno.sh worker          # deploy | remoto | api | mcp | simulador | worker | e2e | auth | cloudflare | todo
 pnpm entorno:comprobar worker             # presentes y faltantes por perfil, con el archivo de origen, sin valores
 pnpm worker:egoblur:instalar              # EgoBlur Gen2 desde los zip oficiales descargados (runtime, pesos verificados y smoke)
 pnpm worker:local:preflight               # comprueba todo una vez sin tocar la cola (0 listo, 1 no listo)
@@ -61,7 +62,7 @@ pnpm worker:local                         # worker con el perfil worker (bash sc
 QTPILLO_ENV_DIR=<otro directorio> pnpm entorno:comprobar api   # con la configuración en otra carpeta
 ```
 
-El perfil `worker` deriva `QTPILLO_DATABASE_URL` de `SUPABASE_DB_URL` y, sin valor explícito, usa `QTPILLO_WORKER_ID=worker-local-<equipo>`, `QTPILLO_ENTORNO=desarrollo` y `DINOV2_MODELO_DIR=~/.qtpillo/modelos/dinov2-base`; los perfiles `api` y `mcp` fijan `QTPILLO_SUPABASE_REFS_PERMITIDOS` al `SUPABASE_PROJECT_REF`. El perfil `auth` carga los seis `SMTP_*` de `.env.smtp.local` y solo `SUPABASE_PROJECT_REF` y `SUPABASE_ACCESS_TOKEN` de `.env.supabase-deploy.local`, y no deduce `QTPILLO_SUPABASE_REFS_PERMITIDOS` del ref cargado: la guarda de `configurar_auth.py` usa su lista (por defecto, solo el proyecto del reto). Los modelos y la clave privada de firma viven en `~/.qtpillo/` (fuera del repo). Una copia de configuración recibida de otra persona se incorpora a estos archivos y el original se guarda fuera del repositorio; `/variables/`, `/variables.zip` y `__MACOSX/` están ignorados para que nunca se suban por error.
+El perfil `worker` deriva `QTPILLO_DATABASE_URL` de `SUPABASE_DB_URL` y, sin valor explícito, usa `QTPILLO_WORKER_ID=worker-local-<equipo>`, `QTPILLO_ENTORNO=desarrollo` y `DINOV2_MODELO_DIR=~/.qtpillo/modelos/dinov2-base`; los perfiles `api` y `mcp` fijan `QTPILLO_SUPABASE_REFS_PERMITIDOS` al `SUPABASE_PROJECT_REF`. El perfil `auth` carga los seis `SMTP_*` de `.env.smtp.local` y solo `SUPABASE_PROJECT_REF` y `SUPABASE_ACCESS_TOKEN` de `.env.supabase-deploy.local`, y no deduce `QTPILLO_SUPABASE_REFS_PERMITIDOS` del ref cargado: la guarda de `configurar_auth.py` usa su lista (por defecto, solo el proyecto del reto). El perfil `cloudflare` carga `.env.cloudflare.local` entero y exige `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` y `R2_BUCKET`; el perfil `worker` toma de ese archivo solo `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y `QTPILLO_DATASET_SAL`, nunca el token de cuenta. Los modelos y la clave privada de firma viven en `~/.qtpillo/` (fuera del repo). Una copia de configuración recibida de otra persona se incorpora a estos archivos y el original se guarda fuera del repositorio; `/variables/`, `/variables.zip` y `__MACOSX/` están ignorados para que nunca se suban por error.
 
 En Windows, `pnpm verify` necesita además el ejecutable `uv.exe` en el PATH: la suite del worker (`services/worker/tests/test_runtime.py`) lanza `uv run` como proceso, y `python -m uv` no basta para eso. Si `uv --version` no responde después de `pip install`, `pip` lo dejó en la carpeta Scripts de Python del usuario (`%APPDATA%\Python\Python313\Scripts`; la imprime `python -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))"`): anteponerla al PATH de la sesión, `export PATH="$APPDATA/Python/Python313/Scripts:$PATH"` en Git Bash o `$env:Path = "$env:APPDATA\Python\Python313\Scripts;$env:Path"` en PowerShell.
 
@@ -614,3 +615,36 @@ Cuando un lote cambia la firma o el contrato de una función que el código nuev
 Entre los dos pasos, el código anterior sigue funcionando con estas excepciones, que duran lo que tarda el despliegue: el worker anterior llama a la cola sin `p_worker_id` ni `p_intento` y conserva su comportamiento; el MCP anterior llama a `mcp_oauth_rotar_refresh` con la firma retirada, así que un refresh de OpenCode falla y la persona vuelve a autorizar, y sus decisiones con confirmación quedan bloqueadas (fallo cerrado); la consola de integración anterior filtra `auditoria_log` por `actor_id`, columna que `authenticated` ya no lee, y su listado falla hasta desplegar la web. Al revés (código nuevo sobre la base anterior), el worker llamaría a `liberar_analisis` y a la cola con parámetros que no existen y el MCP no podría rotar refresh.
 
 El lote 132 (`20261011000700_132_avisos_salientes_endurecimiento`) es la excepción: va **después** del código. Cambia las firmas de `registrar_intento`, `marcar_resultado` y `registrar_intervencion_manual` (reciben el reclamo) y añade `reclamar_avisos`, `reclamar_aviso`, `liberar_reclamo_aviso` y `aviso_purgado` (DA-87). Primero se despliegan la API y el worker; sin las funciones de reclamo, la entrega falla cerrada: ni la API en línea ni el worker publican un aviso, que sigue pendiente. En cuanto termina el despliegue se aplica el lote 132 (§4.1) y la API y el worker empiezan a reclamar y entregar los pendientes.
+
+## 11. Cloudflare R2: dataset de entrenamiento
+
+El dataset de entrenamiento (DA-92, DA-93) vive en el bucket privado `qtpillo-dataset` de la cuenta de Cloudflare del reto. Estado deseado, vía principal con el MCP oficial y reproducción con `configurar_r2.py` en [`infra/cloudflare-r2`](../infra/cloudflare-r2/README.md); exportador en [`services/worker`](../services/worker/README.md) («Exportación del dataset de entrenamiento»); tarea programada en [`infra/despliegue`](../infra/despliegue/README.md).
+
+**Bucket.** Lo crea y configura el MCP oficial con OAuth (`cloudflare-bindings` y `cloudflare-api`). Para comprobarlo, o para reproducirlo sin el MCP, con un token de cuenta «Workers R2 Storage Write» en `.env.cloudflare.local`:
+
+```bash
+bash scripts/entorno.sh --comprobar cloudflare
+source scripts/entorno.sh cloudflare
+python -m uv run --frozen python infra/cloudflare-r2/configurar_r2.py --dry-run   # «sin cambios» contra el bucket configurado
+python -m uv run --frozen python infra/cloudflare-r2/configurar_r2.py             # solo si el dry-run propone cambios
+```
+
+**Token de objetos del worker.** En el panel (R2 object storage → API Tokens → Create Account API token) con «Object Read & Write» limitado a `qtpillo-dataset`; el panel muestra una sola vez el Access Key ID (el identificador del token) y el Secret Access Key (el SHA-256 de su valor). Van a `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` de `.env.cloudflare.local` y del entorno del worker en Dokploy, junto con `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET` y una `QTPILLO_DATASET_SAL` de al menos 32 bytes (`python -c "import secrets; print(secrets.token_hex(32))"`) que no se vuelve a cambiar.
+
+**Exportación en local.** Necesita además las variables del perfil `worker` (conexión como `qtpillo_worker` y la clave de servicio, solo para descargar la derivada redactada) y que la base tenga los lotes 118 y 119:
+
+```bash
+source scripts/entorno.sh worker
+python -m uv run --frozen python -m qtpillo_worker.exportar_dataset_cli --comprobar                 # PUT, HEAD y DELETE en comprobaciones/; no exige la bandera
+QTPILLO_EXPORTACION_HABILITADA=1 python -m uv run --frozen python -m qtpillo_worker.exportar_dataset_cli --dry-run   # solo lee la base
+QTPILLO_EXPORTACION_HABILITADA=1 python -m uv run --frozen python -m qtpillo_worker.exportar_dataset_cli             # exporta y aplica los retiros
+```
+
+Sin `QTPILLO_EXPORTACION_HABILITADA=1` la herramienta sale con 0 («desactivada») sin tocar la base ni R2. Códigos: 0 hecho, sin trabajo, desactivada o dry-run sin hallazgos; 1 fallo remoto o casos sin exportar; 2 configuración (nombra la variable, nunca su valor).
+
+**Pruebas sin red.**
+
+```bash
+python -m uv run --frozen python -m pytest --import-mode=prepend -m "not integracion" services/worker/tests/test_sigv4_r2.py services/worker/tests/test_cliente_r2.py services/worker/tests/test_exportacion_entrenamiento.py services/worker/tests/test_exportar_dataset_cli.py -q
+python -m uv run --frozen python -m pytest --import-mode=importlib infra/cloudflare-r2/tests scripts/test_entorno.py -q
+```

@@ -181,6 +181,52 @@ def _propuesta_vlm_valida(propuesta: Any) -> bool:
     return True
 
 
+#: Clave reservada con los metadatos del transporte VLM (``vlm_innti.CLAVE_METADATOS_TRANSPORTE``).
+_CLAVE_METADATOS_VLM = "_traza"
+#: Guardrails que el transporte puede afirmar; ``fuera_de_catalogo`` lo decide la base.
+_GUARDRAILS_TRANSPORTE_VLM = ("texto_en_imagen", "inyeccion_sospechosa", "salida_truncada")
+_TRAZA_VLM_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
+
+
+def _entero_no_negativo(valor: Any) -> int | None:
+    if isinstance(valor, bool) or not isinstance(valor, int) or valor < 0:
+        return None
+    return valor
+
+
+def _metadatos_vlm(metadatos: Any) -> tuple[str | None, int | None, int | None, dict[str, bool]]:
+    """``(traza_id, tokens_entrada, tokens_salida, guardrails)`` saneados del transporte.
+
+    Solo pasan una traza con forma segura, enteros no negativos y booleanos de
+    las tres claves que el transporte afirma; lo demás se descarta sin eco.
+    """
+    if not isinstance(metadatos, dict):
+        return None, None, None, {}
+    traza = metadatos.get("traza_id")
+    traza_id = traza if isinstance(traza, str) and _TRAZA_VLM_RE.fullmatch(traza) else None
+    crudos = metadatos.get("guardrails")
+    guardrails = {
+        clave: crudos[clave]
+        for clave in _GUARDRAILS_TRANSPORTE_VLM
+        if isinstance(crudos, dict) and isinstance(crudos.get(clave), bool)
+    }
+    return (
+        traza_id,
+        _entero_no_negativo(metadatos.get("tokens_entrada")),
+        _entero_no_negativo(metadatos.get("tokens_salida")),
+        guardrails,
+    )
+
+
+_PROMPT_VERSION_VLM_RE = re.compile(r"^[a-z][a-z0-9_]*[.]v[0-9]{1,3}$")
+
+
+def _prompt_version_vlm(metadatos: Any) -> str | None:
+    """``prompt_version`` con forma de versión de prompt (``clasificacion.v1``), o ``None``."""
+    valor = metadatos.get("prompt_version") if isinstance(metadatos, dict) else None
+    return valor if isinstance(valor, str) and _PROMPT_VERSION_VLM_RE.fullmatch(valor) else None
+
+
 def _normalizar_identificador(valor: Any) -> str | None:
     """Normaliza un identificador a ``str`` no vacío, o ``None``.
 
@@ -796,6 +842,31 @@ class PostgresRepositorio:
             """, (reporte_id, evidencia_id, _json(bbox), estado))
             return {"estado": "registrado", "intento": estado}
 
+    def parametros_modelo(self, modelo_id: Any) -> dict[str, Any] | None:
+        """``modelos_ia.parametros`` de una fila activa, o ``None`` si no existe.
+
+        Es la fuente del plazo y los intentos del VLM de capacidades: la fila que
+        el perfil declara, no una constante del código. El ``jsonb`` llega como
+        ``dict`` (psycopg) o como texto JSON; cualquier otra forma es ``None``.
+        """
+        modelo = _normalizar_identificador(modelo_id)
+        if modelo is None:
+            return None
+        with self._fase("parametros_modelo") as cur:
+            self._ejecutar(
+                cur,
+                "select parametros from public.modelos_ia where id = %s::uuid and activo",
+                (modelo,),
+            )
+            fila = cur.fetchone()
+        valor = fila[0] if fila is not None else None
+        if isinstance(valor, (str, bytes, bytearray)):
+            try:
+                valor = json.loads(valor)
+            except ValueError:
+                return None
+        return dict(valor) if isinstance(valor, dict) else None
+
     def registrar_clasificacion_vlm(
         self,
         reporte_id: Any,
@@ -803,7 +874,7 @@ class PostgresRepositorio:
         evidencia_id: Any,
         propuesta: Any,
         modelo_id: Any,
-        prompt_version: str = "clasificacion.v1",
+        prompt_version: str | None = None,
         *,
         finish_reason: str | None = None,
     ) -> dict[str, Any]:
@@ -815,13 +886,23 @@ class PostgresRepositorio:
         hace rollback de la fase y se reporta como descartada (la corrida sigue).
         Nunca se captura la FK como éxito ni se registra el literal.
 
-        Guardrails (``clasificaciones.guardrails``): inyección sospechada y texto en
-        la escena según el razonamiento, salida truncada según ``finish_reason`` y
-        fuera de catálogo según el catálogo vigente, consultado en la misma
-        transacción: una propuesta fuera de catálogo se registra sin código (la
-        señal queda para el validador y para ``v_metricas_guardrails``). El
-        razonamiento se sanea (sin placas, documentos, correos ni secretos) antes
-        de escribir, también dentro de ``respuesta_cruda``.
+        Los metadatos del transporte (clave reservada ``_traza``: ``traza_id``,
+        ``prompt_version``, tokens y guardrails) se separan de la salida del modelo:
+        ``respuesta_cruda`` es solo ``vlm_salida.v1`` y los metadatos van a sus
+        columnas. Guardrails (``clasificaciones.guardrails``): inyección sospechada y
+        texto en la escena según el razonamiento, salida truncada según
+        ``finish_reason``, unidos a los que afirmó el transporte; y fuera de catálogo
+        según el catálogo de la base, consultado en la misma transacción: un código o
+        par inexistente se registra sin código (la señal queda para el validador y
+        para ``v_metricas_guardrails``) y uno retirado (``vigente = false``) se
+        registra con su código y la marca. La verificación del texto (``verificado``)
+        es otra deuda, visible en el backoffice, y no convierte un código vigente en
+        ajeno. El razonamiento se sanea (sin placas, documentos, correos ni secretos)
+        antes de escribir, también dentro de ``respuesta_cruda``.
+
+        ``prompt_version`` sale del transporte (``_traza``), que lo fija junto al texto
+        canónico del prompt; sin él, el llamador lo pasa, y como último recurso se usa
+        la constante del adaptador que versiona ese mismo texto (nunca un literal aquí).
         """
         reporte_id = _normalizar_identificador(reporte_id)
         if reporte_id is None:
@@ -835,11 +916,22 @@ class PostgresRepositorio:
         modelo = _normalizar_identificador(modelo_id)
         if modelo is None:
             return {"estado": "descartada", "motivo": "modelo_invalido"}
+        metadatos: Any = None
+        if isinstance(propuesta, dict):
+            metadatos = propuesta.get(_CLAVE_METADATOS_VLM)
+            propuesta = {k: v for k, v in propuesta.items() if k != _CLAVE_METADATOS_VLM}
         if not _propuesta_vlm_valida(propuesta):
             return {"estado": "descartada", "motivo": "propuesta_invalida"}
-        from ..inferencia.vlm_innti import guardrails_clasificacion
+        from ..inferencia.vlm_innti import PROMPT_VERSION_CLASIFICACION, guardrails_clasificacion
 
+        traza_id, tokens_entrada, tokens_salida, guardrails_transporte = _metadatos_vlm(metadatos)
         guardrails = guardrails_clasificacion(propuesta, finish_reason=finish_reason)
+        for clave, valor in guardrails_transporte.items():
+            guardrails[clave] = guardrails[clave] or valor
+        prompt_version = (
+            _prompt_version_vlm(metadatos) or _prompt_version_vlm({"prompt_version": prompt_version})
+            or PROMPT_VERSION_CLASIFICACION
+        )
         codigo = propuesta.get("codigo")
         literal = propuesta.get("literal")
         confianza = float(propuesta["confianza"])
@@ -856,23 +948,35 @@ class PostgresRepositorio:
                            and (%s::text is null or exists (
                                  select 1 from public.infraccion_literales
                                   where codigo_infraccion = %s and literal = %s))
-                           as en_catalogo
-                    """, (codigo, literal, codigo, literal))
+                           as en_catalogo,
+                               exists (select 1 from public.infracciones
+                                        where codigo = %s and vigente)
+                           and (%s::text is null or exists (
+                                 select 1 from public.infraccion_literales
+                                  where codigo_infraccion = %s and literal = %s and vigente))
+                           as vigente
+                    """, (codigo, literal, codigo, literal, codigo, literal, codigo, literal))
                     fila = _fila_cursor(cur)
                     if fila is not None and fila.get("en_catalogo") is False:
+                        # Inexistente: la FK lo rechazaría; se registra sin código y marcado.
                         guardrails["fuera_de_catalogo"] = True
                         codigo = literal = None
+                    elif fila is not None and fila.get("vigente") is False:
+                        # Retirado del catálogo: conserva su código (FK válida) y la marca.
+                        guardrails["fuera_de_catalogo"] = True
                 self._ejecutar(cur, """
                     insert into public.clasificaciones
                       (analisis_id, reporte_id, fuente, codigo_infraccion, literal,
                        confianza, razonamiento, evidencia_visual, respuesta_cruda,
-                       esquema_valido, modelo_id, prompt_version, guardrails)
+                       esquema_valido, modelo_id, prompt_version, traza_id,
+                       tokens_entrada, tokens_salida, guardrails)
                     values (%s, %s, 'vlm', %s, %s, %s, %s, %s::jsonb, %s::jsonb,
-                            true, %s, %s, %s::jsonb)
+                            true, %s, %s, %s, %s, %s, %s::jsonb)
                 """, (
                     analisis, reporte_id, codigo, literal, confianza, razonamiento,
                     _json(evidencia_visual if isinstance(evidencia_visual, list) else []),
-                    _json(cruda), modelo, prompt_version, _json(guardrails),
+                    _json(cruda), modelo, prompt_version, traza_id,
+                    tokens_entrada, tokens_salida, _json(guardrails),
                 ))
         except Exception as exc:  # noqa: BLE001 — rechazo de la base = descartada
             log.warning(

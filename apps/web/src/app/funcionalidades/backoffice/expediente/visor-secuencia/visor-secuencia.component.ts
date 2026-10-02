@@ -35,7 +35,7 @@ export const INTERVALO_PLAY_MS = 800;
   selector: 'qx-visor-secuencia',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AvisoComponent, EsqueletoComponent],
-  host: { '(document:keydown)': 'alTecla($event)' },
+  host: { '(keydown)': 'alTecla($event)' },
   template: `
     <div class="visor" data-testid="visor-secuencia">
       <h3 class="titulo" id="visor-secuencia-titulo">Secuencia anonimizada</h3>
@@ -281,9 +281,17 @@ export class VisorSecuenciaComponent {
     this.estadoVideo.set('inactivo');
   }
 
+  /**
+   * Teclas del visor, solo con el foco dentro de él: en el expediente conviven el motivo de la decisión y el visor de
+   * evidencias, así que nunca se escucha en `document`. Las flechas mueven la secuencia; el espacio reproduce o pausa
+   * salvo sobre un control que ya lo usa (botón, video o campo de texto).
+   */
   protected alTecla(evento: KeyboardEvent): void {
-    if (this.estadoCarga() !== 'listo') return;
+    if (this.estadoCarga() !== 'listo' || evento.defaultPrevented || evento.ctrlKey || evento.metaKey || evento.altKey) return;
+    const destino = evento.target instanceof Element ? evento.target : null;
+    if (destino?.closest('input, textarea, select, video, [contenteditable="true"]')) return;
     if (evento.key === ' ') {
+      if (destino?.closest('button')) return;
       evento.preventDefault();
       this.alternarPlay();
     } else if (evento.key === 'ArrowRight') {

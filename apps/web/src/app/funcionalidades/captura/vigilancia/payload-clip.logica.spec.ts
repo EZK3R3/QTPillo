@@ -42,6 +42,16 @@ describe('payload-clip.logica — rutas', () => {
 });
 
 describe('payload-clip.logica — construirPayloadClip', () => {
+  it('la exclusión de fotos del entrenamiento viaja solo como true (válida contra el contrato); false o ausente no añade el campo', () => {
+    const excluido = construirPayloadClip(entrada({ excluir_fotos_entrenamiento: true })).payload;
+    expect(excluido?.excluir_fotos_entrenamiento).toBe(true);
+    expect(validador.validate(excluido).valid).toBe(true);
+    for (const valor of [false, undefined]) {
+      const payload = construirPayloadClip(entrada({ excluir_fotos_entrenamiento: valor })).payload;
+      expect(payload && 'excluir_fotos_entrenamiento' in payload).toBe(false);
+    }
+  });
+
   it('un clip de 10 s con 3 fotogramas produce un payload válido contra el contrato', () => {
     const { payload, errores } = construirPayloadClip(entrada());
     expect(errores).toEqual([]);

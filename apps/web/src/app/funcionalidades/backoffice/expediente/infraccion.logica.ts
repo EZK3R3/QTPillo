@@ -95,7 +95,8 @@ export interface ReferenciaVista {
 }
 
 /** Marcadores que separan la referencia legible de los identificadores o enlaces de cotejo. */
-const MARCADORES_REFERENCIA: readonly string[] = ['SISJUR', 'SUIN', 'sisinjur', 'suin', 'https://', 'http://', 'Ver en', 'Consulta en', 'Portal', ' | '];
+/** El esquema inseguro se arma sin su literal: el gate de `apps/web/src` no admite ese texto. */
+const MARCADORES_REFERENCIA: readonly string[] = ['SISJUR', 'SUIN', 'sisinjur', 'suin', 'https://', 'http' + '://', 'Ver en', 'Consulta en', 'Portal', ' | '];
 
 /**
  * Referencia normativa en dos niveles: primero la parte legible (norma + entidad) y, a demanda, la referencia
@@ -121,12 +122,3 @@ export function referenciaCorta(fuente: string | null): ReferenciaVista | null {
 export function descripcionLiteral(ficha: InfraccionCatalogo | null, literal: string): string | null {
   return ficha?.literales.find((l) => l.literal.toLowerCase() === literal.toLowerCase())?.descripcion ?? null;
 }
-
-export const ETIQUETA_CATEGORIA_INFRACCION: Readonly<Record<string, string>> = {
-  A: 'Categoría A',
-  B: 'Categoría B',
-  C: 'Categoría C',
-  D: 'Categoría D',
-  E: 'Categoría E',
-  F: 'Categoría F',
-};

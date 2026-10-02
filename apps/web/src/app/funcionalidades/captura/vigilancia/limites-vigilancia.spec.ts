@@ -81,6 +81,30 @@ describe('límites diarios de vigilancia', () => {
     expect(() => registrarSesion(almacen, '2026-10-01')).not.toThrow();
   });
 
+  it('en el dispositivo queda solo el conteo de hoy: sin sonda y sin contadores de otros días (DA-64)', () => {
+    const datos = new Map<string, string>([
+      [claveSesiones('2026-09-30'), '3'],
+      [claveClips('2026-09-30'), '9'],
+      ['otra-app.dato', 'x'],
+    ]);
+    const storage: AlmacenVigilancia = {
+      getItem: (clave) => datos.get(clave) ?? null,
+      setItem: (clave, valor) => void datos.set(clave, valor),
+      removeItem: (clave) => void datos.delete(clave),
+      key: (i) => [...datos.keys()][i] ?? null,
+      get length() {
+        return datos.size;
+      },
+    };
+    expect(almacenDisponible(storage)).toBe(true);
+    expect(datos.has('__vigilancia_sonda__')).toBe(false);
+    registrarSesion(storage, '2026-10-01');
+    expect([...datos.keys()].sort()).toEqual(['otra-app.dato', claveSesiones('2026-10-01')]);
+    registrarClips(2, storage, '2026-10-01');
+    expect(leerContadores(storage, '2026-10-01')).toEqual({ sesiones: 1, clips: 2 });
+    expect(datos.size).toBe(3);
+  });
+
   it('expone el mensaje humano del tope diario', () => {
     expect(mensajeLimiteDiario()).toContain('3 sesiones');
   });

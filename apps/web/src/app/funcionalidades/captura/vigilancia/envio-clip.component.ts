@@ -26,6 +26,8 @@ export interface ContextoEnvioClip {
   readonly origen_captura: 'live' | 'galeria';
   readonly tipo_vehiculo?: IngestaClipV1['tipo_vehiculo'];
   readonly descripcion?: string;
+  /** true solo si la persona excluyó sus fotos del entrenamiento en el consentimiento vigente. */
+  readonly excluir_fotos_entrenamiento?: boolean;
 }
 
 const ETIQUETAS: Readonly<Record<EstadoClipCola, string>> = {
@@ -162,6 +164,7 @@ export class EnvioClipComponent {
         fingerprint: ctx.fingerprint,
         ...(ctx.tipo_vehiculo && { tipo_vehiculo: ctx.tipo_vehiculo }),
         ...(ctx.descripcion && { descripcion: ctx.descripcion }),
+        ...(ctx.excluir_fotos_entrenamiento === true && { excluir_fotos_entrenamiento: true }),
       });
       if (!payload) {
         this.fallar(errores[0] ?? 'CLI-DATOS', 'No pudimos preparar el envío del clip. Reintentá o descartalo.');

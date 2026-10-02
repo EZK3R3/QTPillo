@@ -258,6 +258,8 @@ class TestResolucionConsumidor:
         deps = {
             "proveedores_ia": {"api_key": "k"},
             "vlm_config": SimpleNamespace(base_url=VLM_INNTI_BASE_URL_DEFAULT),
+            # Plazo e intentos de la fila `modelos_ia` declarada (nunca del código).
+            "parametros_modelo": lambda _modelo_id: {"timeout_ms": 30000, "max_intentos": 1},
         }
         mapa = _resolver_vlm_por_evidencia(
             deps, {"analisis_id": "a"}, ["ev-1", "ev-2"], _perfil_vlm("vlm-innti-dsp"),

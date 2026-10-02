@@ -14,13 +14,17 @@ from qtpillo_clasificador.consultas import (
 )
 from qtpillo_clasificador.contratos import (
     CLAVES_CAPACIDADES,
+    CONTRATO_CASOS_PARECIDOS,
+    CONTRATO_CASOS_REFERENCIA_CONFIGURACION,
     CONTRATO_HECHOS_VIDEO,
     CONTRATO_SOLICITUD_EVALUACION_V2,
+    CONTRATO_SOLICITUD_EVALUACION_V3,
     CONTRATOS,
     MENSAJES_SEGUROS,
     MOTIVOS,
     SCHEMA_VERSION_SOLICITUD_EVALUACION_V1,
     SCHEMA_VERSION_SOLICITUD_EVALUACION_V2,
+    SCHEMA_VERSION_SOLICITUD_EVALUACION_V3,
     VERSION_REGLAS,
     CapacidadesInvalidas,
     ConsultaInvalida,
@@ -42,7 +46,24 @@ from qtpillo_clasificador.contratos import (
     validar_particion_capacidades,
     validar_solicitud_evaluacion,
 )
-from qtpillo_clasificador.evaluacion import componer_solicitud_evaluacion, evaluar_normativo
+from qtpillo_clasificador.evaluacion import (
+    CASOS_CON_INSTRUCCION,
+    CASOS_SIN_PATRONES,
+    CASOS_SUPRIMIDOS,
+    ESTATUS_CASOS,
+    PROCEDENCIA_CASOS,
+    CasosReferencia,
+    ConfiguracionCasosReferencia,
+    componer_casos_referencia,
+    componer_solicitud_evaluacion,
+    evaluar_normativo,
+    validar_configuracion_casos_referencia,
+)
+from qtpillo_clasificador.instrucciones import (
+    PATRONES_INSTRUCCION,
+    contiene_instruccion,
+    valor_con_instruccion,
+)
 from qtpillo_clasificador.percepcion import (
     componer_solicitud_video,
     componer_solicitud_visual,
@@ -55,6 +76,7 @@ from qtpillo_clasificador.puertos import (
     ProveedorPercepcion,
 )
 from qtpillo_clasificador.validacion import (
+    CITA_CASOS_NO_PERMITIDA,
     CITA_RELATO_NO_PERMITIDA,
     HECHO_NO_ENTREGADO,
     PAR_FUERA_CATALOGO,
@@ -79,21 +101,34 @@ from qtpillo_clasificador.video_temporal import (
 )
 
 __all__ = [
+    "CASOS_CON_INSTRUCCION",
+    "CASOS_SIN_PATRONES",
+    "CASOS_SUPRIMIDOS",
+    "CITA_CASOS_NO_PERMITIDA",
     "CITA_RELATO_NO_PERMITIDA",
     "CLAVES_CAPACIDADES",
+    "CONTRATO_CASOS_PARECIDOS",
+    "CONTRATO_CASOS_REFERENCIA_CONFIGURACION",
     "CONTRATO_HECHOS_VIDEO",
     "CONTRATO_SOLICITUD_EVALUACION_V2",
+    "CONTRATO_SOLICITUD_EVALUACION_V3",
     "CONTRATOS",
+    "ESTATUS_CASOS",
     "HECHO_NO_ENTREGADO",
     "MENSAJES_SEGUROS",
     "MOTIVOS",
     "PAR_FUERA_CATALOGO",
+    "PATRONES_INSTRUCCION",
+    "PROCEDENCIA_CASOS",
     "SCHEMA_VERSION_SOLICITUD_EVALUACION_V1",
     "SCHEMA_VERSION_SOLICITUD_EVALUACION_V2",
+    "SCHEMA_VERSION_SOLICITUD_EVALUACION_V3",
     "SIN_HECHO_DETERMINADO",
     "SOPORTE_NO_ENTREGADO",
     "VERSION_REGLAS",
     "CapacidadesInvalidas",
+    "CasosReferencia",
+    "ConfiguracionCasosReferencia",
     "ConsultaInvalida",
     "ContratoInvalido",
     "ErrorNucleo",
@@ -107,6 +142,7 @@ __all__ = [
     "ResultadoDepurado",
     "cargar_esquema",
     "componer_caso",
+    "componer_casos_referencia",
     "componer_solicitud_consulta",
     "componer_solicitud_evaluacion",
     "componer_solicitud_video",
@@ -115,6 +151,7 @@ __all__ = [
     "construir_error",
     "construir_trabajo",
     "consultar_normativa",
+    "contiene_instruccion",
     "depurar_candidatas",
     "describir_errores",
     "diagnostico_seguro",
@@ -137,6 +174,8 @@ __all__ = [
     "validar_contrato",
     "validar_particion_capacidades",
     "validar_resultado_consulta",
+    "validar_configuracion_casos_referencia",
     "validar_salida_video",
     "validar_solicitud_evaluacion",
+    "valor_con_instruccion",
 ]

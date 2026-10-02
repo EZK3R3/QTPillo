@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/casos_parecidos.v1.json",
+  "title": "casos_parecidos.v1",
+  "description": "Casos parecidos ya decididos por el equipo: salida de public.casos_parecidos(p_reporte_id, p_origen), que ejecutan validación y administración con cuenta y qtpillo_worker. Compara la firma estructurada de la propuesta vigente del reporte con los otros reportes del mismo origen (DA-67) cuya última decisión es aprobar o rechazar, nivel por nivel: 1 (código, literal, fuente, tipo de vehículo y hechos clave), 2 (código, literal y tipo de vehículo) y 3 (código), y responde con el primer nivel que reúne k casos, k = greatest(5, k_minimo de mapa_calor). Cada resultado agrupa los casos por la última decisión; los grupos con menos de k casos se suman en otros (casos = suma de resultados + otros). Sin propuesta o sin k casos en ningún nivel, la respuesta va suprimida. Es una referencia del equipo, no evidencia del caso: sin ids, placas, fechas, textos ni coordenadas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "origen", "k", "suprimido", "motivo_supresion", "nivel", "firma", "casos", "resultados", "otros", "generado_en"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "origen": { "type": "string", "enum": ["real", "simulado"] },
+    "k": {
+      "description": "Mínimo de casos por nivel y por resultado publicado.",
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 100
+    },
+    "suprimido": { "type": "boolean" },
+    "motivo_supresion": {
+      "description": "sin_propuesta: el reporte no tiene una propuesta con código; casos_insuficientes: ningún nivel reúne k casos. null si no está suprimida.",
+      "anyOf": [{ "type": "string", "enum": ["sin_propuesta", "casos_insuficientes"] }, { "type": "null" }]
+    },
+    "nivel": {
+      "description": "Nivel de la firma que reunió k casos; null si está suprimida.",
+      "anyOf": [{ "type": "integer", "enum": [1, 2, 3] }, { "type": "null" }]
+    },
+    "firma": {
+      "description": "Firma de la propuesta con la que se buscó, recortada al nivel: en 2 sin fuente ni hechos; en 3 solo el código. null si está suprimida.",
+      "anyOf": [{ "$ref": "#/$defs/firma" }, { "type": "null" }]
+    },
+    "casos": {
+      "description": "Casos parecidos del nivel; null si está suprimida.",
+      "anyOf": [{ "type": "integer", "minimum": 5 }, { "type": "null" }]
+    },
+    "resultados": {
+      "description": "Grupos de al menos k casos por última decisión, de mayor a menor n: aprobar con el código y el literal confirmados, rechazar con la categoría del motivo.",
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/resultado" }
+    },
+    "otros": {
+      "description": "Casos de los grupos con menos de k casos.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "generado_en": { "type": "string", "minLength": 1, "maxLength": 40, "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["suprimido"], "properties": { "suprimido": { "const": true } } },
+      "then": {
+        "properties": {
+          "motivo_supresion": { "type": "string" },
+          "nivel": { "type": "null" },
+          "firma": { "type": "null" },
+          "casos": { "type": "null" },
+          "resultados": { "maxItems": 0 },
+          "otros": { "const": 0 }
+        }
+      },
+      "else": {
+        "properties": {
+          "motivo_supresion": { "type": "null" },
+          "nivel": { "type": "integer" },
+          "firma": { "type": "object" },
+          "casos": { "type": "integer" }
+        }
+      }
+    },
+    {
+      "if": { "required": ["nivel"], "properties": { "nivel": { "const": 2 } } },
+      "then": {
+        "properties": {
+          "firma": {
+            "properties": { "fuente": { "type": "null" }, "hechos": { "maxItems": 0 } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "required": ["nivel"], "properties": { "nivel": { "const": 3 } } },
+      "then": {
+        "properties": {
+          "firma": {
+            "properties": {
+              "literal": { "type": "null" },
+              "fuente": { "type": "null" },
+              "tipo_vehiculo": { "type": "null" },
+              "hechos": { "maxItems": 0 }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "codigo": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[A-H][.][0-9]{2}$" },
+    "literal": {
+      "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 1, "pattern": "^[a-z]$" }, { "type": "null" }]
+    },
+    "firma": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codigo", "literal", "fuente", "tipo_vehiculo", "hechos"],
+      "properties": {
+        "codigo": { "$ref": "#/$defs/codigo" },
+        "literal": { "$ref": "#/$defs/literal" },
+        "fuente": {
+          "anyOf": [{ "type": "string", "enum": ["vlm", "motor_reglas", "neurocnt"] }, { "type": "null" }]
+        },
+        "tipo_vehiculo": {
+          "anyOf": [
+            { "type": "string", "enum": ["carro", "moto", "taxi", "bus", "camion", "bicicleta", "otro"] },
+            { "type": "null" }
+          ]
+        },
+        "hechos": {
+          "description": "Hechos clave de la propuesta (clave de public.hechos_catalogo y su valor), sin repetir clave.",
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["clave", "valor"],
+            "properties": {
+              "clave": { "type": "string", "minLength": 3, "maxLength": 60, "pattern": "^[a-z][a-z_]*[.][a-z][a-z_]*$" },
+              "valor": {
+                "anyOf": [
+                  { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-z0-9_]+$" },
+                  { "type": "number", "minimum": 0, "maximum": 1000 },
+                  { "type": "boolean" }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "resultado": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accion", "codigo", "literal", "categoria_motivo", "n"],
+      "properties": {
+        "accion": { "type": "string", "enum": ["aprobar", "rechazar"] },
+        "codigo": { "anyOf": [{ "$ref": "#/$defs/codigo" }, { "type": "null" }] },
+        "literal": { "$ref": "#/$defs/literal" },
+        "categoria_motivo": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "evidencia_insuficiente",
+                "fraude_sospechado",
+                "no_es_infraccion",
+                "duplicado",
+                "datos_incompletos",
+                "fuera_de_jurisdiccion",
+                "otro"
+              ]
+            },
+            { "type": "null" }
+          ]
+        },
+        "n": { "type": "integer", "minimum": 5 }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["accion"], "properties": { "accion": { "const": "aprobar" } } },
+          "then": { "properties": { "codigo": { "type": "string" }, "categoria_motivo": { "type": "null" } } },
+          "else": {
+            "properties": {
+              "codigo": { "type": "null" },
+              "literal": { "type": "null" },
+              "categoria_motivo": { "type": "string" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

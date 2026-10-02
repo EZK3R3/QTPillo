@@ -10,6 +10,7 @@ import { interceptarTerritorial } from './fixtures/mapa-territorial';
 import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtures/metricas';
 import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
 import { emularEsquema } from './fixtures/esquema';
+import { interceptar as interceptarExpediente, REPORTE as REPORTE_EXPEDIENTE, sesionSintetica as sesionExpediente } from './fixtures/expediente';
 
 /**
  * Gate de producción (`pnpm --filter web e2e:produccion`, tras `build`): sirve `dist/web/browser` con
@@ -571,6 +572,91 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
     expect(errores).toEqual([]);
     await axeClaroYOscuro(page);
+  });
+});
+
+test.describe('expediente: la mesa de decisión cabe en el primer pliegue (RA-03, RA-04, DA-88)', () => {
+  test.skip(() => !configurado, 'Falta PUBLIC_SUPABASE_URL (la clave del almacenamiento de la sesión sale de ahí)');
+  test.skip(() => !CON_BACKOFFICE, 'La superficie portal no tiene rutas del backoffice (salen a su origen)');
+
+  test('Simplificada: en 1440×900 la imagen arranca a ≤ 220 px, las tarjetas y la barra caben en 900 px y el alto no pasa de 1260 px; sin escrituras', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Medición de escritorio');
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const errores = capturarErrores(page);
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionExpediente())] as const);
+    const registro = await interceptarExpediente(page, { vista: null });
+
+    await page.goto(`/backoffice/${REPORTE_EXPEDIENTE}`);
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'simplificada');
+    await expect(page.getByTestId('imagen-redactada')).toHaveAttribute('src', /^blob:/);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const caja = async (selector: string) => {
+      const b = await page.locator(selector).first().boundingBox();
+      expect(b, selector).not.toBeNull();
+      return b!;
+    };
+    expect((await caja('[data-testid="evidence-viewer"]')).y, 'borde superior del visor').toBeLessThanOrEqual(220);
+    for (const tipo of ['infraccion', 'vehiculo', 'evaluacion']) {
+      const b = await caja(`[data-testid="afirmacion"][data-tipo="${tipo}"]`);
+      expect(b.y + b.height, `borde inferior de la tarjeta ${tipo}`).toBeLessThanOrEqual(900);
+    }
+    const barra = await caja('[data-testid="barra-decision"]');
+    expect(barra.y + barra.height, 'borde inferior de la barra de decisión').toBeLessThanOrEqual(900);
+    console.log('DEBUG-PLIEGUE', JSON.stringify(await page.evaluate(() => {
+      const r = (s: string) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.top + scrollY), Math.round(b.height)]; };
+      return { h: document.documentElement.scrollHeight, cab: r('[data-testid="expediente-cabecera"]'), mesa: r('[data-testid="mesa-decision"]'),
+        visor: r('[data-testid="evidence-viewer"]'), panel: r('[data-testid="panel-afirmaciones"]'), grupos: r('[data-testid="grupos-expediente"]'),
+        barra: r('[data-testid="barra-decision"]'), alertas: r('[data-testid="alertas-chips"]'), pie: r('footer'), main: r('main') };
+    })));
+    expect(await page.evaluate(() => document.documentElement.scrollHeight), 'alto de la página').toBeLessThanOrEqual(1260);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    await axeClaroYOscuro(page);
+  });
+
+  test('Simplificada en 390×844: barra de ≤ 80 px con «Decidir», hoja con las cuatro acciones del mismo tamaño y foco atrapado; alto ≤ 2532 px', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Medición móvil');
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const errores = capturarErrores(page);
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionExpediente())] as const);
+    const registro = await interceptarExpediente(page, { vista: null });
+
+    await page.goto(`/backoffice/${REPORTE_EXPEDIENTE}`);
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'simplificada');
+    await expect(page.getByTestId('imagen-redactada')).toHaveAttribute('src', /^blob:/);
+    const barra = await page.getByTestId('barra-decision').boundingBox();
+    expect(barra!.height, 'alto de la barra de decisión').toBeLessThanOrEqual(80);
+    await expect(page.getByTestId('btn-decidir-movil')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight), 'alto de la página').toBeLessThanOrEqual(2532);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await page.getByTestId('btn-decidir-movil').click();
+    const hoja = page.getByTestId('hoja-decision');
+    await expect(hoja).toBeVisible();
+    const tamanos = [];
+    for (const accion of ['btn-hoja-aprobar', 'btn-hoja-rechazar', 'btn-hoja-devolver', 'btn-hoja-duplicado']) {
+      const b = await hoja.getByTestId(accion).boundingBox();
+      expect(b, accion).not.toBeNull();
+      tamanos.push(`${Math.round(b!.width)}×${Math.round(b!.height)}`);
+    }
+    expect(new Set(tamanos).size, `tamaños de las acciones: ${tamanos.join(', ')}`).toBe(1);
+    // Foco atrapado: tabular desde la última acción no sale de la hoja.
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="hoja-decision"]'))).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(hoja).toHaveCount(0);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
   });
 });
 

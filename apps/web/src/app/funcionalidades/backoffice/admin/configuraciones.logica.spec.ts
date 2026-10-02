@@ -19,15 +19,18 @@ import {
 } from './configuraciones.logica';
 
 describe('claves y esquemas', () => {
-  it('cubre las diez claves del CHECK configuraciones_clave_dominio con un esquema y una etiqueta cada una', () => {
-    // Copia del CHECK vigente (lote 87): una clave nueva en la base exige su esquema y su etiqueta aquí.
-    const dominio = ['umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura', 'pipeline', 'limites_ingesta', 'mapa_calor', 'metas_reto', 'dataset_limites', 'integracion_demo'];
+  it('cubre las once claves del CHECK configuraciones_clave_dominio con un esquema y una etiqueta cada una', () => {
+    // Copia del CHECK vigente (lote 145): una clave nueva en la base exige su esquema y su etiqueta aquí.
+    const dominio = ['umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura', 'pipeline', 'limites_ingesta', 'mapa_calor', 'metas_reto', 'dataset_limites', 'integracion_demo', 'neurocnt_casos_referencia'];
     expect([...CLAVES_CONFIGURACION].sort()).toEqual([...dominio].sort());
     expect(new Set(Object.values(ESQUEMA_POR_CLAVE)).size).toBe(dominio.length);
     for (const clave of CLAVES_CONFIGURACION) expect(ETIQUETA_CLAVE[clave], clave).toBeTruthy();
     expect(ESQUEMA_POR_CLAVE.dataset_limites).toBe('dataset_limites.v1');
     expect(esClaveConfiguracion('dataset_limites')).toBe(true);
     expect(esClaveConfiguracion('metas_reto')).toBe(true);
+    // RE-02: el interruptor de los casos de referencia rige al instante (no lo referencia un perfil).
+    expect(ESQUEMA_POR_CLAVE.neurocnt_casos_referencia).toBe('neurocnt_casos_referencia.v1');
+    expect(avisoPublicacion('neurocnt_casos_referencia')).toContain('rige al instante');
     expect(esClaveConfiguracion('otra')).toBe(false);
     expect(esClaveConfiguracion(null)).toBe(false);
   });

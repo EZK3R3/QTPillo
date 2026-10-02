@@ -131,7 +131,7 @@ describe('CentroPrivacidadService', () => {
       expect(estado('indexedDB', 'qtpillo-cola')).toBe('guardado');
       expect(estado('cacheStorage', 'ngsw:*')).toBe('guardado');
       expect(estado('webLocks', 'qtpillo-cola-envios')).toBe('sin_datos');
-      expect(resumen.filas.some((f) => f.clave === 'qtpillo.backoffice.guia-estado')).toBe(false);
+      expect(resumen.filas.some((f) => f.clave === 'qtpillo.backoffice.vista-expediente')).toBe(false);
       const ajenas = resumen.filas.filter((f) => !f.declarada).map((f) => `${f.almacen} ${f.clave}`);
       expect(ajenas).toEqual(['localStorage otra-app.dato', 'sessionStorage algo.de.la.pestana']);
       expect(resumen).toMatchObject({ pendientes: 2, dondeCola: 'dispositivo', cookies: 0, espacio: { usado: 2048, cuota: null }, sesion: 'anonima' });
@@ -192,7 +192,7 @@ describe('CentroPrivacidadService', () => {
       expect(archivo).toBe(nombre);
       const copia = JSON.parse(texto);
       expect(copia.origen).toBe('https://app.qtpillo.example');
-      expect(copia.consentimiento).toEqual({ version: '2', aceptado_en: '2026-09-27T20:00:00.000Z' });
+      expect(copia.consentimiento).toEqual({ version: '2', aceptado_en: '2026-09-27T20:00:00.000Z', excluir_fotos_entrenamiento: false });
       expect(copia.preferencias).toEqual({ 'qtpillo.tema': 'oscuro' });
       expect(copia.cola.pendientes).toBe(2);
       expect(copia.sesion).toEqual({ tipo: 'anonima' });
@@ -210,10 +210,12 @@ describe('CentroPrivacidadService', () => {
       expect(entorno.recargar).not.toHaveBeenCalled();
 
       responder(true);
-      pestana.setItem('qtpillo.backoffice.guia-estado', 'cerrada');
+      local.setItem('qtpillo.backoffice.vista-expediente', '{"esquema":1,"modo":"detallada"}');
+      pestana.setItem('algo.de.la.pestana', 'ajeno');
       expect(await servicio.borrarPreferencias()).toBe('borradas');
       expect(local.getItem('qtpillo.tema')).toBeNull();
-      expect(pestana.getItem('qtpillo.backoffice.guia-estado')).toBeNull();
+      expect(local.getItem('qtpillo.backoffice.vista-expediente')).toBeNull();
+      expect(pestana.getItem('algo.de.la.pestana')).toBe('ajeno');
       expect(local.getItem('qtpillo.consentimiento')).not.toBeNull();
       expect(local.getItem('sb-abcdefgh-auth-token')).not.toBeNull();
       expect(entorno.recargar).toHaveBeenCalledTimes(1);
@@ -248,6 +250,7 @@ describe('CentroPrivacidadService', () => {
       expect(local.claves()).toEqual(['otra-app.dato']);
       expect(pestana.length).toBe(0);
       expect(entorno.borrarBaseDeDatos).toHaveBeenCalledWith('qtpillo-cola');
+      expect(entorno.borrarBaseDeDatos).toHaveBeenCalledWith('qtpillo-cola-clips');
       expect(entorno.ir).toHaveBeenCalledWith('/');
     });
 

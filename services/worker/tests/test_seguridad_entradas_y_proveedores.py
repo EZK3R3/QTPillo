@@ -352,9 +352,10 @@ def test_finish_reason_del_transporte_llega_al_puerto_de_clasificacion():
         return httpx.Response(200, json={"choices": [{
             "message": {"content": json.dumps(contenido)}, "finish_reason": "length"}]})
 
+    # Plazo e intentos de la fila `vlm-innti-dev` (modelos_ia.parametros): nunca del código.
     transporte = construir_transporte_vlm(
         "innti-dev", api_key="clave", base_url="https://litellm.quipux.com/v1",
-        transporte_http=httpx.MockTransport(handler))
+        transporte_http=httpx.MockTransport(handler), timeout_ms=30000, max_intentos=1)
     entregas = procesar_vlm_objetivo(b"\xff\xd8\xff", transport=transporte)
     assert entregas["vlm_clasificacion"]["finish_reason"] == "length"
 
@@ -525,7 +526,8 @@ def test_vlm_prueba_semiabierta_con_respuesta_no_transitoria_cierra_el_circuito(
     circuito, _ = _circuito_semiabierto()
     transporte = construir_transporte_vlm(
         "innti-dev", api_key="clave", base_url="https://litellm.quipux.com/v1",
-        transporte_http=httpx.MockTransport(lambda _r: respuesta), circuito=circuito)
+        transporte_http=httpx.MockTransport(lambda _r: respuesta), circuito=circuito,
+        timeout_ms=30000, max_intentos=1)
     transporte(b"\xff\xd8\xff")
     assert circuito.estado == "cerrado" and circuito.permitir()
 

@@ -10,12 +10,12 @@ import type { DocumentoLegal } from '../../../compartido/ui/documento-legal.logi
 export const DOCUMENTO: DocumentoLegal = {
   id: 'derechos-autor',
   titulo: 'Política de derechos de autor y autorización de uso',
-  version: '1.1',
-  vigenteDesde: '2026-09-29',
+  version: '1.2',
+  vigenteDesde: '2026-10-01',
   esencial: [
     'El software, la marca y los contenidos de QTPillo tienen dueño y están protegidos.',
     'Puedes reutilizar los textos informativos y los datos abiertos de «QTPillo en cifras» si citas la fuente.',
-    'Tus fotos siguen siendo tuyas. Solo autorizas su uso para tramitar tu reporte, verificarlo y producir estadísticas sin datos personales.',
+    'Tus fotos siguen siendo tuyas. Solo autorizas su uso para tramitar tu reporte, verificarlo, producir estadísticas sin datos personales y, si no las excluyes, entrenar y mejorar el sistema.',
     'Usamos tipografías, íconos y programas de código abierto con licencias que permiten este uso.',
     'Si ves un uso indebido de nuestros contenidos o de una evidencia, escríbenos.',
   ],
@@ -57,7 +57,7 @@ No puedes:
 
 - **Sigues siendo autor de tus fotos.** Al enviarlas no nos cedes tus derechos de autor.
 - **No publicamos tus fotos.** La verificación pública no muestra imágenes.
-- **No usamos tus fotos para entrenar modelos de inteligencia artificial.**
+- **Puedes excluir tus fotos del entrenamiento.** Al reportar, con la casilla «Excluir mis fotos del entrenamiento», o después, desde «Mis reportes». La exclusión no se puede deshacer y no cambia el trámite de tu reporte.
 - **Tus fotos pueden mostrar a otras personas.** Por eso quien las revisa las ve con los rostros y las placas de terceros ocultos, y te pedimos no compartirlas fuera de QTPillo.
 
 ### Para qué autorizas el uso de tus fotos
@@ -67,6 +67,7 @@ Al enviar un reporte, autorizas el uso de tus fotos, sin costo y sin exclusivida
 - Tramitar tu reporte: análisis, revisión, decisión y consulta de la autoridad de tránsito.
 - Verificar la integridad de la evidencia.
 - Producir estadísticas sin datos personales a partir de los resultados del trámite, según la Política de tratamiento de datos personales.
+- Entrenar y mejorar el sistema con las versiones difuminadas, nunca con la foto original, salvo que excluyas tus fotos.
 
 Esta autorización dura lo mismo que los plazos de conservación de la Política de tratamiento de datos personales.
 
@@ -81,4 +82,4 @@ Escríbenos si ves que alguien usa contenidos de QTPillo sin autorización, se h
 };
 
 /** SHA-256 (UTF-8, hexadecimal) de `DOCUMENTO.contenido`. */
-export const HUELLA_SHA256 = 'b6468b0ba1719b56e2ceea3aa6f3b04dd83869baa0accfe776a20381a51bd8ee';
+export const HUELLA_SHA256 = 'c4fc3a8f3e9c6f1246544b70244f2228f6eead3a05f57c44f05ba924aeaa16ed';

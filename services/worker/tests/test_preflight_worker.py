@@ -520,7 +520,10 @@ class TestPreflight(unittest.TestCase):
                 mock.patch.object(entrypoint, "comprobar_ffmpeg", return_value=True), \
                 mock.patch.object(entrypoint, "comprobar_neuralmask",
                                   return_value={"ok": True, "fase": "lista", "profundo": True,
-                                                "runtime": dict(_VERSIONES)}) as neuralmask:
+                                                "runtime": dict(_VERSIONES)}) as neuralmask, \
+                mock.patch.object(entrypoint, "comprobar_ffmpeg", return_value=True):
+            # ffmpeg/ffprobe son binarios del host: la prueba no depende de que el runner los tenga
+            # (su ausencia la cubre test_worker_clips_despacho_automatico).
             codigo, salida = self._correr(["--preflight"], DINOV2_MODELO_DIR=f"/srv/dinov2-{uuid.uuid4()}")
         self.assertEqual(codigo, 0)
         informe = json.loads(salida)

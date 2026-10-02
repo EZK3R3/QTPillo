@@ -17,7 +17,7 @@ const texto = (valor: unknown) => JSON.stringify(valor);
 describe('privacidad.logica: clave y versión', () => {
   it('la clave es la declarada en el registro y la versión sigue la política publicada', () => {
     expect(CLAVE_PRIVACIDAD).toBe('qtpillo.privacidad');
-    expect(VERSION_POLITICA_PRIVACIDAD).toBe('1.2');
+    expect(VERSION_POLITICA_PRIVACIDAD).toBe('1.3');
   });
 });
 

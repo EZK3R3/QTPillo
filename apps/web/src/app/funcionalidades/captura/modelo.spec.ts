@@ -24,7 +24,7 @@ describe('construirPayload', () => {
     fotos,
     consentimiento: { aviso_legal_id: '0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d', sha256: 'f'.repeat(64) },
     fingerprint: '3a7f9c1d2e4b6a8f0c1d2e3f4a5b6c7d',
-    revision: { tipo_vehiculo: 'moto' as const, descripcion: '  e2e sintético  ' },
+    revision: { tipo_vehiculo: 'moto' as const, descripcion: '  e2e sintético  ', excluir_fotos_entrenamiento: false },
   };
 
   it('arma rutas <uid>/<reporte_id>/<evidencia_id>.jpg y el payload del contrato', () => {
@@ -53,10 +53,12 @@ describe('construirPayload', () => {
   });
 
   it('omite opcionales vacíos y recorta la descripción a 500', () => {
-    const { payload } = construirPayload({ ...entrada, revision: { tipo_vehiculo: null, descripcion: '   ' } });
+    const { payload } = construirPayload({ ...entrada, revision: { tipo_vehiculo: null, descripcion: '   ', excluir_fotos_entrenamiento: false } });
+    expect(payload).not.toHaveProperty('excluir_fotos_entrenamiento');
+    expect(construirPayload({ ...entrada, revision: { ...entrada.revision, excluir_fotos_entrenamiento: true } }).payload.excluir_fotos_entrenamiento).toBe(true);
     expect('tipo_vehiculo' in payload).toBe(false);
     expect('descripcion' in payload).toBe(false);
-    const largo = construirPayload({ ...entrada, revision: { tipo_vehiculo: null, descripcion: 'x'.repeat(900) } });
+    const largo = construirPayload({ ...entrada, revision: { tipo_vehiculo: null, descripcion: 'x'.repeat(900), excluir_fotos_entrenamiento: false } });
     expect(largo.payload.descripcion).toHaveLength(MAX_DESCRIPCION);
   });
 

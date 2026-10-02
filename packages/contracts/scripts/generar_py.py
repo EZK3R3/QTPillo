@@ -29,6 +29,9 @@ PUBLICADOS_PY = (
     'territorios_geojson.v1', 'mapa_territorial.v1', 'detalle_territorial.v1',
     'metricas_evaluacion_continua.v1', 'metricas_impacto.v1',
     'voz_solicitud.v1', 'voz_estado.v1',
+    'metricas_retroalimentacion.v1', 'casos_parecidos.v1',
+    'neurocnt_casos_referencia.v1', 'metricas_concordancia_evaluador.v1',
+    'caso_entrenamiento.v1', 'manifiesto_entrenamiento.v1',
     'oauth_transaccion.v1',
 )
 CABECERA = '"""GENERADO por generar_py.py; editar los JSON Schema, no estos modelos."""'

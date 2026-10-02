@@ -1,0 +1,17 @@
+{
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "k": 3,
+    "suprimido": true,
+    "motivo_supresion": null,
+    "nivel": 1,
+    "firma": null,
+    "casos": 2,
+    "resultados": [
+      { "accion": "aprobar", "codigo": "C.24", "literal": "e", "categoria_motivo": null, "n": 2, "reporte_id": "5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b" }
+    ],
+    "otros": 0,
+    "generado_en": "2026-10-01T14:05:00Z"
+  }
+}

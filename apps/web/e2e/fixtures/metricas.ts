@@ -464,6 +464,12 @@ export async function interceptarMetricas(page: Page, rol: Rol, opciones: Opcion
       return;
     }
 
+    // Conteos de la bandeja por estado (lote 124): una lectura agregada, no una escritura.
+    if (metodo === 'POST' && recurso === 'rpc/conteos_bandeja') {
+      await responder([]);
+      return;
+    }
+
     // «El piloto en cifras» de la bandeja: la instantánea pública (k-anonimato), la misma que ve /transparencia.
     if (metodo === 'POST' && recurso === 'rpc/estadisticas_publicas') {
       registro.estadisticasPublicas.push(metodo);
