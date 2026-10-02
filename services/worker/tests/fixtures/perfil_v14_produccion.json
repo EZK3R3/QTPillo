@@ -1,0 +1,776 @@
+{
+    "_meta": {
+        "clave": "perfil-2026-09-v14",
+        "commit": "e1b7174",
+        "origen": "local",
+        "perfil_id": "359ea20d-ba92-435b-8ce0-5fb091bb1986",
+        "capturado_en": "2026-10-02T18:10:32Z"
+    },
+    "perfil": {
+        "clave": "perfil-2026-09-v14",
+        "pesos": {
+            "version": 2,
+            "familias": {
+                "calidad": {
+                    "peso": 0.00,
+                    "senales": {
+                        "calidad_imagen": 1.00
+                    }
+                },
+                "captura": {
+                    "peso": 0.05,
+                    "senales": {
+                        "precision_gps": 0.40,
+                        "captura_en_vivo": 0.60
+                    }
+                },
+                "contexto": {
+                    "peso": 0.07,
+                    "senales": {
+                        "osm_coherente": 0.50,
+                        "clima_coherente": 0.50
+                    }
+                },
+                "gps_hora": {
+                    "peso": 0.11,
+                    "senales": {
+                        "hora_vs_sol": 0.35,
+                        "gps_en_ciudad": 0.35,
+                        "exif_gps_desvio": 0.30
+                    }
+                },
+                "splicing": {
+                    "peso": 0.13,
+                    "senales": {
+                        "trufor_prob": 0.50,
+                        "splicing_prob": 0.50
+                    }
+                },
+                "duplicado": {
+                    "peso": 0.13,
+                    "senales": {
+                        "phash_dup": 0.00,
+                        "sha256_dup": 0.40,
+                        "embedding_near_dup": 0.60
+                    }
+                },
+                "metadatos": {
+                    "peso": 0.03,
+                    "senales": {
+                        "exif_consistente": 1.00
+                    }
+                },
+                "recaptura": {
+                    "peso": 0.18,
+                    "senales": {
+                        "moire_fft": 1.00
+                    }
+                },
+                "ia_generada": {
+                    "peso": 0.22,
+                    "senales": {
+                        "ia_generada_prob": 1.00
+                    }
+                },
+                "procedencia": {
+                    "peso": 0.02,
+                    "senales": {
+                        "c2pa_valida": 1.00
+                    }
+                },
+                "hash_cliente": {
+                    "peso": 0.06,
+                    "senales": {
+                        "hash_coincide": 1.00
+                    }
+                }
+            }
+        },
+        "bandas": {
+            "umbral_alto": 70,
+            "umbral_bajo": 40
+        },
+        "modelos": [
+            {
+                "clave": "vlm-innti-dev",
+                "etapa": "clasificacion_vlm",
+                "insumos": [
+                    "original"
+                ],
+                "version": "innti-dev+prompt:clasificacion.v1",
+                "modelo_id": "121ee13d-0b37-4e78-bd81-574e3425fb3a",
+                "productor_id": "vlm-innti-dev",
+                "senales_esperadas": [
+                ]
+            },
+            {
+                "clave": "contexto-geotemporal-reporte",
+                "etapa": "contexto",
+                "insumos": [
+                    "contexto"
+                ],
+                "version": "contexto-geotemporal.v1",
+                "modelo_id": "d580b373-d8ac-4a4b-8424-569504955963",
+                "productor_id": "contexto_geotemporal_reporte",
+                "senales_esperadas": [
+                    "hora_vs_sol",
+                    "clima_coherente",
+                    "osm_coherente"
+                ]
+            },
+            {
+                "clave": "vlm-innti-dev",
+                "etapa": "deteccion",
+                "insumos": [
+                    "original"
+                ],
+                "version": "innti-dev+prompt:clasificacion.v1",
+                "modelo_id": "121ee13d-0b37-4e78-bd81-574e3425fb3a",
+                "productor_id": "vlm-innti-dev",
+                "senales_esperadas": [
+                ]
+            },
+            {
+                "clave": "embedding-dinov2-base-f9e44c8",
+                "etapa": "duplicados",
+                "insumos": [
+                    "near_duplicates"
+                ],
+                "version": "f9e44c814b77203eaa57a6bdbbd535f21ede1415",
+                "modelo_id": "c7e727d0-6bb4-43fd-a43e-1594003920dd",
+                "productor_id": "dinov2_near_duplicates",
+                "senales_esperadas": [
+                    "embedding_near_dup"
+                ]
+            },
+            {
+                "clave": "hash-phash-imagehash",
+                "etapa": "duplicados",
+                "insumos": [
+                    "original",
+                    "vecinos"
+                ],
+                "version": "[VERSION-PIP-A-FIJAR-EN-APPLY]",
+                "modelo_id": "ab7335cd-cfc0-4e2c-b47b-20b7ac9b3877",
+                "timeout_ms": 1000,
+                "productor_id": "duplicados_hashes",
+                "senales_esperadas": [
+                    "sha256_dup",
+                    "phash_dup"
+                ]
+            },
+            {
+                "clave": "embedding-dinov2-base-f9e44c8",
+                "etapa": "embeddings",
+                "insumos": [
+                    "original"
+                ],
+                "version": "f9e44c814b77203eaa57a6bdbbd535f21ede1415",
+                "modelo_id": "c7e727d0-6bb4-43fd-a43e-1594003920dd",
+                "productor_id": "dinov2_embeddings",
+                "senales_esperadas": [
+                ]
+            },
+            {
+                "clave": "innti-dev",
+                "etapa": "ia_generada",
+                "insumos": [
+                    "original"
+                ],
+                "version": "innti-dev+prompt:ia-generada.v2",
+                "modelo_id": "985eedba-cefe-4686-8652-c20049801dd9",
+                "timeout_ms": 30000,
+                "productor_id": "ia_generada_remota_shadow",
+                "senales_esperadas": [
+                    "ia_generada_prob"
+                ]
+            },
+            {
+                "clave": "motor-reglas-pico-placa",
+                "etapa": "motor_reglas",
+                "insumos": [
+                    "metadatos",
+                    "resultados_previos"
+                ],
+                "version": "v1",
+                "modelo_id": "4f371e00-8916-424b-912a-36d761df0d23",
+                "productor_id": "motor-reglas-pico-placa",
+                "senales_esperadas": [
+                    "gps_en_ciudad",
+                    "exif_gps_desvio"
+                ]
+            },
+            {
+                "clave": "ocr-plate-recognizer",
+                "etapa": "ocr_placa",
+                "insumos": [
+                    "original"
+                ],
+                "version": "cloud-1",
+                "modelo_id": "4445e57a-6ceb-43df-98f7-73699ed7cef7",
+                "productor_id": "ocr-plate-recognizer",
+                "senales_esperadas": [
+                ]
+            },
+            {
+                "clave": "recaptura-qtpillo-fft-v1",
+                "etapa": "recaptura",
+                "insumos": [
+                    "original"
+                ],
+                "version": "recaptura_fft_cpu.v1",
+                "modelo_id": "3c4a6f6f-0006-4ae3-ae6d-cf3d475a7f56",
+                "timeout_ms": 1500,
+                "productor_id": "recaptura_pantalla_shadow",
+                "senales_esperadas": [
+                    "moire_fft"
+                ]
+            },
+            {
+                "clave": "redaccion-egoblur-gen2",
+                "etapa": "redaccion",
+                "insumos": [
+                    "original"
+                ],
+                "version": "gen2",
+                "modelo_id": "6c7d147b-086e-4bb7-a1fc-8fcd80c67f9e",
+                "productor_id": "redaccion-egoblur-gen2",
+                "senales_esperadas": [
+                ]
+            },
+            {
+                "clave": "runt-mock-v1",
+                "etapa": "runt",
+                "insumos": [
+                    "metadatos",
+                    "resultados_previos"
+                ],
+                "version": "runt-mock.v1",
+                "modelo_id": "2103ea07-08ba-4106-91fc-c8e3623aa356",
+                "productor_id": "runt_mock",
+                "senales_esperadas": [
+                ]
+            },
+            {
+                "clave": "splicing-catnet",
+                "etapa": "splicing",
+                "insumos": [
+                    "original"
+                ],
+                "version": "331b8059c3f55efec1d9075de79dd153413f2061",
+                "modelo_id": "c7ff5157-e791-4907-8278-27e4ca81421e",
+                "timeout_ms": 450000,
+                "productor_id": "catnet_splicing_shadow",
+                "senales_esperadas": [
+                    "splicing_prob"
+                ]
+            },
+            {
+                "clave": "splicing-trufor",
+                "etapa": "splicing",
+                "insumos": [
+                    "original"
+                ],
+                "version": "licencia_no_aprobada",
+                "modelo_id": "c8f4f571-b219-4b43-b30e-0bca9971f502",
+                "productor_id": "splicing_trufor_shadow",
+                "senales_esperadas": [
+                    "trufor_prob"
+                ]
+            }
+        ],
+        "pipeline": {
+            "etapas": [
+                "integridad",
+                "exif_gps",
+                "contexto",
+                "duplicados",
+                "recaptura",
+                "ia_generada",
+                "splicing",
+                "redaccion",
+                "deteccion",
+                "ocr_placa",
+                "runt",
+                "motor_reglas",
+                "clasificacion_vlm",
+                "embeddings",
+                "miniatura",
+                "score"
+            ],
+            "captura": {
+                "bandas_precision_gps": [
+                    {
+                        "max_m": 10,
+                        "nombre": "fina"
+                    },
+                    {
+                        "max_m": 50,
+                        "nombre": "aceptable"
+                    },
+                    {
+                        "max_m": 200,
+                        "nombre": "maxima"
+                    }
+                ],
+                "clientes_compatibles": [
+                    "qtpillo-pwa"
+                ]
+            },
+            "version": "v10",
+            "splicing": {
+                "modo": "shadow",
+                "pesos_clave": "CAT_full_v2",
+                "mapa_max_lado_px": 1024,
+                "corte_localizacion": 0.5,
+                "timeout_ms_corrida": 450000,
+                "categorias_visibles": [
+                    "splicing",
+                    "copy_move"
+                ],
+                "revision_autorizada": "331b8059c3f55efec1d9075de79dd153413f2061",
+                "indicador_agregacion": "percentil_99",
+                "timeout_ms_por_evidencia": 150000
+            },
+            "recaptura": {
+                "modo": "shadow",
+                "licencia_aprobada": true,
+                "timeout_ms_corrida": 1500,
+                "categorias_visibles": [
+                    "moire",
+                    "cuadricula_pixeles",
+                    "bandas_refresco",
+                    "reflejos"
+                ],
+                "revision_autorizada": "recaptura_fft_cpu.v1",
+                "timeout_ms_por_evidencia": 500
+            },
+            "compuertas": {
+            },
+            "embeddings": {
+                "busqueda_timeout_ms": {
+                    "desarrollo": 1000,
+                    "produccion": 1000
+                },
+                "generacion_timeout_ms": {
+                    "desarrollo": 30000,
+                    "produccion": 10000
+                }
+            },
+            "ia_generada": {
+                "modo": "shadow",
+                "servicio": "innti-dev",
+                "prompt_version": "ia-generada.v2",
+                "timeout_ms_corrida": 30000,
+                "revision_autorizada": "innti-dev+prompt:ia-generada.v2",
+                "timeout_ms_por_evidencia": 10000
+            },
+            "minimo_senales": 6,
+            "near_dup_umbral": 0.92,
+            "phash_hamming_max": 6,
+            "contexto_geotemporal": {
+                "solar": {
+                    "dia_min": 0,
+                    "crepusculo_min": -6
+                },
+                "version": 1,
+                "overpass": {
+                    "timeout_ms": {
+                        "desarrollo": 3000,
+                        "produccion": 3000
+                    },
+                    "cache_ttl_s": 900,
+                    "concurrencia_max": 1,
+                    "cache_max_entries": 512,
+                    "intervalo_minimo_ms": 1000
+                },
+                "open_meteo": {
+                    "timeout_ms": {
+                        "desarrollo": 2000,
+                        "produccion": 2000
+                    },
+                    "cache_ttl_s": 86400,
+                    "concurrencia_max": 2,
+                    "cache_max_entries": 512,
+                    "intervalo_minimo_ms": 500
+                },
+                "pipeline_version": "contexto-geotemporal.v1",
+                "destinos_permitidos": {
+                    "overpass": [
+                        "https://overpass-api.de/api/interpreter"
+                    ],
+                    "open_meteo": [
+                        "https://archive-api.open-meteo.com/v1/archive"
+                    ]
+                },
+                "precision_gps_max_m": 100,
+                "reintento_espera_ms": 250,
+                "presupuesto_global_ms": {
+                    "desarrollo": 7000,
+                    "produccion": 7000
+                },
+                "calendario_anios_confiables": [
+                    2026
+                ],
+                "captura_futuro_tolerancia_s": 300
+            },
+            "familias_obligatorias": [
+                "hash_cliente"
+            ],
+            "duplicados_ventana_dias": 365,
+            "duplicados_limite_candidatos": 500
+        },
+        "umbrales": {
+            "senales": {
+                "moire_fft": {
+                    "veto": null,
+                    "params": {
+                        "v_malo": 0.80,
+                        "v_bueno": 0.20
+                    },
+                    "umbral": 0.55,
+                    "familia": "recaptura",
+                    "politica": "degradante",
+                    "normalizacion": "rampa"
+                },
+                "phash_dup": {
+                    "veto": null,
+                    "params": {
+                    },
+                    "umbral": 6,
+                    "familia": "duplicado",
+                    "politica": "informativa",
+                    "normalizacion": "identidad"
+                },
+                "sha256_dup": {
+                    "veto": {
+                        "valor": 1,
+                        "operador": "gte",
+                        "tope_score": 39
+                    },
+                    "params": {
+                        "p_nulo": 0,
+                        "p_falso": 100,
+                        "p_verdadero": 0
+                    },
+                    "umbral": null,
+                    "familia": "duplicado",
+                    "politica": "bloqueante",
+                    "normalizacion": "escalon"
+                },
+                "c2pa_valida": {
+                    "veto": null,
+                    "params": {
+                        "p_nulo": 85,
+                        "p_falso": 20,
+                        "p_verdadero": 100
+                    },
+                    "umbral": null,
+                    "familia": "procedencia",
+                    "politica": "degradante",
+                    "normalizacion": "escalon"
+                },
+                "hora_vs_sol": {
+                    "veto": {
+                        "valor": 25,
+                        "operador": "gte",
+                        "tope_score": 69
+                    },
+                    "params": {
+                        "v_malo": 25,
+                        "v_bueno": 5
+                    },
+                    "umbral": 15,
+                    "familia": "gps_hora",
+                    "politica": "degradante",
+                    "normalizacion": "rampa"
+                },
+                "trufor_prob": {
+                    "veto": null,
+                    "params": {
+                        "v_malo": 0.85,
+                        "v_bueno": 0.25
+                    },
+                    "umbral": 0.60,
+                    "familia": "splicing",
+                    "politica": "degradante",
+                    "normalizacion": "rampa"
+                },
+                "gps_en_ciudad": {
+                    "veto": {
+                        "valor": 0,
+                        "operador": "lte",
+                        "tope_score": 69
+                    },
+                    "params": {
+                        "p_nulo": 50,
+                        "p_falso": 0,
+                        "p_verdadero": 100
+                    },
+                    "umbral": null,
+                    "familia": "gps_hora",
+                    "politica": "degradante",
+                    "normalizacion": "escalon"
+                },
+                "hash_coincide": {
+                    "veto": {
+                        "valor": 0,
+                        "operador": "lte",
+                        "tope_score": 39
+                    },
+                    "params": {
+                        "p_nulo": 40,
+                        "p_falso": 0,
+                        "p_verdadero": 100
+                    },
+                    "umbral": null,
+                    "familia": "hash_cliente",
+                    "politica": "bloqueante",
+                    "normalizacion": "escalon"
+                },
+                "osm_coherente": {
+                    "veto": null,
+                    "params": {
+                        "p_nulo": 85,
+                        "p_falso": 40,
+                        "p_verdadero": 100
+                    },
+                    "umbral": null,
+                    "familia": "contexto",
+                    "politica": "degradante",
+                    "normalizacion": "escalon"
+                },
+                "precision_gps": {
+                    "veto": null,
+                    "params": {
+                        "v_malo": 200,
+                        "v_bueno": 10
+                    },
+                    "umbral": 50,
+                    "familia": "captura",
+                    "politica": "degradante",
+                    "normalizacion": "rampa"
+                },
+                "splicing_prob": {
+                    "veto": null,
+                    "params": {
+                        "v_malo": 0.85,
+                        "v_bueno": 0.25
+                    },
+                    "umbral": 0.60,
+                    "familia": "splicing",
+                    "politica": "degradante",
+                    "normalizacion": "rampa"
+                },
+                "calidad_imagen": {
+                    "veto": null,
+                    "params": {
+                        "v_malo": 0.25,
+                        "v_bueno": 0.70
+                    },
+                    "umbral": 0.40,
+                    "familia": "calidad",
+                    "politica": "informativa",
+                    "normalizacion": "rampa"
+                },
+                "captura_en_vivo": {
+                    "veto": null,
+                    "params": {
+                        "p_nulo": 40,
+                        "p_falso": 10,
+                        "p_verdadero": 100
+                    },
+                    "umbral": null,
+                    "familia": "captura",
+                    "politica": "degradante",
+                    "normalizacion": "escalon"
+                },
+                "clima_coherente": {
+                    "veto": null,
+                    "params": {
+                        "p_nulo": 85,
+                        "p_falso": 25,
+                        "p_verdadero": 100
+                    },
+                    "umbral": null,
+                    "familia": "contexto",
+                    "politica": "degradante",
+                    "normalizacion": "escalon"
+                },
+                "exif_gps_desvio": {
+                    "veto": {
+                        "valor": 2000,
+                        "operador": "gte",
+                        "tope_score": 69
+                    },
+                    "params": {
+                        "v_malo": 2000,
+                        "v_bueno": 50
+                    },
+                    "umbral": 200,
+                    "familia": "gps_hora",
+                    "politica": "degradante",
+                    "normalizacion": "rampa"
+                },
+                "exif_consistente": {
+                    "veto": null,
+                    "params": {
+                        "p_nulo": 70,
+                        "p_falso": 30,
+                        "p_verdadero": 100
+                    },
+                    "umbral": null,
+                    "familia": "metadatos",
+                    "politica": "degradante",
+                    "normalizacion": "escalon"
+                },
+                "ia_generada_prob": {
+                    "veto": null,
+                    "params": {
+                        "v_malo": 0.85,
+                        "v_bueno": 0.25
+                    },
+                    "umbral": 0.65,
+                    "familia": "ia_generada",
+                    "politica": "degradante",
+                    "normalizacion": "rampa"
+                },
+                "embedding_near_dup": {
+                    "veto": {
+                        "valor": 0.95,
+                        "operador": "gte",
+                        "tope_score": 39
+                    },
+                    "params": {
+                        "v_malo": 0.96,
+                        "v_bueno": 0.80
+                    },
+                    "umbral": 0.92,
+                    "familia": "duplicado",
+                    "politica": "bloqueante",
+                    "normalizacion": "rampa"
+                }
+            },
+            "version": 1,
+            "calibracion_id": null
+        },
+        "calibrado": false,
+        "perfil_id": "359ea20d-ba92-435b-8ce0-5fb091bb1986",
+        "regla_agregacion": {
+            "metodo": "minimo_con_consenso",
+            "version": 1,
+            "confianza_minima_veto": 0.80,
+            "divergencia_max_puntos": 25
+        }
+    },
+    "catalogo": [
+        {
+            "clave": "c2pa_valida",
+            "etapa": "integridad",
+            "familia": "procedencia",
+            "politica": "degradante"
+        },
+        {
+            "clave": "calidad_imagen",
+            "etapa": "deteccion",
+            "familia": "calidad",
+            "politica": "informativa"
+        },
+        {
+            "clave": "captura_en_vivo",
+            "etapa": "integridad",
+            "familia": "captura",
+            "politica": "degradante"
+        },
+        {
+            "clave": "clima_coherente",
+            "etapa": "contexto",
+            "familia": "contexto",
+            "politica": "degradante"
+        },
+        {
+            "clave": "embedding_near_dup",
+            "etapa": "duplicados",
+            "familia": "duplicado",
+            "politica": "bloqueante"
+        },
+        {
+            "clave": "exif_consistente",
+            "etapa": "exif_gps",
+            "familia": "metadatos",
+            "politica": "degradante"
+        },
+        {
+            "clave": "exif_gps_desvio",
+            "etapa": "exif_gps",
+            "familia": "gps_hora",
+            "politica": "degradante"
+        },
+        {
+            "clave": "gps_en_ciudad",
+            "etapa": "exif_gps",
+            "familia": "gps_hora",
+            "politica": "degradante"
+        },
+        {
+            "clave": "hash_coincide",
+            "etapa": "integridad",
+            "familia": "hash_cliente",
+            "politica": "bloqueante"
+        },
+        {
+            "clave": "hora_vs_sol",
+            "etapa": "contexto",
+            "familia": "gps_hora",
+            "politica": "degradante"
+        },
+        {
+            "clave": "ia_generada_prob",
+            "etapa": "ia_generada",
+            "familia": "ia_generada",
+            "politica": "bloqueante"
+        },
+        {
+            "clave": "moire_fft",
+            "etapa": "recaptura",
+            "familia": "recaptura",
+            "politica": "bloqueante"
+        },
+        {
+            "clave": "osm_coherente",
+            "etapa": "contexto",
+            "familia": "contexto",
+            "politica": "degradante"
+        },
+        {
+            "clave": "phash_dup",
+            "etapa": "duplicados",
+            "familia": "duplicado",
+            "politica": "informativa"
+        },
+        {
+            "clave": "precision_gps",
+            "etapa": "integridad",
+            "familia": "captura",
+            "politica": "degradante"
+        },
+        {
+            "clave": "sha256_dup",
+            "etapa": "duplicados",
+            "familia": "duplicado",
+            "politica": "bloqueante"
+        },
+        {
+            "clave": "splicing_prob",
+            "etapa": "splicing",
+            "familia": "splicing",
+            "politica": "degradante"
+        },
+        {
+            "clave": "trufor_prob",
+            "etapa": "splicing",
+            "familia": "splicing",
+            "politica": "bloqueante"
+        }
+    ]
+}

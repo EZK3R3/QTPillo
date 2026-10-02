@@ -246,45 +246,25 @@ class TestAplicarRuntAuto:
 
 
 # ---------------------------------------------------------------------------
-# T4 — productor: auto solo ante ausencia, explícito intacto
+# T4 — productor de PixelGuard: la etapa no aporta señales de score (lote 117)
 # ---------------------------------------------------------------------------
 
 
-class TestProductorAuto:
-    def test_sin_caso_auto_en_pool(self):
-        salida = runt_mock.productor_runt_mock(
-            {"ev-1": {"placa": PLACA, "semilla": SEMILLA, "origen_dato": "simulado"}},
-        )
-        medicion = salida["mediciones_por_evidencia"]["ev-1"][0]
-        assert medicion["estado"] == "evaluada"
-        assert medicion["detalle"]["caso"] in POOL_AUTO_RUNT
-        assert medicion["detalle"]["caso_auto"] is True
-        assert medicion["detalle"]["fuente"] == "mock"
-        assert medicion["detalle"]["origen_dato"] == "simulado"
-        assert medicion["detalle"]["simulado"] is True
+class TestProductorSinSenalesScore:
+    """El sorteo y el caso explícito viven en `_aplicar_runt`/`coordinar_runt` (arriba)."""
+
+    @pytest.mark.parametrize("contexto", [
+        {"placa": PLACA, "semilla": SEMILLA, "origen_dato": "simulado"},
+        {"placa": PLACA, "semilla": SEMILLA, "caso": "coincidencia"},
+        {"placa": PLACA, "semilla": SEMILLA, "caso": ""},
+        {"placa": PLACA, "semilla": SEMILLA, "caso": "proveedor_caido"},
+        {"metadatos": {}, "resultados_previos": {}},
+    ])
+    def test_runt_activacion_productor_entrega_lista_vacia(self, contexto):
+        salida = runt_mock.productor_runt_mock({"ev-1": contexto})
+        assert salida["mediciones_por_evidencia"] == {"ev-1": []}
         assert salida["metricas"]["pool_auto"] is True
-
-    def test_coincidencia_explicita_literal(self):
-        salida = runt_mock.productor_runt_mock(
-            {"ev-1": {"placa": PLACA, "semilla": SEMILLA, "caso": "coincidencia"}},
-        )
-        medicion = salida["mediciones_por_evidencia"]["ev-1"][0]
-        assert medicion["detalle"]["caso"] == "coincidencia"
-        assert medicion["detalle"]["caso_auto"] is False
-
-    def test_caso_vacio_trata_como_auto(self):
-        salida = runt_mock.productor_runt_mock(
-            {"ev-1": {"placa": PLACA, "semilla": SEMILLA, "caso": ""}},
-        )
-        medicion = salida["mediciones_por_evidencia"]["ev-1"][0]
-        assert medicion["detalle"]["caso_auto"] is True
-        assert medicion["detalle"]["caso"] in POOL_AUTO_RUNT
-
-    def test_proveedor_caido_explicito_levantado(self):
-        with pytest.raises(runt_mock.RuntMockError):
-            runt_mock.productor_runt_mock(
-                {"ev-1": {"placa": PLACA, "semilla": SEMILLA, "caso": "proveedor_caido"}},
-            )
+        assert salida["metricas"]["simulado"] is True
 
 
 # ---------------------------------------------------------------------------
