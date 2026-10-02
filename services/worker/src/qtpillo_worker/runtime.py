@@ -19,6 +19,8 @@ Cada corrida tomada lleva un ``ControlCorrida``:
 - **Archivo de latido.** El bucle principal toca ``WORKER_HEALTH_FILE`` en cada vuelta
   (sin red); deja de hacerlo si una corrida supera su plazo en más de
   ``MARGEN_COLGADA_S``, y el HEALTHCHECK del contenedor lo reinicia.
+- **Avisos salientes.** El job de avisos corre en su propio hilo (una pasada a la vez,
+  cada ``WORKER_POLL_INTERVAL_S``): una pasada lenta no retrasa corridas ni latido.
 """
 
 from __future__ import annotations
@@ -49,6 +51,9 @@ log = logging.getLogger(__name__)
 MARGEN_COLGADA_S = 60
 #: Espera máxima a que termine una escritura en curso antes de liberar al apagar.
 ESPERA_ESCRITURA_S = 2
+#: Espera máxima al hilo de avisos al apagar (tuvo ya el margen de apagado para cerrar
+#: el aviso en curso): margen + escritura + esta espera caben en los 10 s de Swarm.
+ESPERA_AVISOS_S = 2
 #: Paso del bucle principal mientras espera corridas activas.
 _PASO_ESPERA_S = 1.0
 
@@ -220,6 +225,10 @@ class WorkerRuntime:
         self._sleep = sleeper
         self._reloj = reloj
         self._stop = threading.Event()
+        #: Fin del bucle principal (apagado o `max_cycles`): detiene el hilo de avisos.
+        self._fin_avisos = threading.Event()
+        self._hilo_avisos: threading.Thread | None = None
+        self._hilo_video: threading.Thread | None = None
         self._ready = False
         self._healthy = False
         self._active = 0
@@ -369,6 +378,43 @@ class WorkerRuntime:
             log.warning("worker_avisos_failed %s", describir_error(exc))
             return None
 
+    def _bucle_avisos(self) -> None:
+        """Avisos salientes en su propio hilo: una pasada lenta (reintentos HTTP, goteo)
+        nunca retrasa las corridas ni el archivo de latido del HEALTHCHECK. Una sola
+        pasada a la vez; entre pasadas espera `WORKER_POLL_INTERVAL_S`."""
+        while not self._stop.is_set() and not self._fin_avisos.is_set():
+            if self._ready:
+                self.ejecutar_job_avisos()
+            self._fin_avisos.wait(float(self.config.poll_interval_s))
+
+    def _arrancar_avisos(self) -> threading.Thread | None:
+        """Un solo hilo de avisos por proceso: si el anterior sigue vivo no se arranca otro."""
+        if not callable(self.deps.get("job_avisos")):
+            return None
+        anterior = self._hilo_avisos
+        if anterior is not None and anterior.is_alive():
+            anterior.join(timeout=ESPERA_AVISOS_S)
+            if anterior.is_alive():
+                log.warning("worker_avisos_hilo_previo_vivo")
+                return None
+        self._fin_avisos.clear()
+        # Daemon: si una pasada no termina en la espera del apagado, no retiene el
+        # proceso; el aviso queda reclamado y vuelve a la cola al vencer el reclamo.
+        hilo = threading.Thread(target=self._bucle_avisos, name="avisos", daemon=True)
+        self._hilo_avisos = hilo
+        hilo.start()
+        return hilo
+
+    def _detener_avisos(self, *, esperar: bool) -> None:
+        self._fin_avisos.set()
+        hilo = self._hilo_avisos
+        if esperar and hilo is not None and hilo.is_alive():
+            # El job deja de publicar avisos nuevos al ver el apagado (`continuar`); se
+            # espera a que registre el que tenía en vuelo.
+            hilo.join(timeout=ESPERA_AVISOS_S)
+            if hilo.is_alive():
+                log.warning("apagado_avisos_en_curso espera_s=%s", ESPERA_AVISOS_S)
+
     def ejecutar_job_video(self) -> Any:
         """Una pasada del despacho de video (clips + video temporal); aislada del ciclo de corridas."""
         job = self.deps.get("job_video")
@@ -379,6 +425,28 @@ class WorkerRuntime:
         except Exception as exc:  # noqa: BLE001 — el video no tumba el worker
             log.warning("worker_video_failed %s", describir_error(exc))
             return None
+
+    def _bucle_video(self) -> None:
+        """Despacho de video (clips y video temporal) en su propio hilo: una pasada con
+        ffmpeg y EgoBlur por fotograma puede durar minutos y nunca debe retrasar las
+        corridas de foto ni el archivo de latido. Una pasada a la vez."""
+        while not self._stop.is_set() and not self._fin_avisos.is_set():
+            if self._ready:
+                self.ejecutar_job_video()
+            self._fin_avisos.wait(float(self.config.poll_interval_s))
+
+    def _arrancar_video(self) -> threading.Thread | None:
+        """Un solo hilo de video por proceso; el clip en curso conserva su lease y su latido."""
+        if not callable(self.deps.get("job_video")):
+            return None
+        anterior = self._hilo_video
+        if anterior is not None and anterior.is_alive():
+            log.warning("worker_video_hilo_previo_vivo")
+            return None
+        hilo = threading.Thread(target=self._bucle_video, name="video", daemon=True)
+        self._hilo_video = hilo
+        hilo.start()
+        return hilo
 
     # --- Bucle continuo -----------------------------------------------------------
     def _dormir(self, segundos: float) -> None:
@@ -470,6 +538,15 @@ class WorkerRuntime:
 
     def run(self, *, max_cycles: int | None = None) -> None:
         self.comprobar_dependencias()
+        # `_arrancar_avisos` limpia el evento de fin de los jobs de fondo (avisos y video).
+        self._arrancar_avisos()
+        self._arrancar_video()
+        try:
+            self._bucle_corridas(max_cycles)
+        finally:
+            self._detener_avisos(esperar=self._stop.is_set())
+
+    def _bucle_corridas(self, max_cycles: int | None) -> None:
         cycles = 0
         while not self._stop.is_set() and (max_cycles is None or cycles < max_cycles):
             self.tocar_latido()
@@ -478,10 +555,6 @@ class WorkerRuntime:
                 self.comprobar_dependencias()
                 cycles += 1
                 continue
-            # Avisos salientes: una pasada aislada antes de las corridas del ciclo.
-            self.ejecutar_job_avisos()
-            # Despacho de video (clips + video temporal): una pasada aislada del ciclo de foto.
-            self.ejecutar_job_video()
             hilos = []
             for _ in range(self.config.concurrency):
                 if self._stop.is_set():

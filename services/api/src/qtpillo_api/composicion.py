@@ -59,6 +59,8 @@ from qtpillo_api.seguridad.cache import CacheCorta
 from qtpillo_api.seguridad.cuerpo import LimiteCuerpo
 from qtpillo_api.seguridad.limites import (
     LimitadorAsistente,
+    LimitadorAvisos,
+    LimitadorClips,
     LimitadorOriginales,
     LimitadorVerificacion,
     LimitadorVoz,
@@ -166,10 +168,25 @@ def crear_app(
         ventana_segundos=HORA_SEGUNDOS,
         global_por_minuto=proteccion.originales_global_por_minuto,
     )
+    app.state.limitador_clips = LimitadorClips(
+        por_ventana=proteccion.clips_por_hora,
+        ventana_segundos=HORA_SEGUNDOS,
+        global_por_minuto=proteccion.clips_global_por_minuto,
+    )
+    app.state.limitador_clips_ip = LimitadorClips(
+        por_ventana=proteccion.clips_por_hora_ip,
+        ventana_segundos=HORA_SEGUNDOS,
+        global_por_minuto=proteccion.clips_global_por_minuto,
+    )
     app.state.limitador_verificacion = LimitadorVerificacion(
         por_ventana=proteccion.verificacion_por_minuto,
         ventana_segundos=MINUTO_SEGUNDOS,
         global_por_minuto=proteccion.verificacion_global_por_minuto,
+    )
+    app.state.limitador_avisos = LimitadorAvisos(
+        por_ventana=proteccion.avisos_manuales_por_ventana,
+        ventana_segundos=proteccion.avisos_manuales_ventana_segundos,
+        global_por_minuto=proteccion.avisos_manuales_global_por_minuto,
     )
     app.state.cache_verificacion = CacheCorta(
         ttl_segundos=proteccion.verificacion_cache_segundos, maximo=MAX_CACHE_VERIFICACION
@@ -266,7 +283,10 @@ def crear_app_desde_entorno() -> FastAPI:
             estado.limitador_voz,
             estado.limitador_originales,
             estado.limitador_originales_ip,
+            estado.limitador_clips,
+            estado.limitador_clips_ip,
             estado.limitador_verificacion,
+            estado.limitador_avisos,
             estado.cache_verificacion,
             VolcadoRechazos(estado.rechazos, estado.adaptadores.servicio),
         )

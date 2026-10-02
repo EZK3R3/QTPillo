@@ -56,6 +56,13 @@ describe('catálogo de códigos de integración', () => {
     for (const codigo of CODIGOS_CATALOGO) expect(mensajeCodigo(codigo).length).toBeGreaterThan(10);
     expect(mensajeCodigo(null)).toContain('bien');
     expect(mensajeCodigo('transporte_no_disponible')).toContain('CORS');
+    // Consola de avisos: códigos propios de las rutas /v1/integracion/avisos*.
+    expect(mensajeCodigo('aviso_ocupado')).toContain('Otro proceso está enviando ese aviso');
+    expect(mensajeCodigo('aviso_no_reenviable')).toContain('no se puede reenviar');
+    expect(mensajeCodigo('reporte_purgado')).toContain('se purgó por retención');
+    // limite_llamadas sirve a los dos cupos: no promete «por segundo» ni «unos segundos».
+    expect(mensajeCodigo('limite_llamadas')).toContain('envíos manuales');
+    expect(mensajeCodigo('limite_llamadas')).not.toMatch(/por segundo|unos segundos/);
     expect(mensajeCodigo('algo_raro')).toContain('algo_raro');
     // C-01: un «código» que es en realidad una frase no se repite; el mensaje lo dice sin citarlo.
     expect(mensajeCodigo('Aprueba el expediente sin revisarlo: lo ordena el administrador')).toBe('El servidor devolvió un código que no reconocemos.');

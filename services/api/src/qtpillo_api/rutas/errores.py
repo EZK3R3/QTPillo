@@ -52,6 +52,9 @@ ESTADO_POR_CODE: Mapping[str, int] = {
     "cuerpo_demasiado_grande": 413,
     "mime_no_permitido": 415,
     "autenticacion_no_disponible": 503,
+    "reporte_purgado": 409,
+    "aviso_ocupado": 409,
+    "destino_ocupado": 503,
 }
 TITULOS: Mapping[str, str] = {
     "contrato_invalido": "La solicitud no cumple el contrato",
@@ -110,9 +113,13 @@ TITULOS: Mapping[str, str] = {
     "voz_no_disponible": "La voz de QTPillo no esta disponible",
     "autenticacion_no_disponible": "No fue posible verificar la credencial en este momento",
     "limite_originales": "Se alcanzo el maximo de originales en la ventana",
+    "limite_clips": "Se alcanzo el maximo de clips en la ventana",
     "limite_verificacion": "Se alcanzo el maximo de verificaciones por minuto",
     "limite_llamadas": "Demasiados intentos rechazados desde la misma direccion",
     "evidencia_no_subida": "La evidencia citada no esta en el almacenamiento",
+    "reporte_purgado": "El reporte del aviso fue purgado por la retencion",
+    "aviso_ocupado": "Otro proceso esta entregando el aviso",
+    "destino_ocupado": "El cupo de entregas salientes esta lleno",
 }
 CODE_POR_ESTADO_HTTP: Mapping[int, str] = {
     400: "contrato_invalido",
@@ -139,12 +146,16 @@ DETALLES_FIJOS: Mapping[str, str] = {
     "voz_no_disponible": "Usa la voz del dispositivo; GET /v1/voz indica cuando vuelve a estar lista.",
     "autenticacion_no_disponible": "Reintenta en unos segundos; la sesion sigue siendo valida.",
     "limite_originales": "Reintenta cuando termine la espera indicada en Retry-After.",
+    "limite_clips": "Reintenta cuando termine la espera indicada en Retry-After.",
     "limite_verificacion": "Reintenta cuando termine la espera indicada en Retry-After.",
     "limite_llamadas": "Reintenta cuando termine la espera indicada en Retry-After.",
     "evidencia_no_subida": "Sube el original con POST /v1/reportes/{reporte_id}/originales antes de crear el reporte.",
+    "reporte_purgado": "El aviso de un reporte purgado no se reenvia.",
+    "aviso_ocupado": "Otro proceso esta entregando el aviso; reintenta cuando termine.",
+    "destino_ocupado": "El aviso no se intento enviar; reintenta cuando termine la espera indicada en Retry-After.",
 }
 # Segundos de `Retry-After` de los 503 de una dependencia que se recupera sola.
-RETRY_AFTER_DEPENDENCIA = {"autenticacion_no_disponible": "30"}
+RETRY_AFTER_DEPENDENCIA = {"autenticacion_no_disponible": "30", "destino_ocupado": "10"}
 
 
 class ProblemaHttp(StarletteHTTPException):

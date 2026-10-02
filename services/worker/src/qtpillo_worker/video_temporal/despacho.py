@@ -56,11 +56,18 @@ class DependenciasDespachoTemporal:
     heartbeat_interval_s: float = 30.0
 
 
-def ciclo_despacho_video_temporal(deps: DependenciasDespachoTemporal) -> dict[str, Any]:
-    """Una pasada: genera las solicitudes pendientes y purga los vencidos."""
+def ciclo_despacho_video_temporal(
+    deps: DependenciasDespachoTemporal, *, continuar: Any = None,
+) -> dict[str, Any]:
+    """Una pasada: genera las solicitudes pendientes y purga los vencidos.
+
+    ``continuar`` falso (apagado del worker) corta la pasada antes de la siguiente solicitud.
+    """
     pendientes = deps.video.repositorio.listar_pendientes()
     generados = fallidos = 0
     for solicitud_id in pendientes:
+        if callable(continuar) and not continuar():
+            break
         latido = _LatidoTemporal(deps.video.repositorio, solicitud_id, deps.heartbeat_interval_s)
         latido.iniciar()
         try:

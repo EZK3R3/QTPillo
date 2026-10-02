@@ -436,6 +436,28 @@ reintentar y ver el resultado, junto con las estadísticas del período. La vía
   resultado, `http_status` y `causa_visible`; el envío masivo añade una entrada agregada
   `webhook.envio_masivo_iniciado/completado` con `lote_id` y conteo. La vía manual **nunca** toca
   `avisos_salientes.intentos`; si el fallo manual deja el aviso `pendiente`, el worker puede seguir reintentándolo.
+- **Scopes, auditoría y límites en la API.** Las rutas de avisos van por `RutaIntegracion`, como el resto del espejo
+  REST: `Cache-Control: no-store` en toda respuesta (también errores), errores `problema.v1` y el freno de rechazos de
+  api key por dirección. Consultar (listado, conteos, estadísticas, historial) exige el scope `expedientes:leer`;
+  enviar, reintentar y el envío masivo, `expedientes:decidir` (sin el scope, 403 `scope_insuficiente` antes de mirar
+  el JWT). Cada llamada deja una fila en `auditoria_log` (`integracion.avisos_listados`, `integracion.avisos_contados`,
+  `integracion.avisos_estadisticas_consultadas`, `integracion.aviso_historial_consultado`,
+  `integracion.aviso_enviado_manual`, `integracion.aviso_reintentado_manual`, `integracion.avisos_envio_masivo`) con el
+  cliente, el validador (`actor_id`), la duración y el desenlace (`ok` o el código). El lote del envío masivo admite
+  como mucho 50 avisos (422) y los envíos manuales cuentan por validador: 200 avisos en 10 minutos y 300 por minuto en
+  el proceso (`QTPILLO_API_AVISOS_MANUALES_*`; 429 `limite_llamadas` con `Retry-After`; un lote que no cabe no envía
+  nada). El aviso de un reporte purgado no se reenvía: 409 `reporte_purgado` (en el masivo, `motivo: reporte_purgado`).
+  Antes de entregar, la vía manual reclama el aviso en modo manual (`reclamar(aviso_id, manual=True)`: un
+  `pendiente` o un `no_enviado`, sin esperar el siguiente intento automático ni su tope) para que nunca lo entreguen
+  dos procesos a la vez; `registrar_intervencion_manual` lleva ese reclamo, que la base valida y libera. El orden es
+  reclamo → entrega → intervención. Si otro proceso tiene un reclamo vigente, o el aviso ya se envió o se purgó, 409
+  `aviso_ocupado` (en el masivo, `motivo: aviso_ocupado`) y nada se envía. Si el cupo de entregas salientes del
+  proceso está lleno, la entrega no se intenta (`destino_ocupado`): la vía manual responde 503 `destino_ocupado` con
+  `Retry-After` (en el masivo, `motivo: destino_ocupado`) sin registrar intervención, y el envío en línea tras decidir
+  no registra intento y deja el aviso pendiente para el worker. En los dos casos el reclamo se suelta al momento
+  (`liberar`), así que el aviso puede tomarse de nuevo sin esperar a que venza. Los errores de la base (`aviso_sin_reclamo`,
+  `aviso_purgado`, `aviso_transicion_invalida`, `aviso_inexistente`) salen como `aviso_ocupado`,
+  `reporte_purgado`, `aviso_no_reenviable` y `aviso_no_encontrado`.
 - **Causa sin secretos.** La causa visible se normaliza a `destino_no_disponible`, `timeout`, `firma_no_disponible`,
   `http_5xx`, `http_4xx`, `red` o `desconocido`. Nunca se expone la api key, el JWT, el cuerpo ni una URL con secreto;
   el detalle técnico completo queda solo en los logs del servidor.

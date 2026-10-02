@@ -7,6 +7,19 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `openapi/qtpillo-api.yaml`: `recibirClip` declara 429 `limite_clips` (clips por sesión o por dirección, con
+  `Retry-After`; cupo propio, distinto del de originales) y 503 `autenticacion_no_disponible` (change
+  `reto1-seguridad-escalabilidad`); ningún JSON Schema cambia.
+- Avisos salientes en `openapi/qtpillo-api.yaml` y `openapi/qtpillo-integracion.yaml` (change
+  `reto1-seguridad-escalabilidad`); ningún JSON Schema cambia. Las ocho operaciones de avisos declaran 429
+  `limite_llamadas` con `Retry-After` (rechazos de api key por dirección y, al enviar o reintentar, envíos manuales
+  por validador); `enviarAvisoSaliente` y `reintentarAvisoSaliente` declaran 409 `reporte_purgado` (el aviso de un
+  reporte purgado no se reenvía) y 409 `aviso_ocupado` (otro proceso tiene reclamado el aviso, o ya se envió o se purgó; en el envío
+  masivo ese aviso sale con `motivo: aviso_ocupado` sin enviarse) y 503 `destino_ocupado` con `Retry-After` (el cupo de
+  entregas salientes del proceso estaba lleno y nada salió; no se registra intervención, y en el masivo el aviso sale con
+  `motivo: destino_ocupado`); el 403 nombra `scope_insuficiente` (consultar exige `expedientes:leer`; enviar,
+  reintentar y el masivo, `expedientes:decidir`) y el cuerpo del envío masivo limita `aviso_ids` a 50
+  (`maxItems`). Toda respuesta de estas rutas, también las de error, lleva `Cache-Control: no-store`.
 - Códigos y cabeceras de la API (change `reto1-seguridad-escalabilidad`); `problema.v1` no cambia (su `code` es
   abierto) y ningún JSON Schema cambia. `openapi/qtpillo-api.yaml` declara 429 `limite_originales` en
   `recibirOriginal`, 429 `limite_verificacion` en `verificarExpediente`, 409 `evidencia_no_subida` en `crearReporte` y

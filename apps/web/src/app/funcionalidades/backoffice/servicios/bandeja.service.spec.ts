@@ -49,7 +49,7 @@ describe('BandejaService — estado de la sesión', () => {
 });
 
 describe('BandejaService — conteos con conteos_bandeja()', () => {
-  const FILAS: FilaConteoBandeja[] = ESTADOS_BANDEJA.map((estado, i) => ({ estado, total: i === 0 ? '12' : i }));
+  const FILAS: FilaConteoBandeja[] = ESTADOS_BANDEJA.map((estado, i) => ({ estado, total: i === 0 ? 12 : i }));
 
   function conCliente(rpc: ReturnType<typeof vi.fn>) {
     const eq = vi.fn(async (_c: string, estado: string) => ({ count: estado === 'en_revision' ? 7 : 0, error: null }));

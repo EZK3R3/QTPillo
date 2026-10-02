@@ -843,6 +843,7 @@ components:
           items:
             format: uuid
             type: string
+          maxItems: 50
           title: Aviso Ids
           type: array
         confirmado:
@@ -3648,20 +3649,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+          description: 'Prohibido (scope_insuficiente: consultar exige expedientes:leer y enviar o reintentar, expedientes:decidir
+            | validador_invalido | no_autorizado: el JWT de Qtpillo-Validador no es de un validador o administrador).'
         '422':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido).
+          description: No cumple el contrato (contrato_invalido | aviso_no_reenviable | confirmacion_requerida).
         '429':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: 'Demasiadas credenciales rechazadas desde la misma direccion (limite_llamadas): 20 por minuto
-            por defecto; se responde antes de autenticar. Cabecera Retry-After en segundos.'
+          description: Demasiadas credenciales rechazadas desde la misma direccion, o el validador supero sus envios
+            manuales en la ventana (limite_llamadas). Cabecera Retry-After en segundos.
         '500':
           content:
             application/problem+json:
@@ -3703,20 +3705,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+          description: 'Prohibido (scope_insuficiente: consultar exige expedientes:leer y enviar o reintentar, expedientes:decidir
+            | validador_invalido | no_autorizado: el JWT de Qtpillo-Validador no es de un validador o administrador).'
         '422':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido).
+          description: No cumple el contrato (contrato_invalido | aviso_no_reenviable | confirmacion_requerida).
         '429':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: 'Demasiadas credenciales rechazadas desde la misma direccion (limite_llamadas): 20 por minuto
-            por defecto; se responde antes de autenticar. Cabecera Retry-After en segundos.'
+          description: Demasiadas credenciales rechazadas desde la misma direccion, o el validador supero sus envios
+            manuales en la ventana (limite_llamadas). Cabecera Retry-After en segundos.
         '500':
           content:
             application/problem+json:
@@ -3766,13 +3769,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
-        '404':
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemaV1'
-          description: El expediente no existe (expediente_inexistente).
+          description: 'Prohibido (scope_insuficiente: consultar exige expedientes:leer y enviar o reintentar, expedientes:decidir
+            | validador_invalido | no_autorizado: el JWT de Qtpillo-Validador no es de un validador o administrador).'
         '413':
           content:
             application/problem+json:
@@ -3784,7 +3782,14 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido).
+          description: No cumple el contrato (contrato_invalido | aviso_no_reenviable | confirmacion_requerida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Demasiadas credenciales rechazadas desde la misma direccion, o el validador supero sus envios
+            manuales en la ventana (limite_llamadas). Cabecera Retry-After en segundos.
         '500':
           content:
             application/problem+json:
@@ -3845,13 +3850,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+          description: 'Prohibido (scope_insuficiente: consultar exige expedientes:leer y enviar o reintentar, expedientes:decidir
+            | validador_invalido | no_autorizado: el JWT de Qtpillo-Validador no es de un validador o administrador).'
         '422':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido).
+          description: No cumple el contrato (contrato_invalido | aviso_no_reenviable | confirmacion_requerida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Demasiadas credenciales rechazadas desde la misma direccion, o el validador supero sus envios
+            manuales en la ventana (limite_llamadas). Cabecera Retry-After en segundos.
         '500':
           content:
             application/problem+json:
@@ -3901,13 +3914,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+          description: 'Prohibido (scope_insuficiente: consultar exige expedientes:leer y enviar o reintentar, expedientes:decidir
+            | validador_invalido | no_autorizado: el JWT de Qtpillo-Validador no es de un validador o administrador).'
         '404':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: El expediente no existe (expediente_inexistente).
+          description: El aviso no existe (aviso_no_encontrado).
+        '409':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El reporte del aviso fue purgado por la retencion y no se reenvia (reporte_purgado), u otro
+            proceso tiene reclamado el aviso o ya no esta disponible para un envio manual (aviso_ocupado).
         '413':
           content:
             application/problem+json:
@@ -3919,13 +3940,27 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido).
+          description: No cumple el contrato (contrato_invalido | aviso_no_reenviable | confirmacion_requerida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Demasiadas credenciales rechazadas desde la misma direccion, o el validador supero sus envios
+            manuales en la ventana (limite_llamadas). Cabecera Retry-After en segundos.
         '500':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
           description: Error interno no previsto (error_interno).
+        '503':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El cupo de entregas salientes del proceso esta lleno y el aviso no se intento enviar (destino_ocupado);
+            no queda registrada ninguna intervencion. Cabecera Retry-After en segundos.
       security:
       - api_key: []
       summary: Envío manual individual de un aviso pendiente
@@ -3969,13 +4004,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+          description: 'Prohibido (scope_insuficiente: consultar exige expedientes:leer y enviar o reintentar, expedientes:decidir
+            | validador_invalido | no_autorizado: el JWT de Qtpillo-Validador no es de un validador o administrador).'
         '422':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido).
+          description: No cumple el contrato (contrato_invalido | aviso_no_reenviable | confirmacion_requerida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Demasiadas credenciales rechazadas desde la misma direccion, o el validador supero sus envios
+            manuales en la ventana (limite_llamadas). Cabecera Retry-After en segundos.
         '500':
           content:
             application/problem+json:
@@ -4026,13 +4069,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+          description: 'Prohibido (scope_insuficiente: consultar exige expedientes:leer y enviar o reintentar, expedientes:decidir
+            | validador_invalido | no_autorizado: el JWT de Qtpillo-Validador no es de un validador o administrador).'
         '404':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: El expediente no existe (expediente_inexistente).
+          description: El aviso no existe (aviso_no_encontrado).
+        '409':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El reporte del aviso fue purgado por la retencion y no se reenvia (reporte_purgado), u otro
+            proceso tiene reclamado el aviso o ya no esta disponible para un envio manual (aviso_ocupado).
         '413':
           content:
             application/problem+json:
@@ -4044,13 +4095,27 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido).
+          description: No cumple el contrato (contrato_invalido | aviso_no_reenviable | confirmacion_requerida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Demasiadas credenciales rechazadas desde la misma direccion, o el validador supero sus envios
+            manuales en la ventana (limite_llamadas). Cabecera Retry-After en segundos.
         '500':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
           description: Error interno no previsto (error_interno).
+        '503':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El cupo de entregas salientes del proceso esta lleno y el aviso no se intento enviar (destino_ocupado);
+            no queda registrada ninguna intervencion. Cabecera Retry-After en segundos.
       security:
       - api_key: []
       summary: Reintento manual recuperable de un aviso fallido
@@ -4701,8 +4766,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
           description: 'Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por
-            sesion o por direccion (limite_originales) o verificaciones por direccion (limite_verificacion); cabecera
-            Retry-After en segundos.'
+            sesion o por direccion (limite_originales), clips por sesion o por direccion (limite_clips) o verificaciones
+            por direccion (limite_verificacion); cabecera Retry-After en segundos.'
         '502':
           content:
             application/problem+json:
@@ -4804,14 +4869,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
           description: 'Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por
-            sesion o por direccion (limite_originales) o verificaciones por direccion (limite_verificacion); cabecera
-            Retry-After en segundos.'
+            sesion o por direccion (limite_originales), clips por sesion o por direccion (limite_clips) o verificaciones
+            por direccion (limite_verificacion); cabecera Retry-After en segundos.'
         '502':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
           description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+        '503':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El JWKS del proyecto no respondio y el JWT no se pudo verificar (autenticacion_no_disponible);
+            la sesion no es invalida. Cabecera Retry-After en segundos.
       security:
       - bearer_jwt: []
       summary: Recibe el clip original y emite su recibo
@@ -4983,8 +5055,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
           description: 'Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por
-            sesion o por direccion (limite_originales) o verificaciones por direccion (limite_verificacion); cabecera
-            Retry-After en segundos.'
+            sesion o por direccion (limite_originales), clips por sesion o por direccion (limite_clips) o verificaciones
+            por direccion (limite_verificacion); cabecera Retry-After en segundos.'
         '502':
           content:
             application/problem+json:
@@ -5315,8 +5387,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
           description: 'Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por
-            sesion o por direccion (limite_originales) o verificaciones por direccion (limite_verificacion); cabecera
-            Retry-After en segundos.'
+            sesion o por direccion (limite_originales), clips por sesion o por direccion (limite_clips) o verificaciones
+            por direccion (limite_verificacion); cabecera Retry-After en segundos.'
         '500':
           content:
             application/problem+json:

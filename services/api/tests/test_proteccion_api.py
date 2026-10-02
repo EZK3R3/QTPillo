@@ -443,3 +443,38 @@ def test_limites_de_proteccion_y_de_la_base_desde_el_entorno() -> None:
     for variable in ("QTPILLO_API_ORIGINALES_POR_HORA", "QTPILLO_API_VERIFICACION_CACHE_SEGUNDOS", "QTPILLO_DB_POOL_MAXIMO"):
         with pytest.raises(ErrorConfiguracion, match=variable):
             config_con(**{variable: "-1"})
+
+
+# ----------------------------------------------------------------------------- clips de vídeo
+
+RUTA_CLIP = f"/v1/reportes/{d.REPORTE_ID}/clip"
+
+
+def subir_clip(cliente: TestClient, uid=d.UID, cabeceras: dict[str, str] | None = None):  # noqa: ANN001, ANN201
+    return cliente.post(
+        RUTA_CLIP,
+        files={"archivo": ("clip.mp4", d.MP4, "video/mp4")},
+        data={"duracion_s": "5", "nombre": d.NOMBRE_CLIP},
+        headers={**da.bearer(da.token(uid)), **(cabeceras or {})},
+    )
+
+
+def test_una_subida_lenta_de_clip_no_bloquea_el_event_loop(config, mundo, verificador_jwt) -> None:  # noqa: ANN001
+    mundo.almacen = AlmacenLento()
+    with componer(config, mundo, verificador_jwt) as cliente:
+        margen, subida = salud_durante(cliente, mundo.almacen, lambda: subir_clip(cliente))
+    assert subida.status_code == 201, subida.text
+    assert margen > 0, "/v1/salud esperó a que terminara el clip: el event loop estaba ocupado"
+
+
+def test_clips_con_cupo_propio_por_sesion_y_por_direccion(mundo, verificador_jwt) -> None:  # noqa: ANN001
+    config = config_con(QTPILLO_API_CLIPS_POR_HORA="1", QTPILLO_API_CLIPS_POR_HORA_IP="2")
+    xff = {"X-Forwarded-For": "198.51.100.40"}
+    with componer(config, mundo, verificador_jwt) as cliente:
+        assert subir_clip(cliente, cabeceras=xff).status_code == 201
+        cuerpo = problema(subir_clip(cliente, cabeceras=xff), 429, "limite_clips")
+        assert cuerpo["detail"]
+        assert subir_clip(cliente, d.OTRO_UID, xff).status_code == 201
+        problema(subir_clip(cliente, UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), xff), 429, "limite_clips")
+        assert subir(cliente, cabeceras=xff).status_code == 201, "las fotos no comparten cupo con los clips"
+    assert len([ll for ll in mundo.almacen.llamadas if ll[3].startswith("video/")]) == 2

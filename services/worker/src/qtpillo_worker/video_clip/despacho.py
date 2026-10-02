@@ -51,6 +51,38 @@ class DependenciasDespacho:
     motor: Callable[[str], Any] | None = None
 
 
+#: Escrituras del procesamiento que exigen conservar el lease del clip.
+ESCRITURAS_CON_POSESION = frozenset({"insertar_fotograma", "marcar_estado", "auditar"})
+
+
+class PosesionClipPerdida(RuntimeError):
+    """El lease del clip pasó a otro worker: no se escribe nada más de esta corrida."""
+
+
+class _RepositorioPoseido:
+    """Repositorio del clip que deja de escribir en cuanto el latido pierde el lease.
+
+    Las RPC de escritura de fotogramas no reciben el `worker_id`: sin esta guarda, un
+    worker que perdió el lease seguiría registrando fotogramas sobre el clip ajeno.
+    """
+
+    def __init__(self, repositorio: Any, perdida: threading.Event) -> None:
+        self._repositorio = repositorio
+        self._perdida = perdida
+
+    def __getattr__(self, nombre: str) -> Any:
+        valor = getattr(self._repositorio, nombre)
+        if nombre not in ESCRITURAS_CON_POSESION or not callable(valor):
+            return valor
+
+        def escritura(*args: Any, **kwargs: Any) -> Any:
+            if self._perdida.is_set():
+                raise PosesionClipPerdida("clip_posesion_perdida")
+            return valor(*args, **kwargs)
+
+        return escritura
+
+
 class _Latido:
     """Hilo de latido que renueva el lease del clip mientras se procesa."""
 
@@ -59,13 +91,17 @@ class _Latido:
         self._reporte_id = reporte_id
         self._stop = threading.Event()
         self._hilo: threading.Thread | None = None
+        #: Se activa si `renovar` responde que el lease ya no es de este worker.
+        self.perdida = threading.Event()
 
     def _objetivo(self) -> None:
         intervalo = max(1.0, float(self._deps.heartbeat_interval_s))
         while not self._stop.wait(intervalo):
             try:
                 if not self._deps.repositorio.renovar(self._reporte_id):
-                    # Posesión perdida: el cierre de este worker no podrá clobberear al nuevo.
+                    # Posesión perdida: no se escribe más y el cierre no pisa al nuevo dueño.
+                    self.perdida.set()
+                    log.warning("clip_posesion_perdida reporte=%s", self._reporte_id)
                     return
             except Exception as exc:  # noqa: BLE001 - el latido no tumba la corrida
                 log.warning("clip_latido_fallido reporte=%s %s", self._reporte_id, type(exc).__name__)
@@ -112,10 +148,14 @@ def reclamar_y_procesar(reporte_id: str, deps: DependenciasDespacho) -> dict[str
     latido.iniciar()
     try:
         resultado = ejecutar_procesamiento_clip(
-            reporte_id, repositorio=deps.repositorio, storage=deps.storage, detector=deps.detector
+            reporte_id, repositorio=_RepositorioPoseido(deps.repositorio, latido.perdida),
+            storage=deps.storage, detector=deps.detector,
         )
     finally:
         latido.detener()
+    if latido.perdida.is_set():
+        # Otro worker tiene el clip: ni cierre ni motor posterior desde este proceso.
+        return {"reporte_id": reporte_id, "estado": "posesion_perdida", "cierre": None}
 
     cierre = deps.repositorio.cerrar(
         reporte_id,
@@ -139,8 +179,15 @@ def reclamar_y_procesar(reporte_id: str, deps: DependenciasDespacho) -> dict[str
     }
 
 
-def ciclo_despacho_clips(deps: DependenciasDespacho) -> dict[str, Any]:
-    """Una pasada del despacho: recupera huérfanos, reclama y procesa hasta el límite."""
+def ciclo_despacho_clips(
+    deps: DependenciasDespacho, *, continuar: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """Una pasada del despacho: recupera huérfanos, reclama y procesa hasta el límite.
+
+    ``continuar`` falso (apagado del worker) corta la pasada antes de reclamar el siguiente
+    clip; el que está en curso termina o, si el proceso muere, su lease vence y
+    `recuperar_clips_colgados` lo devuelve a la cola.
+    """
     try:
         recuperados = deps.repositorio.recuperar_colgados()
     except Exception as exc:  # noqa: BLE001
@@ -150,6 +197,8 @@ def ciclo_despacho_clips(deps: DependenciasDespacho) -> dict[str, Any]:
     pendientes = deps.repositorio.listar_reclamables(deps.limite)
     procesados = fallidos = no_reclamados = 0
     for reporte_id in pendientes:
+        if continuar is not None and not continuar():
+            break
         try:
             info = reclamar_y_procesar(reporte_id, deps)
         except Exception as exc:  # noqa: BLE001 - un clip no detiene el ciclo

@@ -35,6 +35,25 @@ MAGIC_JPEG = b"\xff\xd8"
 
 _MARCAS_MP4 = (b"isom", b"iso2", b"mp41", b"mp42", b"avc1", b"dash")
 _MAGIC_EBML = b"\x1a\x45\xdf\xa3"
+#: Techo de resolución del video: el mismo lado máximo que las imágenes del worker.
+LADO_MAXIMO_PX = 4096
+#: Techo de fotogramas decodificados por clip (23 s a 60 fps, con holgura).
+FOTOGRAMAS_MAXIMOS = 1500
+#: Demuxer forzado por el contenedor detectado: ffmpeg no adivina el formato por contenido.
+_DEMUXER = {"video/mp4": "mov", "video/webm": "matroska"}
+
+
+def argumentos_entrada(ruta: str, mime: str) -> list[str]:
+    """Opciones de entrada endurecidas: solo archivos locales y el demuxer del contenedor.
+
+    `-protocol_whitelist file` impide que un contenedor manipulado haga abrir a ffmpeg
+    URLs, otros archivos referenciados o listas de reproducción; `-f` evita que se
+    pruebe otro demuxer distinto del que dicen los bytes mágicos.
+    """
+    demuxer = _DEMUXER.get(mime)
+    if demuxer is None:
+        raise ValueError("contenedor_no_admitido")
+    return ["-protocol_whitelist", "file", "-f", demuxer, "-i", ruta]
 
 
 def detectar_contenedor(contenido: bytes) -> str | None:
@@ -128,8 +147,8 @@ def sondar_clip(contenido: bytes, *, ref_ejecucion: str = "") -> dict:
             [
                 "ffprobe", "-v", "error",
                 "-show_entries", "format=duration,size",
-                "-show_entries", "stream=codec_name,width,height,avg_frame_rate,duration",
-                "-of", "json", origen,
+                "-show_entries", "stream=codec_type,codec_name,width,height,avg_frame_rate,duration",
+                "-of", "json", *argumentos_entrada(origen, mime),
             ],
             ref, "sondaje",
         )
@@ -148,6 +167,15 @@ def sondar_clip(contenido: bytes, *, ref_ejecucion: str = "") -> dict:
             duracion = max(duraciones) if duraciones else None
         if duracion is None or not (DURACION_MINIMA_S <= duracion <= DURACION_MAXIMA_S):
             raise ErrorVideoClip("salida_invalida", False, ref, "sondaje")
+        # Resolución acotada: un video enorme agotaría memoria al decodificar fotogramas.
+        videos = [s for s in streams if isinstance(s, dict) and s.get("codec_type") in (None, "video")
+                  and (s.get("width") is not None or s.get("height") is not None)]
+        if not videos:
+            raise ErrorVideoClip("salida_invalida", False, ref, "sondaje")
+        for stream in videos:
+            ancho, alto = _a_int(stream.get("width")), _a_int(stream.get("height"))
+            if not ancho or not alto or ancho > LADO_MAXIMO_PX or alto > LADO_MAXIMO_PX:
+                raise ErrorVideoClip("salida_invalida", False, ref, "sondaje")
         tamano = _a_int(formato.get("size")) or len(contenido)
         streams_limpios = [
             {
@@ -184,13 +212,16 @@ def remuxar_clip(contenido: bytes, *, ref_ejecucion: str = "") -> bytes:
     ref = ref_ejecucion or ref_nueva()
     if not contenido:
         raise ErrorVideoClip("salida_invalida", False, ref, "remux")
+    mime = detectar_contenedor(contenido)
+    if mime is None:
+        raise ErrorVideoClip("salida_invalida", False, ref, "remux")
     with tempfile.TemporaryDirectory(prefix="qtpillo-video-") as directorio:
         origen = _escribir(directorio, "entrada.bin", contenido)
         destino = os.path.join(directorio, "remux.mp4")
         proc = _run(
             [
-                "ffmpeg", "-y", "-v", "error",
-                "-i", origen,
+                "ffmpeg", "-nostdin", "-y", "-v", "error",
+                *argumentos_entrada(origen, mime),
                 "-c", "copy",
                 "-movflags", "+faststart",
                 "-map_metadata", "0",
@@ -236,9 +267,9 @@ def extraer_fotogramas_clave(
             destino = os.path.join(directorio, "clave_%d.jpg" % indice)
             proc = _run(
                 [
-                    "ffmpeg", "-y", "-v", "error",
+                    "ffmpeg", "-nostdin", "-y", "-v", "error",
                     "-ss", "%.3f" % instante,
-                    "-i", origen,
+                    *argumentos_entrada(origen, "video/mp4"),
                     "-frames:v", "1",
                     "-q:v", "2",
                     destino,
@@ -264,6 +295,9 @@ def preparar_fotogramas_clave(contenido: bytes, *, ref_ejecucion: str = "") -> t
 
 
 __all__ = [
+    "FOTOGRAMAS_MAXIMOS",
+    "LADO_MAXIMO_PX",
+    "argumentos_entrada",
     "DURACION_MAXIMA_S",
     "DURACION_MINIMA_S",
     "FFMPEG_TIMEOUT_S",

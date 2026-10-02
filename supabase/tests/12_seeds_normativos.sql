@@ -304,16 +304,16 @@ select is(
   'la regla de agregacion es minimo_con_consenso con 25 puntos de divergencia y 0,80 de confianza minima');
 
 -- ── Retencion y aviso legal ─────────────────────────────────────────────────
-select is((select count(*)::int from public.politicas_retencion), 6, 'SEIS politicas de retencion');
+select is((select count(*)::int from public.politicas_retencion), 7, 'SIETE politicas de retencion: las seis del expediente y la auditoria y avisos_salientes (lote 132)');
 select ok(exists (select 1 from public.politicas_retencion
                    where clave = 'auditoria_ip_ua_anonimizar' and accion = 'anonimizar' and dias = 90),
           'existe la politica de anonimizar ip/user_agent a los 90 dias');
 select ok(exists (select 1 from public.politicas_retencion
                    where clave = 'auditoria_ip_ua_borrar' and accion = 'borrar_filas' and dias = 365),
           'y la de borrar las filas a los 365');
-select is((select count(*)::int from public.politicas_retencion where base_legal like '%[DEFAULT%'), 6,
-          'las seis llevan el marcador [DEFAULT]: los plazos aun no tienen base legal confirmada');
-select ok((select bool_and(activa) from public.politicas_retencion), 'las seis estan activas');
+select is((select count(*)::int from public.politicas_retencion where base_legal like '%[DEFAULT%'), 7,
+          'las siete llevan el marcador [DEFAULT]: los plazos aun no tienen base legal confirmada');
+select ok((select bool_and(activa) from public.politicas_retencion), 'las siete estan activas');
 
 select is((select count(*)::int from public.avisos_legales), 3,
           'tres avisos legales sembrados: 2026-09-v1 y v2 cerrados, 2026-09-v3 vigente');

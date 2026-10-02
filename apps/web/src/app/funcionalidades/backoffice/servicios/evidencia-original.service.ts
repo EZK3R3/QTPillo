@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 
 import { ApiCustodiaCliente } from '../../../compartido/clientes/api-custodia.cliente';
+import { LIMITE_TRANSFERENCIA_MS, senalConLimite } from '../../../compartido/clientes/red';
 import {
   ErrorApi,
   calcularRevocacionMs,
@@ -44,7 +45,7 @@ export class EvidenciaOriginalService {
 
     let respuesta: Response;
     try {
-      respuesta = await fetch(url.url, { credentials: 'omit', cache: 'no-store' });
+      respuesta = await fetch(url.url, { credentials: 'omit', cache: 'no-store', signal: senalConLimite(LIMITE_TRANSFERENCIA_MS) });
     } catch {
       throw new ErrorApi('red', 0);
     }

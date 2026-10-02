@@ -3,7 +3,7 @@ import type { Database } from '@contratos/generated/database.types';
 import type { DecisionUmbral } from '@contratos/generated/ts/score_card.v3';
 
 import { CicloSesionService } from '../../../compartido/clientes/ciclo-sesion';
-import { SupabaseService, type ClienteSupabase } from '../../../compartido/clientes/supabase.service';
+import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import type { EstadoReporte } from '../../../compartido/ui/estados';
 import { aplicarFiltroExpediente, filtroBusquedaExpediente, normalizarBusqueda } from '../../../compartido/ui/numero-expediente';
 
@@ -50,31 +50,20 @@ export interface ConsultaBandeja {
   readonly pagina: number;
 }
 
-/** Fila de `public.conteos_bandeja()`: `total` es `bigint` (PostgREST lo entrega como número o, si no cabe, texto). */
-export interface FilaConteoBandeja {
-  readonly estado: EstadoReporte;
-  readonly total: number | string;
-}
-
-/** SQLSTATE de PostgREST para una función que no está en su caché de esquema. */
-const FUNCION_INEXISTENTE = 'PGRST202';
-
-interface RespuestaConteos {
-  readonly data: FilaConteoBandeja[] | null;
-  readonly error: { readonly code?: string; readonly message?: string } | null;
-}
+/** Fila de `public.conteos_bandeja()` según los tipos generados (`estado`, `total`). */
+export type FilaConteoBandeja = Database['public']['Functions']['conteos_bandeja']['Returns'][number];
 
 /**
- * Llamada a `rpc('conteos_bandeja')` sin argumentos. Punto único de cambio: `database.types.ts` aún no declara la
- * función, así que la firma se fija aquí; cuando los tipos se regeneren, basta con `cliente.rpc('conteos_bandeja')`.
+ * SQLSTATE de PostgREST para una función que no está en su caché de esquema: el respaldo sigue para bases locales o
+ * del arnés que aún no aplicaron el lote que crea `conteos_bandeja()`.
  */
-export function llamarConteosBandeja(cliente: Pick<ClienteSupabase, 'rpc'>): PromiseLike<RespuestaConteos> {
-  const rpc = cliente.rpc as unknown as (funcion: 'conteos_bandeja') => PromiseLike<RespuestaConteos>;
-  return rpc.call(cliente, 'conteos_bandeja');
-}
+const FUNCION_INEXISTENTE = 'PGRST202';
 
-/** Filas de `conteos_bandeja()` → conteo por estado de la bandeja (0 para un estado ausente o un total ilegible). */
-export function conteosDesdeFilas(filas: readonly FilaConteoBandeja[]): Partial<Record<EstadoReporte, number>> {
+/**
+ * Filas de `conteos_bandeja()` → conteo por estado de la bandeja (0 para un estado ausente o un total ilegible; un
+ * `bigint` que no cabe en un número llega como texto).
+ */
+export function conteosDesdeFilas(filas: readonly { readonly estado: EstadoReporte; readonly total: number | string }[]): Partial<Record<EstadoReporte, number>> {
   const porEstado = new Map(filas.map((f) => [f.estado, Number(f.total)] as const));
   return Object.fromEntries(
     ESTADOS_BANDEJA.map((estado) => {
@@ -116,17 +105,17 @@ export class BandejaService {
 
   /**
    * Conteos por estado de los filtros con una sola llamada a `conteos_bandeja()` (nueve filas `{estado, total}`, el
-   * mismo universo que los nueve `count: 'exact'`; 42501 `bandeja_no_autorizada:` sin rol de validación). Mientras la
-   * función no exista en la base (PostgREST responde `PGRST202`), cae a los nueve conteos por estado.
+   * mismo universo que los nueve `count: 'exact'`; 42501 `bandeja_no_autorizada:` sin rol de validación). En una base
+   * local que aún no tiene la función (PostgREST responde `PGRST202`), cae a los nueve conteos por estado.
    */
   async conteos(): Promise<Partial<Record<EstadoReporte, number>>> {
-    const { data, error } = await llamarConteosBandeja(this.supabase.cliente);
+    const { data, error } = await this.supabase.cliente.rpc('conteos_bandeja');
     if (!error) return conteosDesdeFilas(data ?? []);
     if (error.code !== FUNCION_INEXISTENTE) throw error;
     return this.conteosPorEstado();
   }
 
-  /** Respaldo: un `count: 'exact'` por estado (solo mientras la base no tenga `conteos_bandeja()`). */
+  /** Respaldo: un `count: 'exact'` por estado (solo en una base sin `conteos_bandeja()`). */
   private async conteosPorEstado(): Promise<Partial<Record<EstadoReporte, number>>> {
     const cliente = this.supabase.cliente;
     const pares = await Promise.all(

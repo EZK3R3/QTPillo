@@ -102,33 +102,58 @@ def _run(cmd: list[str]) -> None:
         raise ErrorVideoTemporal("ffmpeg_fallo", "ffmpeg", True)
 
 
-def _framerate(contenido: bytes, directorio: str) -> str:
-    """Framerate del clip por `ffprobe`; `30` si no se puede leer."""
+#: Framerate de salida acotado (un clip manipulado puede declarar miles de fps).
+FRAMERATE_MAXIMO = 60
+
+
+def _framerate(contenido: bytes, directorio: str, mime: str) -> str:
+    """Framerate del clip por `ffprobe` (1..`FRAMERATE_MAXIMO`); `30` si no se puede leer."""
+    from ..video_clip.ffmpeg import argumentos_entrada
+
     origen = os.path.join(directorio, "entrada.bin")
     with open(origen, "wb") as fh:
         fh.write(contenido)
     try:
         proc = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=avg_frame_rate", "-of", "json", origen],
+             "-show_entries", "stream=avg_frame_rate", "-of", "json",
+             *argumentos_entrada(origen, mime)],
             shell=False, capture_output=True, timeout=FFMPEG_TIMEOUT_S, env=_env_minima(),
         )
         informe = json.loads(proc.stdout.decode("utf-8", "ignore") or "{}")
         cadena = str((informe.get("streams") or [{}])[0].get("avg_frame_rate") or "30/1")
         num, _, den = cadena.partition("/")
         valor = float(num) / float(den or 1)
-        return str(int(valor)) if valor > 0 else "30"
+        return str(min(FRAMERATE_MAXIMO, int(valor))) if valor >= 1 else "30"
     except (ValueError, KeyError, IndexError, OSError, TypeError):
         return "30"
 
 
 def _transcodificar_ffmpeg(contenido: bytes, anonimizar: Callable[[bytes], dict], ref: str) -> bytes:
-    """Decodifica a frames, anonimiza cada uno y re-encodea a mp4 libx264 faststart."""
+    """Decodifica a frames, anonimiza cada uno y re-encodea a mp4 libx264 faststart.
+
+    Antes de decodificar, el mismo sondaje que el procesamiento del clip: contenedor por
+    bytes mágicos, duración 1..23 s y resolución ≤ 4096 px; la decodificación se acota a
+    ``FOTOGRAMAS_MAXIMOS`` y solo lee el archivo local con el demuxer del contenedor.
+    """
+    from ..video_clip.errores import ErrorVideoClip
+    from ..video_clip.ffmpeg import FOTOGRAMAS_MAXIMOS, argumentos_entrada, detectar_contenedor, sondar_clip
+
+    mime = detectar_contenedor(contenido)
+    if mime is None:
+        raise ErrorVideoTemporal("salida_invalida", "decodificacion")
+    try:
+        sondar_clip(contenido, ref_ejecucion=ref)
+    except ErrorVideoClip as exc:
+        raise ErrorVideoTemporal(
+            "ffmpeg_fallo" if exc.reintentable else "salida_invalida", "sondaje", exc.reintentable,
+        ) from exc
     with tempfile.TemporaryDirectory(prefix="qtpillo-video-temporal-") as directorio:
-        framerate = _framerate(contenido, directorio)
+        framerate = _framerate(contenido, directorio, mime)
         origen = os.path.join(directorio, "entrada.bin")
         # ffmpeg 9 eliminó `-vsync`; `-fps_mode passthrough` conserva cada frame sin duplicar.
-        _run(["ffmpeg", "-y", "-v", "error", "-i", origen, "-fps_mode", "passthrough",
+        _run(["ffmpeg", "-nostdin", "-y", "-v", "error", *argumentos_entrada(origen, mime),
+              "-fps_mode", "passthrough", "-frames:v", str(FOTOGRAMAS_MAXIMOS),
               os.path.join(directorio, "f_%05d.jpg")])
         frames = sorted(f for f in os.listdir(directorio) if f.startswith("f_") and f.endswith(".jpg"))
         if not frames:
@@ -144,7 +169,8 @@ def _transcodificar_ffmpeg(contenido: bytes, anonimizar: Callable[[bytes], dict]
             with open(os.path.join(directorio, "f_%05d.jpg" % (indice + 1)), "wb") as fh:
                 fh.write(redactada)
         salida = os.path.join(directorio, "out.mp4")
-        _run(["ffmpeg", "-y", "-v", "error", "-framerate", framerate,
+        _run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-protocol_whitelist", "file",
+              "-framerate", framerate,
               "-i", os.path.join(directorio, "f_%05d.jpg"),
               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
               "-movflags", "+faststart", salida])
@@ -245,9 +271,10 @@ class RepositorioVideoTemporal:
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
             return self._connect
-        import psycopg
+        # connect_timeout acotado, como el resto de los adaptadores del worker.
+        from ..adaptadores.postgres import conectar_psycopg
 
-        return psycopg.connect
+        return conectar_psycopg()
 
     @contextmanager
     def _call(self, sql: str, params: tuple[Any, ...] = ()) -> Iterator[Any]:

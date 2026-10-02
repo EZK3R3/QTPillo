@@ -7,6 +7,11 @@ export type Json =
   | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.5"
+  }
   antifraude: {
     Tables: {
       calibracion_senales: {
@@ -726,6 +731,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      senal_referenciada_por_perfil_publicado: {
+        Args: { p_clave: string }
+        Returns: boolean
+      }
       validar_activacion_ca5: { Args: never; Returns: undefined }
     }
     Enums: {
@@ -962,6 +971,30 @@ export type Database = {
             referencedColumns: ["reporte_id"]
           },
         ]
+      }
+      auditoria_rechazos_agregados: {
+        Row: {
+          accion: string
+          resultado: Database["public"]["Enums"]["resultado_auditoria"]
+          total: number
+          ultimo_en: string
+          ventana: string
+        }
+        Insert: {
+          accion: string
+          resultado: Database["public"]["Enums"]["resultado_auditoria"]
+          total?: number
+          ultimo_en?: string
+          ventana: string
+        }
+        Update: {
+          accion?: string
+          resultado?: Database["public"]["Enums"]["resultado_auditoria"]
+          total?: number
+          ultimo_en?: string
+          ventana?: string
+        }
+        Relationships: []
       }
       avisos_intentos: {
         Row: {
@@ -1530,6 +1563,129 @@ export type Database = {
           ultimo_uso_en?: string | null
         }
         Relationships: []
+      }
+      clips_fotogramas: {
+        Row: {
+          alto_px: number
+          ancho_px: number
+          creado_en: string
+          id: string
+          indice: number
+          mime: string
+          modelo_id: string
+          regiones_redactadas: Json
+          reporte_id: string
+          ruta_storage: string
+          sha256: string
+          tamano_bytes: number
+          tipo: string
+        }
+        Insert: {
+          alto_px: number
+          ancho_px: number
+          creado_en?: string
+          id?: string
+          indice: number
+          mime?: string
+          modelo_id?: string
+          regiones_redactadas?: Json
+          reporte_id: string
+          ruta_storage: string
+          sha256: string
+          tamano_bytes: number
+          tipo: string
+        }
+        Update: {
+          alto_px?: number
+          ancho_px?: number
+          creado_en?: string
+          id?: string
+          indice?: number
+          mime?: string
+          modelo_id?: string
+          regiones_redactadas?: Json
+          reporte_id?: string
+          ruta_storage?: string
+          sha256?: string
+          tamano_bytes?: number
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clips_fotogramas_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clips_fotogramas_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      clips_videos_temporales: {
+        Row: {
+          creado_en: string
+          error_codigo: string | null
+          estado: string
+          expira_en: string | null
+          id: string
+          intento_n: number
+          mime: string
+          reporte_id: string
+          ruta_storage: string
+          sha256: string | null
+          solicitado_por: string
+          tamano_bytes: number | null
+        }
+        Insert: {
+          creado_en?: string
+          error_codigo?: string | null
+          estado?: string
+          expira_en?: string | null
+          id?: string
+          intento_n?: number
+          mime?: string
+          reporte_id: string
+          ruta_storage: string
+          sha256?: string | null
+          solicitado_por: string
+          tamano_bytes?: number | null
+        }
+        Update: {
+          creado_en?: string
+          error_codigo?: string | null
+          estado?: string
+          expira_en?: string | null
+          id?: string
+          intento_n?: number
+          mime?: string
+          reporte_id?: string
+          ruta_storage?: string
+          sha256?: string | null
+          solicitado_por?: string
+          tamano_bytes?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clips_videos_temporales_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clips_videos_temporales_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
       }
       configuraciones: {
         Row: {
@@ -3422,6 +3578,7 @@ export type Database = {
           confirmada_en: string | null
           creado_en: string
           cuerpo_hash: string
+          decision_id: string | null
           estado: string
           expira_en: string
           id: string
@@ -3435,6 +3592,7 @@ export type Database = {
           confirmada_en?: string | null
           creado_en?: string
           cuerpo_hash: string
+          decision_id?: string | null
           estado?: string
           expira_en: string
           id?: string
@@ -3448,6 +3606,7 @@ export type Database = {
           confirmada_en?: string | null
           creado_en?: string
           cuerpo_hash?: string
+          decision_id?: string | null
           estado?: string
           expira_en?: string
           id?: string
@@ -3553,6 +3712,7 @@ export type Database = {
           creado_en: string
           expira_en: string
           id: string
+          refresh_anteriores: string[]
           refresh_hash: string
           revocado_en: string | null
           uid: string
@@ -3563,6 +3723,7 @@ export type Database = {
           creado_en?: string
           expira_en: string
           id?: string
+          refresh_anteriores?: string[]
           refresh_hash: string
           revocado_en?: string | null
           uid: string
@@ -3573,6 +3734,7 @@ export type Database = {
           creado_en?: string
           expira_en?: string
           id?: string
+          refresh_anteriores?: string[]
           refresh_hash?: string
           revocado_en?: string | null
           uid?: string
@@ -4160,6 +4322,30 @@ export type Database = {
         }
         Relationships: []
       }
+      storage_purgas_huerfanos: {
+        Row: {
+          bucket_id: string
+          intentos: number
+          nombre: string
+          request_id: number | null
+          solicitado_en: string
+        }
+        Insert: {
+          bucket_id: string
+          intentos?: number
+          nombre: string
+          request_id?: number | null
+          solicitado_en?: string
+        }
+        Update: {
+          bucket_id?: string
+          intentos?: number
+          nombre?: string
+          request_id?: number | null
+          solicitado_en?: string
+        }
+        Relationships: []
+      }
       territorios: {
         Row: {
           actualizado_en: string
@@ -4661,6 +4847,14 @@ export type Database = {
       }
     }
     Functions: {
+      analisis_exigir_posesion: {
+        Args: {
+          p_fila: Database["public"]["Tables"]["analisis"]["Row"]
+          p_intento: number
+          p_worker_id: string
+        }
+        Returns: undefined
+      }
       app_analisis_simulado: {
         Args: { p_analisis_id: string }
         Returns: boolean
@@ -4743,7 +4937,11 @@ export type Database = {
         Returns: undefined
       }
       completar_analisis: {
-        Args: { p_analisis_id: string }
+        Args: {
+          p_analisis_id: string
+          p_intento?: number
+          p_worker_id?: string
+        }
         Returns: undefined
       }
       completar_analisis_simulado: {
@@ -4820,6 +5018,13 @@ export type Database = {
           estado: string
           id: string
           indicador: number
+        }[]
+      }
+      conteos_bandeja: {
+        Args: never
+        Returns: {
+          estado: Database["public"]["Enums"]["estado_reporte"]
+          total: number
         }[]
       }
       contexto_completitud_derivada: {
@@ -5146,10 +5351,21 @@ export type Database = {
         Args: { p_ejecucion_id: string; p_token: string }
         Returns: undefined
       }
-      latir_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
+      latir_analisis: {
+        Args: {
+          p_analisis_id: string
+          p_intento?: number
+          p_worker_id?: string
+        }
+        Returns: boolean
+      }
       latir_analisis_simulado: {
         Args: { p_analisis_id: string }
         Returns: undefined
+      }
+      liberar_analisis: {
+        Args: { p_analisis_id: string; p_intento: number; p_worker_id: string }
+        Returns: boolean
       }
       limites_captura: { Args: never; Returns: Json }
       mapa_calor_reportes: {
@@ -5233,11 +5449,23 @@ export type Database = {
         }[]
       }
       marcar_analisis_incompleto: {
-        Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
+        Args: {
+          p_analisis_id: string
+          p_error: string
+          p_error_codigo: string
+          p_intento?: number
+          p_worker_id?: string
+        }
         Returns: undefined
       }
       marcar_analisis_incompleto_definitivo: {
-        Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
+        Args: {
+          p_analisis_id: string
+          p_error: string
+          p_error_codigo: string
+          p_intento?: number
+          p_worker_id?: string
+        }
         Returns: undefined
       }
       marcar_analisis_incompleto_simulado: {
@@ -5361,13 +5589,14 @@ export type Database = {
         }[]
       }
       mcp_oauth_revocar_grant: {
-        Args: { p_refresh_hash: string }
+        Args: { p_token_hash: string }
         Returns: boolean
       }
       mcp_oauth_rotar_refresh: {
         Args: {
           p_access_expira: string
           p_access_hash: string
+          p_client_id: string
           p_nuevo_refresh_hash: string
           p_refresh_hash: string
         }
@@ -5567,6 +5796,9 @@ export type Database = {
       }
       publicar_corpus_cnt: { Args: { p_cambios: Json }; Returns: string }
       publicar_fuente_normativa: { Args: { p_cambio: Json }; Returns: string }
+      purgar_huerfanos_storage: { Args: { p_lote?: number }; Returns: number }
+      purgar_mcp_vencidos: { Args: never; Returns: Json }
+      purgar_rechazos_agregados: { Args: never; Returns: number }
       reconciliar_retencion: { Args: never; Returns: Json }
       recuperar_analisis_colgados: {
         Args: { p_max_silencio?: string }
@@ -5574,6 +5806,14 @@ export type Database = {
       }
       registrar_acceso_evidencia: {
         Args: { p_evidencia_id: string; p_motivo?: string }
+        Returns: {
+          bucket: string
+          ruta_storage: string
+          ttl_segundos: number
+        }[]
+      }
+      registrar_acceso_fotograma_clip: {
+        Args: { p_fotograma_id: string }
         Returns: {
           bucket: string
           ruta_storage: string
@@ -5667,6 +5907,24 @@ export type Database = {
           secuencia: number
         }[]
       }
+      registrar_decision_mcp_confirmada: {
+        Args: {
+          p_cliente_integracion_id: string
+          p_cuerpo_hash: string
+          p_numero: string
+          p_reporte_id: string
+          p_solicitud: Json
+        }
+        Returns: {
+          creado_en: string
+          decision_id: string
+          estado_reporte: Database["public"]["Enums"]["estado_reporte"]
+          evento_id: number
+          hash: string
+          repetida: boolean
+          secuencia: number
+        }[]
+      }
       registrar_evaluacion_corrida: {
         Args: { p_corrida: Json }
         Returns: string
@@ -5736,6 +5994,8 @@ export type Database = {
           p_error: string
           p_error_codigo: string
           p_incompleto?: boolean
+          p_intento?: number
+          p_worker_id?: string
         }
         Returns: undefined
       }
@@ -5819,6 +6079,17 @@ export type Database = {
         }
         Returns: string
       }
+      solicitar_video_temporal: {
+        Args: { p_reporte_id: string }
+        Returns: {
+          estado: string
+          expira_en: string
+          reutilizada: boolean
+          solicitud_id: string
+        }[]
+      }
+      storage_cuota_originales_disponible: { Args: never; Returns: boolean }
+      storage_objeto_vigente: { Args: { p_objeto: Json }; Returns: boolean }
       supresion_k: {
         Args: { p_k: number; p_valores: number[] }
         Returns: Record<string, unknown>
@@ -5916,6 +6187,17 @@ export type Database = {
       transferencias_splicing_abiertas: {
         Args: { p_version: string }
         Returns: boolean
+      }
+      url_codificar_segmento: { Args: { p: string }; Returns: string }
+      url_video_temporal: {
+        Args: { p_solicitud_id: string }
+        Returns: {
+          bucket: string
+          estado: string
+          expira_en: string
+          ruta_storage: string
+          ttl_segundos: number
+        }[]
       }
       validar_ia_generada_shadow: {
         Args: { p_corrida: Json }

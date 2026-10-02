@@ -1,11 +1,12 @@
 """Reportes: original con recibo (ruta 2), ingesta write-first (ruta 3) y decisión humana (ruta 5).
 
-Las rutas de originales (`…/originales` y `…/clip`) son `async` para leer el multipart sin bloquear; todo lo demás
-(Storage con httpx síncrono y la constancia en la base) corre en el threadpool con `run_in_threadpool`, porque una
-llamada síncrona dentro del event loop retiene todas las rutas del proceso, también `GET /v1/salud`. Antes de leer el
-archivo, ambas cuentan la subida en los mismos `LimitadorOriginales` por `sub` del JWT (también anónimo) y por
-dirección (429 `limite_originales`): la cuota de `crear_reporte()` llega después y no protege Storage. Las demás rutas
-son `def` y FastAPI ya las corre en el threadpool.
+La ruta de originales es `async` para leer el multipart sin bloquear; todo lo demás (Storage con httpx síncrono y la
+constancia en la base) corre en el threadpool con `run_in_threadpool`, porque una llamada síncrona dentro del event
+loop retiene todas las rutas del proceso, también `GET /v1/salud`. Antes de leer el archivo cuenta la subida en
+`LimitadorOriginales` por `sub` del JWT (también anónimo) y por dirección (429 `limite_originales`): la cuota de
+`crear_reporte()` llega después y no protege Storage. La ruta del clip sigue la misma regla con su propio límite
+(`LimitadorClips`, 429 `limite_clips`): un clip pesa hasta 32 MiB, veinte veces una foto, y no comparte cupo con los
+originales. Las demás rutas son `def` y FastAPI ya las corre en el threadpool.
 
 Tras una decisión humana final notificable y FUERA de la transacción de decisión, dispara el aviso saliente
 (CA-webhook-saliente-ssdd): crea el aviso una sola vez por `(reporte_id, evento_id)` e intenta la primera entrega.
@@ -23,6 +24,7 @@ from fastapi import APIRouter, File, Form, Header, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from qtpillo_adaptadores.webhook_destino import entrega_no_intentada
 from qtpillo_contratos import (
     DecisionRegistradaV1,
     DecisionSolicitudV1,
@@ -95,11 +97,26 @@ def _vehiculo(fila: Mapping[str, object]) -> dict[str, object] | None:
     return datos or None
 
 
+def _liberar(avisos: object, aviso_id: UUID) -> None:
+    """Suelta el reclamo de un aviso cuya entrega no llegó a intentarse; un fallo al soltarlo solo deja que venza."""
+    liberar = getattr(avisos, "liberar", None)
+    if not callable(liberar):
+        return
+    try:
+        liberar(aviso_id)
+    except Exception:  # noqa: BLE001 — el reclamo vence solo; nunca rompe la respuesta
+        _log.warning("reclamo no liberado aviso_id=%s", aviso_id)
+
+
 def _entregar(aviso: AvisoSaliente, adaptadores: Adaptadores) -> None:
     """Intento 1 (inline): entrega firmada y registra el intento; nunca propaga un fallo de red a la respuesta."""
     publicador = adaptadores.publicador
     avisos = adaptadores.avisos
     if publicador is None or avisos is None:
+        return
+    # Solo entrega quien reclamó el aviso; si el worker ya lo tiene, él hace este intento.
+    reclamar = getattr(avisos, "reclamar", None)
+    if callable(reclamar) and not reclamar(aviso.aviso_id):
         return
     cuerpo = canonizar_cuerpo(aviso.cuerpo)
     ok, status, error = publicador.publicar(
@@ -110,8 +127,13 @@ def _entregar(aviso: AvisoSaliente, adaptadores: Adaptadores) -> None:
         firma_b64=aviso.firma_b64 or "",
         kid=aviso.kid or "",
         huella=aviso.huella or "",
-        hash_cuerpo=aviso.hash_cuerpo,
+        hash_cuerpo=aviso.hash_cuerpo or "",
     )
+    if entrega_no_intentada(error):
+        # Cupo de entregas lleno: nada salió y no se consume un intento. Se suelta el reclamo para que el worker
+        # pueda tomar el aviso pendiente en su próxima vuelta.
+        _liberar(avisos, aviso.aviso_id)
+        return
     avisos.registrar_intento(aviso.aviso_id, status, ok, error)
 
 
@@ -155,8 +177,10 @@ def crear_aviso_de_decision(
         if aviso is None:
             return
         if aviso.firma_b64 is None:
-            # Firma imposible: no se transmite un cuerpo sin firmar; queda no enviado.
-            avisos.marcar_resultado(aviso.aviso_id, "no_enviado")
+            # Firma imposible: no se transmite un cuerpo sin firmar; queda no enviado (con el reclamo).
+            reclamar = getattr(avisos, "reclamar", None)
+            if not callable(reclamar) or reclamar(aviso.aviso_id):
+                avisos.marcar_resultado(aviso.aviso_id, "no_enviado")
             return
         _entregar(aviso, adaptadores)
     except Exception:  # noqa: BLE001 — el aviso nunca revierte ni rompe la decisión humana
@@ -231,7 +255,7 @@ async def recibir_original_http(
     operation_id="recibirClip",
     responses={
         200: {"model": ReciboClipOriginalV1, "description": "Mismo contenido ya subido por la API: recibo nuevo."},
-        **respuestas_problema(400, 401, 403, 409, 413, 415, 422, 429, 502),
+        **respuestas_problema(400, 401, 403, 409, 413, 415, 422, 429, 502, 503),
     },
 )
 async def recibir_clip_http(
@@ -245,9 +269,7 @@ async def recibir_clip_http(
     nombre: Annotated[str | None, Form(description="<uuid>.<mp4|webm>; si falta, la API genera uno.")] = None,
 ) -> JSONResponse:
     estado = request.app.state
-    admitir_todas(
-        ((estado.limitador_originales, f"sub:{usuario.uid}"), (estado.limitador_originales_ip, f"ip:{ip_de(request)}"))
-    )
+    admitir_todas(((estado.limitador_clips, f"sub:{usuario.uid}"), (estado.limitador_clips_ip, f"ip:{ip_de(request)}")))
     # Segunda barrera: el tope de `seguridad/cuerpo.py` ya rechazó por Content-Length o cortó el stream antes de llegar aquí.
     contenido = await archivo.read(TAMANO_MAXIMO_CLIP + 1)
     await archivo.close()

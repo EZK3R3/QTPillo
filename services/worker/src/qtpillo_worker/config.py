@@ -287,6 +287,17 @@ class ConfiguracionNeuroCNTVLM:
         )
 
 
+def video_original_autorizado(env: Mapping[str, str] | None = None) -> bool:
+    """`NEUROCNT_VIDEO_ORIGINAL_AUTORIZADO=1`: autoriza enviar el clip ORIGINAL al VLM de video.
+
+    El clip original lleva rostros y placas sin redactar y viaja a un tercero (gateway
+    innti, backend externo): solo se activa con una decisión del responsable del
+    tratamiento. Cualquier valor distinto de ``1`` (o la ausencia) la deja apagada.
+    """
+    env = os.environ if env is None else env
+    return str(env.get("NEUROCNT_VIDEO_ORIGINAL_AUTORIZADO", "")).strip() == "1"
+
+
 def _booleano(env: Mapping[str, str], nombre: str, default: str = "0") -> bool:
     valor = env.get(nombre, default).strip().lower()
     if valor in {"1", "true", "yes", "si", "sí"}:

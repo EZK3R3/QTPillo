@@ -72,6 +72,16 @@
       "valor_visible": false
     },
     {
+      "clave": "qtpillo-cola-clips",
+      "patron": false,
+      "almacen": "indexedDB",
+      "categoria": "necesaria",
+      "finalidad": "Guardar en el dispositivo los clips de vigilancia y sus fotogramas (vídeo, ubicación y datos de la captura) para enviarlos cuando haya conexión y mostrar su estado.",
+      "conservacion": "Cada clip queda en el dispositivo, también después de enviado, hasta que lo descartes o borres los datos de QTPillo en este dispositivo.",
+      "superficie": ["portal"],
+      "valor_visible": false
+    },
+    {
       "clave": "qtpillo-cola",
       "patron": false,
       "almacen": "broadcastChannel",

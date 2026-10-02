@@ -22,6 +22,8 @@ import {
   type HistorialItem,
   type ResultadoEnvio,
 } from './envios.logica';
+import { codigoAcotado } from '../../../compartido/clientes/integracion-cliente';
+import { mensajeCodigo } from './integracion.logica';
 import { IntegracionService } from './integracion.service';
 
 const CONTEOS_VACIOS: ConteosEnvios = { enviados: 0, noEnviados: 0, pendientes: 0 };
@@ -55,7 +57,7 @@ const ESTADISTICAS_VACIAS: EstadisticasEnvios = { pendientes: 0, enviados: 0, fa
             Cargá la api key de integración en la pestaña Playground para consultar los envíos.
           </qx-aviso>
         } @else if (error(); as e) {
-          <qx-aviso tono="danger" titulo="No pudimos leer los envíos" testid="aviso-envios-error">{{ e }}</qx-aviso>
+          <qx-aviso tono="danger" titulo="No pudimos leer los envíos" testid="aviso-envios-error">{{ textoError(e) }}</qx-aviso>
         }
 
         @if (!sinClave()) {
@@ -516,6 +518,11 @@ export class EnviosComponent {
     });
   }
 
+  /** Texto en es-CO del código que devolvió la API (o del transporte), con el código entre paréntesis para soporte. */
+  protected textoError(codigo: string): string {
+    return `${mensajeCodigo(codigo)} (${codigoAcotado(codigo, 'error')})`;
+  }
+
   private async ejecutar(accion: (apiKey: string, jwt: string | null) => Promise<void>): Promise<void> {
     const apiKey = this.claves.valor();
     if (!apiKey) return;
@@ -526,7 +533,7 @@ export class EnviosComponent {
       this.seleccionados.set(new Set());
       await this.cargar();
     } catch (e) {
-      this.mensaje.set(e instanceof Error ? e.message : 'error_operacion');
+      this.mensaje.set(this.textoError(e instanceof Error ? e.message : 'error_operacion'));
     } finally {
       this.operando.set(false);
     }

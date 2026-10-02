@@ -70,9 +70,15 @@ Posesión, plazo y apagado (`runtime.py`):
 - **Apagado.** SIGTERM/SIGINT dejan de tomar trabajo y conceden
   `WORKER_SHUTDOWN_GRACE_S` a la corrida en curso; si no termina, se devuelve a
   `pendiente` con `liberar_analisis` (sin consumir intento). Una escritura en curso
-  se espera hasta 2 s antes de liberar. Margen + 2 s debe quedar por debajo del
+  se espera hasta 2 s antes de liberar. Margen + 2 s + 2 s del aviso en vuelo debe quedar por debajo del
   `stop_grace_period` del servicio: el default de 5 s cabe en los 10 s por defecto de
   Swarm; con `StopGracePeriod` ≥ 45 s en Dokploy puede subirse (p. ej. 30 s).
+- **Avisos salientes.** El job de avisos corre en su propio hilo, una pasada a la vez
+  cada `WORKER_POLL_INTERVAL_S`: una pasada lenta (reintentos HTTP, goteo) no retrasa
+  las corridas ni el archivo de latido del HEALTHCHECK. Reclama 10 avisos por pasada y
+  solo publica uno si a su reclamo le queda el timeout del destino + 15 s (si no, o con el
+  destino ocupado, libera el reclamo sin registrar intento); al apagar deja
+  de publicar y se espera hasta 2 s a que registre el que tenía en vuelo.
 - **Conexiones.** Toda conexión Postgres abre con `connect_timeout=10`; el rol
   `qtpillo_worker` tiene `statement_timeout` e `idle_in_transaction_session_timeout`
   de 60 s. Las llamadas de red nunca ocurren dentro de una transacción.
@@ -170,6 +176,7 @@ Variables del perfil `worker`:
 | `INNTI_DEV_API_KEY` | no | Clave del gateway OpenAI-compatible de Quipux (LiteLLM, `https://litellm.quipux.com/v1`) para el modelo `innti-dev`; solo viaja a `litellm.quipux.com`, también cuando la autorización de la base declara otro destino. Única clave que usa el bucle: habilita las fronteras NeuroCNT (con las variables siguientes) y el productor shadow de IA generada, que además exige `DATASET_VERSION_INICIAL` (una versión existente de `dataset_versiones`, p. ej. la activa), la autorización del proveedor `innti-dev` con destino en el gateway y la aceptación de smoke vigente de la revisión del perfil. Sin ella esas capacidades se omiten con motivo y NeuroCNT cierra con omisiones. El preflight informa el estado en `ia_generada` |
 | `OPENCODE_GO_API_KEY` | no | Solo el benchmark y el smoke opt-in del proveedor secundario de IA generada (`pnpm worker:ia-generada:benchmark`); el bucle no la usa |
 | `NEUROCNT_VLM_HABILITADO`, `NEUROCNT_VLM_BASE_URL`, `NEUROCNT_VLM_MODELO_ID` | no (fail-closed en `0`) | Percepción visual NeuroCNT: `1`, `https://litellm.quipux.com/v1` y el UUID de `public.modelos_ia` con clave `neurocnt-vlm-innti-dev` de la base a la que apunta el worker (los UUID difieren entre bases; el preflight lo verifica) |
+| `NEUROCNT_VIDEO_ORIGINAL_AUTORIZADO` | no (apagada; solo `1` la activa) | Autoriza que el motor de video envíe el clip ORIGINAL, con rostros y placas sin redactar, a un tercero (gateway innti y su backend). Exige además `NEUROCNT_VLM_HABILITADO=1` y una decisión del responsable del tratamiento. Apagada, los clips se procesan completos (fotogramas anonimizados, estados, auditoría), el clip no se descarga para el VLM y el motor responde `no_completado` (`video_vlm_no_autorizado`) sin propuesta ni reintentos; al arrancar se registra `video_vlm_desactivado` una vez |
 | `NEUROCNT_EVALUADOR_HABILITADO`, `NEUROCNT_EVALUADOR_BASE_URL`, `NEUROCNT_EVALUADOR_MODELO_ID` | no (fail-closed en `0`) | Evaluación normativa NeuroCNT: igual que la visual con la clave `neurocnt-evaluador-innti-dev`; en `produccion` la URL base debe ser exactamente `https://litellm.quipux.com/v1` |
 | `NEUROCNT_CONSULTA_HABILITADA`, `WORKER_CONCURRENCY`, `WORKER_LOG_LEVEL` | no | Consulta normativa institucional (fail-closed en `0`) y parámetros del bucle |
 

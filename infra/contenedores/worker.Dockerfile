@@ -89,7 +89,7 @@ USER qtpillo
 WORKDIR /app/services/worker
 # Sin readiness (Postgres, Storage, PixelGuard, NeuralMask y DINOv2) no toma corridas. SIGTERM deja de tomar trabajo,
 # concede WORKER_SHUTDOWN_GRACE_S a la corrida en curso y, si no termina, la devuelve a la cola con liberar_analisis
-# (sin consumir intento). Margen + 2 s de espera de una escritura en curso debe quedar por debajo del `stop_grace_period`
+# (sin consumir intento). Margen + 2 s (escritura en curso) + 2 s (aviso en vuelo) debe quedar por debajo del `stop_grace_period`
 # del servicio: el default de 5 s cabe en los 10 s por defecto de Swarm; con StopGracePeriod ≥ 45 s en Dokploy
 # puede subirse (p. ej. WORKER_SHUTDOWN_GRACE_S=30).
 # `python -m qtpillo_worker --preflight` comprueba sin tocar la cola.
