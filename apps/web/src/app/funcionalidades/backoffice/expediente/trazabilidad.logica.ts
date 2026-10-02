@@ -43,6 +43,7 @@ const MOTIVO: Readonly<Record<string, string>> = {
   frontera_deshabilitada: 'capacidad deshabilitada en esta instalación',
   sin_placa: 'no hay placa legible',
   no_aplica: 'no aplica a este caso',
+  vehiculo_contradictorio: 'la imagen muestra otro tipo de vehículo que el del reporte',
 };
 
 export function motivoLegible(motivo: string | null): string | null {

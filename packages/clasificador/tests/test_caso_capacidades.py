@@ -119,3 +119,63 @@ def test_componer_caso_valida_contra_el_schema_y_es_determinista() -> None:
     validar_contrato("caso_clasificacion", caso)
     assert caso["capacidades_evaluables"] == ["hechos_visuales", "casco", "estacionamiento"]
     assert componer_caso(**argumentos) == caso
+
+
+# ---------------------------------------------------------------------------
+# Percepción que contradice el vehículo del caso (moto frente a no moto)
+# ---------------------------------------------------------------------------
+MOTO_VISTA = d.hecho_canonico("vehiculo.tipo", "motocicleta", hecho_id="44444444-4444-4444-8444-444444444444")
+
+
+def test_moto_vista_sobre_un_carro_omite_las_capacidades_visuales() -> None:
+    """El caso dice automóvil (`vehiculos_reporte`) y la percepción vio una moto: los hechos visuales
+    describen otro vehículo, así que no alimentan candidatas de casco, estacionamiento ni bloqueo."""
+    evaluables, omitidas = particionar_capacidades(
+        hechos=[HECHO_CASCO, HECHO_POSICION, MOTO_VISTA],
+        contexto=d.CONTEXTO_DISPONIBLE,
+        vehiculo=d.VEHICULO_CON_DIGITO,
+        derivadas_procesables=True,
+    )
+    assert evaluables == ("restriccion_por_placa",)
+    assert _motivos(omitidas) == {
+        capacidad: "vehiculo_contradictorio"
+        for capacidad in ("hechos_visuales", "casco", "estacionamiento", "bloqueo_calzada")
+    }
+    caso = componer_caso(ejecucion_id=d.EJECUCION, hechos=[HECHO_CASCO, HECHO_POSICION, MOTO_VISTA],
+                         contexto=d.CONTEXTO_DISPONIBLE, vehiculo=d.VEHICULO_CON_DIGITO,
+                         derivadas_procesables=True)
+    assert caso["capacidades_evaluables"] == ["restriccion_por_placa"]
+
+
+def test_carro_visto_sobre_una_moto_tambien_contradice() -> None:
+    carro = d.hecho_canonico("vehiculo.tipo", "automovil", hecho_id="44444444-4444-4444-8444-444444444444")
+    moto = dict(d.VEHICULO_CON_DIGITO, tipo="motocicleta")
+    _, omitidas = particionar_capacidades(
+        hechos=[HECHO_CASCO, carro], contexto=d.CONTEXTO_DISPONIBLE, vehiculo=moto,
+        derivadas_procesables=True)
+    assert _motivos(omitidas)["casco"] == "vehiculo_contradictorio"
+
+
+@pytest.mark.parametrize(("valor", "indeterminado", "tipo_caso"), [
+    ("motocicleta", False, "motocicleta"),   # coinciden
+    ("camion", False, "automovil"),          # dos tipos que no son moto: no es contradicción clara
+    ("otro", False, "automovil"),            # un lado `otro` nunca contradice
+    ("motocicleta", False, "otro"),
+    (None, True, "automovil"),               # indeterminado
+])
+def test_sin_contradiccion_clara_la_particion_no_cambia(valor: object, indeterminado: bool, tipo_caso: str) -> None:
+    visto = d.hecho_canonico("vehiculo.tipo", valor, indeterminado=indeterminado,
+                             hecho_id="44444444-4444-4444-8444-444444444444")
+    vehiculo = dict(d.VEHICULO_CON_DIGITO, tipo=tipo_caso)
+    evaluables, omitidas = particionar_capacidades(
+        hechos=[HECHO_CASCO, HECHO_POSICION, visto], contexto=d.CONTEXTO_DISPONIBLE, vehiculo=vehiculo,
+        derivadas_procesables=True)
+    assert "vehiculo_contradictorio" not in _motivos(omitidas).values()
+    assert {"hechos_visuales", "casco", "estacionamiento"} <= set(evaluables)
+
+
+def test_sin_vehiculo_en_el_caso_no_hay_contradiccion() -> None:
+    _, omitidas = particionar_capacidades(
+        hechos=[HECHO_CASCO, MOTO_VISTA], contexto=d.CONTEXTO_DISPONIBLE, vehiculo=None,
+        derivadas_procesables=True)
+    assert "vehiculo_contradictorio" not in _motivos(omitidas).values()

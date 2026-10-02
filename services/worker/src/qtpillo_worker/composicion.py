@@ -287,7 +287,8 @@ def construir_dependencias_corrida(
         try:
             logging.getLogger(__name__).info(
                 "neurocnt_evento %s",
-                json.dumps(evento, sort_keys=True, default=str)[:1000],
+                # 2000: cabe el evento visual completo con sus motivos (5 × 160) sin cortar el JSON.
+                json.dumps(evento, sort_keys=True, default=str)[:2000],
             )
         except Exception:  # noqa: BLE001
             pass

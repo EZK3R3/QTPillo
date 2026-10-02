@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from io import BytesIO
+from pathlib import Path
 
 import httpx
 import pytest
@@ -15,7 +17,10 @@ from qtpillo_clasificador.percepcion import componer_solicitud_visual, extraer_h
 from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import (
     CATALOGO_VERSION_NEUROCNT_VLM,
     PROMPT_VERSION_NEUROCNT_VLM,
+    PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS,
     PROMPT_VISUAL,
+    PROMPTS_VISUALES,
+    PROMPTS_VISUALES_SHA256,
     REGION_EXAMINADA_COMPLETA,
     REVISION_NEUROCNT_VLM,
     ErrorNeuroCNTVLM,
@@ -187,11 +192,250 @@ def test_bbox_pixel_explicita_se_normaliza_y_extraer_hechos_revalida() -> None:
     assert resultado["hechos"][0]["soportes"][0]["bbox"] == [0.125, 0.125, 0.25, 0.25]
 
 
-def test_prompt_v2_declara_region_examinada_completa() -> None:
-    assert PROMPT_VERSION_NEUROCNT_VLM == "neurocnt-percepcion.v2"
-    assert REVISION_NEUROCNT_VLM == "innti-dev+prompt:neurocnt-percepcion.v2"
-    assert "[0,0,1,1]" in PROMPT_VISUAL
+def test_prompts_declaran_region_examinada_completa() -> None:
+    assert PROMPT_VERSION_NEUROCNT_VLM == "neurocnt-percepcion.v3"
+    assert REVISION_NEUROCNT_VLM == "innti-dev+prompt:neurocnt-percepcion.v3"
+    assert PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS == ("neurocnt-percepcion.v2", "neurocnt-percepcion.v3")
+    assert PROMPT_VISUAL == PROMPTS_VISUALES["neurocnt-percepcion.v3"]
+    assert all("[0,0,1,1]" in texto for texto in PROMPTS_VISUALES.values())
     assert REGION_EXAMINADA_COMPLETA == (0.0, 0.0, 1.0, 1.0)
+
+
+def test_huella_de_cada_prompt_visual() -> None:
+    """Ningún cambio de texto pasa sin versión nueva; la v2 es la que la base publicó (lote 77)."""
+    assert set(PROMPTS_VISUALES) == set(PROMPTS_VISUALES_SHA256) == set(PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS)
+    for version, texto in PROMPTS_VISUALES.items():
+        assert hashlib.sha256(texto.encode("utf-8")).hexdigest() == PROMPTS_VISUALES_SHA256[version]
+
+
+def test_prompt_v3_fija_vehiculo_objetivo_cardinalidad_y_un_soporte_por_evidencia() -> None:
+    texto = PROMPTS_VISUALES["neurocnt-percepcion.v3"]
+    assert "vehículo objetivo" in texto
+    assert 'cardinalidad "unico" aparece como máximo una vez' in texto
+    assert "como máximo un soporte por evidencia" in texto
+    assert "máximo 160 caracteres" in texto
+    assert "no transcribas letreros, textos, placas ni cifras" in texto
+
+
+@pytest.mark.parametrize("version", ["neurocnt-percepcion.v2", "neurocnt-percepcion.v3"])
+def test_el_prompt_enviado_es_el_de_la_version_de_la_identidad(version: str) -> None:
+    solicitud, datos = _solicitud()
+    solicitud["prompt_version"] = version
+    requests: list[httpx.Request] = []
+    eventos: list[dict[str, object]] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__, observador=eventos.append,
+        transporte=httpx.MockTransport(lambda request: requests.append(request) or _respuesta(
+            {"schema_version": "neurocnt_hechos_visuales.v1", "hechos": []})),
+    )
+    adaptador.observar(solicitud)
+    cuerpo = json.loads(requests[0].content)
+    assert cuerpo["messages"][0] == {"role": "system", "content": PROMPTS_VISUALES[version]}
+    assert eventos[-1]["prompt_version"] == version
+    assert eventos[-1]["revision_modelo"] == f"innti-dev+prompt:{version}"
+
+
+def test_version_de_prompt_desconocida_no_abre_red() -> None:
+    solicitud, datos = _solicitud()
+    solicitud["prompt_version"] = "neurocnt-percepcion.v9"
+    requests: list[httpx.Request] = []
+    eventos: list[dict[str, object]] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__, observador=eventos.append,
+        transporte=httpx.MockTransport(lambda request: requests.append(request) or httpx.Response(200)),
+    )
+    with pytest.raises(ErrorNeuroCNTVLM) as exc:
+        adaptador.observar(solicitud)
+    assert exc.value.codigo == "neurocnt_vlm_incompatibilidad_contractual"
+    assert requests == []
+    # La versión no admitida no se atribuye a la vigente del código.
+    assert eventos[-1]["prompt_version"] is None
+    assert eventos[-1]["revision_modelo"] is None
+
+
+# ---------------------------------------------------------------------------
+# Costura real: respuestas del gateway `innti-dev` (imagen sintética, sin PII)
+# ---------------------------------------------------------------------------
+FIXTURES = Path(__file__).parent / "fixtures" / "neurocnt"
+
+
+def _catalogo_produccion() -> list[dict[str, object]]:
+    """`hechos_catalogo` v1 tal como lo entrega la base de producción: todas las claves `unico`."""
+    return [dict(entrada, cardinalidad="unico") for entrada in _catalogo()]
+
+
+def _jpeg(width: int, height: int) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (width, height), (90, 90, 90)).save(buffer, format="JPEG", quality=60)
+    return buffer.getvalue()
+
+
+def _caso_gateway(nombre: str) -> tuple[dict[str, object], dict[str, bytes], httpx.Response]:
+    caso = json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
+    evidencia = caso["evidencia"]
+    imagen = _jpeg(evidencia["longitud_px"], evidencia["altura_px"])
+    solicitud = componer_solicitud_visual(
+        extraccion_id=EXTRACCION, modelo_id=MODELO, prompt_version=caso["prompt_version"],
+        catalogo_version=CATALOGO_VERSION_NEUROCNT_VLM,
+        evidencias=[{
+            "evidencia_id": evidencia["evidencia_id"], "orden": 1,
+            "transformacion_version": "redaccion-egoblur-gen2", "mime_type": evidencia["mime_type"],
+            "bytes": len(imagen), "longitud_px": evidencia["longitud_px"], "altura_px": evidencia["altura_px"],
+        }],
+        catalogo=_catalogo_produccion(),
+    )
+    respuesta = httpx.Response(200, content=json.dumps(caso["sobre"]).encode("utf-8"),
+                               headers={"content-type": "application/json"})
+    return solicitud, {evidencia["evidencia_id"]: imagen}, respuesta
+
+
+def test_gateway_v2_con_dos_vehiculos_viola_la_cardinalidad_unica() -> None:
+    """Reproduce `neurocnt_worker_extraccion_invalida`: con v2 el modelo describe cada vehículo de la escena."""
+    solicitud, datos, respuesta = _caso_gateway("innti_dev_v2_dos_vehiculos.json")
+    adaptador = NeuroCNTVLMInntiDev(configuracion=_config(), resolver_derivada=datos.__getitem__,
+                                    transporte=httpx.MockTransport(lambda _request: respuesta))
+    with pytest.raises(HechosInvalidos) as exc:
+        extraer_hechos(solicitud, proveedor=adaptador)
+    errores = exc.value.detalle["errores"]
+    assert "hechos.clave[vehiculo.tipo].cardinalidad_unica_repetida" in errores
+    assert "hechos.clave[vehiculo.posicion].cardinalidad_unica_repetida" in errores
+
+
+def test_gateway_v3_describe_solo_el_vehiculo_objetivo() -> None:
+    solicitud, datos, respuesta = _caso_gateway("innti_dev_v3_vehiculo_objetivo.json")
+    requests: list[httpx.Request] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__,
+        transporte=httpx.MockTransport(lambda request: requests.append(request) or respuesta))
+    salida = extraer_hechos(solicitud, proveedor=adaptador)
+    claves = [hecho["clave"] for hecho in salida["hechos"]]
+    assert sorted(claves) == sorted(set(claves)) and len(claves) == 5
+    assert json.loads(requests[0].content)["messages"][0]["content"] == PROMPTS_VISUALES["neurocnt-percepcion.v3"]
+
+
+def _salida_un_hecho(evidencia_id: str, **soporte: object) -> dict[str, object]:
+    return {"schema_version": "neurocnt_hechos_visuales.v1", "hechos": [{
+        "clave": "conductor.casco", "catalogo_version": 1, "valor": "presente", "indeterminado": False,
+        "confianza": 0.9,
+        "soportes": [{"evidencia_id": evidencia_id, "bbox": [0.1, 0.1, 0.2, 0.2], "descripcion": "casco", **soporte}],
+    }]}
+
+
+def _rechazo(cuerpo: httpx.Response) -> tuple[ErrorNeuroCNTVLM, list[dict[str, object]]]:
+    solicitud, datos = _solicitud()
+    eventos: list[dict[str, object]] = []
+    adaptador = NeuroCNTVLMInntiDev(configuracion=_config(), resolver_derivada=datos.__getitem__,
+                                    observador=eventos.append,
+                                    transporte=httpx.MockTransport(lambda _request: cuerpo))
+    with pytest.raises(ErrorNeuroCNTVLM) as exc:
+        adaptador.observar(solicitud)
+    return exc.value, eventos
+
+
+def test_descripcion_larga_rechazada_con_ruta_y_palabra_clave_sin_texto() -> None:
+    texto = "Motocicleta azul " * 20
+    solicitud, _ = _solicitud()
+    evidencia_id = solicitud["evidencias"][0]["evidencia_id"]
+    error, eventos = _rechazo(_respuesta(_salida_un_hecho(evidencia_id, descripcion=texto)))
+    assert error.codigo == "neurocnt_vlm_salida_invalida" and error.etapa == "validacion"
+    assert error.motivos == ("esquema $/hechos/0/soportes/0/descripcion: no cumple 'maxLength'",)
+    assert eventos[-1]["motivos"] == list(error.motivos)
+    assert "Motocicleta" not in json.dumps(eventos[-1]) and "Motocicleta" not in repr(error)
+
+
+def test_guarda_de_contenido_nombra_la_guarda_y_la_ruta_sin_el_texto() -> None:
+    solicitud, _ = _solicitud()
+    evidencia_id = solicitud["evidencias"][0]["evidencia_id"]
+    error, eventos = _rechazo(_respuesta(_salida_un_hecho(evidencia_id, descripcion="ABC-123 merece multa")))
+    assert "guarda identificador_vehicular en hechos[0].soportes[0].descripcion" in error.motivos
+    assert "guarda termino_juridico en hechos[0].soportes[0].descripcion" in error.motivos
+    assert "ABC" not in json.dumps(eventos[-1]) and "ABC" not in repr(error)
+
+
+@pytest.mark.parametrize(("mensaje", "finish_reason", "motivo"), [
+    ({"role": "assistant", "content": "```json\n{}\n```"}, "stop", "contenido_con_cerco_markdown"),
+    ({"role": "assistant", "content": '{"schema_version": "neurocnt_hechos_visuales.v1", "hechos": [{"cla'}, "length", "contenido_truncado"),
+    ({"role": "assistant", "content": None, "tool_calls": [{"id": "x"}]}, "tool_calls", "contenido_no_texto"),
+    ({"role": "assistant", "content": "No puedo describir la imagen."}, "stop", "contenido_no_json"),
+])
+def test_forma_del_sobre_rechazada_con_motivo(mensaje: dict[str, object], finish_reason: str, motivo: str) -> None:
+    error, eventos = _rechazo(httpx.Response(200, json={
+        "model": "innti-dev", "choices": [{"index": 0, "finish_reason": finish_reason, "message": mensaje}]}))
+    assert error.codigo == "neurocnt_vlm_salida_invalida"
+    assert error.motivos == (motivo,)
+    assert eventos[-1]["motivos"] == [motivo]
+
+
+def _indeterminados_con_relleno(evidencia_id: str) -> dict[str, object]:
+    """Forma que delatan los motivos del smoke vivo del 2026-10-02 (PNG sintético 32x32, prompt v3).
+
+    El gateway devolvió cinco hechos con `$/hechos/N/valor: no cumple 'type'`: hechos indeterminados
+    con un valor escalar de relleno. Los escalares de abajo son representativos; el texto exacto del
+    proveedor no se conservó.
+    """
+    rellenos = {"conductor.casco": "no_determinable", "vehiculo.tipo": "", "vehiculo.posicion": "indeterminado",
+                "calzada.bloqueada": False, "personas.cantidad": 0}
+    return {"schema_version": "neurocnt_hechos_visuales.v1", "hechos": [{
+        "clave": clave, "catalogo_version": 1, "valor": valor, "indeterminado": True, "confianza": 0.2,
+        "soportes": [{"evidencia_id": evidencia_id, "bbox": [0, 0, 1, 1], "descripcion": "Imagen sin escena vial"}],
+    } for clave, valor in rellenos.items()]}
+
+
+def test_valor_de_relleno_en_hecho_indeterminado_se_anula_y_se_cuenta() -> None:
+    solicitud, datos = _solicitud()
+    evidencia_id = solicitud["evidencias"][0]["evidencia_id"]
+    eventos: list[dict[str, object]] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__, observador=eventos.append,
+        transporte=httpx.MockTransport(lambda _request: _respuesta(_indeterminados_con_relleno(evidencia_id))))
+    salida = extraer_hechos(solicitud, proveedor=adaptador)
+    assert [hecho["valor"] for hecho in salida["hechos"]] == [None] * 5
+    assert all(hecho["indeterminado"] is True for hecho in salida["hechos"])
+    assert eventos[-1]["valores_indeterminados_anulados"] == 5
+    assert eventos[-1]["hechos_indeterminados"] == 5
+
+
+def test_valores_anulados_se_cuentan_tambien_en_el_rechazo() -> None:
+    solicitud, _ = _solicitud()
+    evidencia_id = solicitud["evidencias"][0]["evidencia_id"]
+    salida = _indeterminados_con_relleno(evidencia_id)
+    salida["hechos"][0]["soportes"][0]["descripcion"] = "x" * 300
+    error, eventos = _rechazo(_respuesta(salida))
+    assert error.codigo == "neurocnt_vlm_salida_invalida"
+    assert error.anulados == 5
+    assert eventos[-1]["valores_indeterminados_anulados"] == 5
+
+
+@pytest.mark.parametrize(("hecho", "motivo"), [
+    ({"indeterminado": True, "valor": {"tipo": "moto"}},
+     "esquema $/hechos/0/valor: no cumple 'type' (recibido object, indeterminado=true)"),
+    ({"indeterminado": False, "valor": None},
+     "esquema $/hechos/0/valor: no cumple 'not' (recibido null, indeterminado=false)"),
+])
+def test_valor_que_no_se_normaliza_sigue_invalido_con_su_tipo(hecho: dict[str, object], motivo: str) -> None:
+    solicitud, _ = _solicitud()
+    salida = _salida_un_hecho(solicitud["evidencias"][0]["evidencia_id"])
+    salida["hechos"][0].update(hecho)
+    error, eventos = _rechazo(_respuesta(salida))
+    assert motivo in error.motivos
+    assert "moto" not in json.dumps(eventos[-1])
+
+
+def test_dos_soportes_en_la_misma_evidencia_los_rechaza_el_nucleo_antes_de_persistir() -> None:
+    solicitud, datos = _solicitud()
+    evidencia_id = solicitud["evidencias"][0]["evidencia_id"]
+    salida = {"schema_version": "neurocnt_hechos_visuales.v1", "hechos": [{
+        "clave": "personas.cantidad", "catalogo_version": 1, "valor": 2, "indeterminado": False, "confianza": 0.9,
+        "soportes": [
+            {"evidencia_id": evidencia_id, "bbox": [0.1, 0.4, 0.1, 0.3], "descripcion": "Persona de pie"},
+            {"evidencia_id": evidencia_id, "bbox": [0.5, 0.4, 0.1, 0.3], "descripcion": "Otra persona de pie"},
+        ],
+    }]}
+    adaptador = NeuroCNTVLMInntiDev(configuracion=_config(), resolver_derivada=datos.__getitem__,
+                                    transporte=httpx.MockTransport(lambda _request: _respuesta(salida)))
+    with pytest.raises(HechosInvalidos) as exc:
+        extraer_hechos(solicitud, proveedor=adaptador)
+    assert "hechos[0].soportes[1].evidencia_repetida" in exc.value.detalle["errores"]
 
 
 def _hecho(clave: str, *, indeterminado: bool, valor: object, bbox: object, descripcion: str, evidencia_id: str) -> dict[str, object]:

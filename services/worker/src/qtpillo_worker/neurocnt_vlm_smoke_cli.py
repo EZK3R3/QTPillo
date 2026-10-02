@@ -15,7 +15,8 @@ from qtpillo_clasificador.contratos import HechosInvalidos
 from qtpillo_clasificador.percepcion import componer_solicitud_visual, extraer_hechos
 from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import (
     CATALOGO_VERSION_NEUROCNT_VLM,
-    PROMPT_VERSION_NEUROCNT_VLM,
+    CLAVE_MODELO_NEUROCNT_VLM,
+    PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS,
     ErrorNeuroCNTVLM,
     NeuroCNTVLMInntiDev,
 )
@@ -37,20 +38,55 @@ def _imagen_sintetica() -> bytes:
 
 
 def _catalogo() -> list[dict[str, Any]]:
+    """Catálogo de percepción v1 tal como lo publica la base (`hechos_catalogo`): todas las claves únicas."""
     return [
         {"clave": "conductor.casco", "tipo_valor": "texto", "valores_permitidos": ["presente", "ausente"], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
         {"clave": "vehiculo.tipo", "tipo_valor": "texto", "valores_permitidos": ["motocicleta", "automovil", "camion", "bus", "bicicleta", "otro"], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
         {"clave": "vehiculo.posicion", "tipo_valor": "texto", "valores_permitidos": ["calzada", "anden", "cicloruta", "zona_prohibida", "otro"], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
         {"clave": "calzada.bloqueada", "tipo_valor": "booleano", "valores_permitidos": [True, False], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
-        {"clave": "personas.cantidad", "tipo_valor": "numero", "valores_permitidos": None, "cardinalidad": "multiple", "requiere_soporte_visual": True, "version": 1},
+        {"clave": "personas.cantidad", "tipo_valor": "numero", "valores_permitidos": None, "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
     ]
 
 
-def _solicitud(configuracion: ConfiguracionNeuroCNTVLM, imagen: bytes) -> dict[str, Any]:
+def _leer_identidad(database_url: str) -> dict[str, Any] | None:
+    """Identidad visual publicada en `modelos_ia` (solo lectura)."""
+    from qtpillo_worker.adaptadores.persistencia.neurocnt import RepositorioNeuroCNTPostgres
+
+    return RepositorioNeuroCNTPostgres(database_url).identidad_modelo(CLAVE_MODELO_NEUROCNT_VLM)
+
+
+def _prompt_version_publicada(
+    configuracion: ConfiguracionNeuroCNTVLM, env: Any = None,
+) -> tuple[str, str]:
+    """Versión del prompt con la que corre producción y su origen.
+
+    `NEUROCNT_VLM_SMOKE_PROMPT_VERSION` la fija explícitamente; si no, se lee la identidad publicada
+    en `modelos_ia` con `QTPILLO_DATABASE_URL` (activa, `vlm` y con el id configurado). Sin ninguna de
+    las dos el smoke no adivina la versión: falla cerrado.
+    """
+    env = os.environ if env is None else env
+    fijada = str(env.get("NEUROCNT_VLM_SMOKE_PROMPT_VERSION", "")).strip()
+    if fijada:
+        if fijada not in PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS:
+            raise ConfiguracionInvalida("NEUROCNT_VLM_SMOKE_PROMPT_VERSION no admitida")
+        return fijada, "variable"
+    url = str(env.get("QTPILLO_DATABASE_URL", "")).strip()
+    if not url:
+        raise ConfiguracionInvalida("identidad visual publicada no disponible")
+    identidad = _leer_identidad(url) or {}
+    version = identidad.get("prompt_version")
+    if (not identidad.get("activo") or str(identidad.get("tipo")) != "vlm"
+            or version not in PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS
+            or str(identidad.get("id")).lower() != str(configuracion.modelo_id).lower()):
+        raise ConfiguracionInvalida("identidad visual publicada incompatible")
+    return str(version), "modelos_ia"
+
+
+def _solicitud(configuracion: ConfiguracionNeuroCNTVLM, imagen: bytes, prompt_version: str) -> dict[str, Any]:
     return componer_solicitud_visual(
         extraccion_id=str(uuid4()),
         modelo_id=configuracion.modelo_id,
-        prompt_version=PROMPT_VERSION_NEUROCNT_VLM,
+        prompt_version=prompt_version,
         catalogo_version=CATALOGO_VERSION_NEUROCNT_VLM,
         evidencias=[{
             "evidencia_id": _ID_EVIDENCIA,
@@ -98,8 +134,9 @@ def main() -> int:
         configuracion = cargar_configuracion_neurocnt_vlm()
         if not configuracion.habilitado:
             raise ConfiguracionInvalida("NEUROCNT_VLM_HABILITADO requerido")
+        prompt_version, origen_prompt = _prompt_version_publicada(configuracion)
         imagen = _imagen_sintetica()
-        solicitud = _solicitud(configuracion, imagen)
+        solicitud = _solicitud(configuracion, imagen, prompt_version)
         adaptador = _crear_adaptador(configuracion, imagen, observador=eventos.append)
         salida = extraer_hechos(solicitud, proveedor=adaptador)
         evento = eventos[-1] if eventos else {}
@@ -110,6 +147,8 @@ def main() -> int:
             "intentos": evento.get("intentos"),
             "hechos": len(salida.get("hechos", [])),
             "schema_version": salida.get("schema_version"),
+            "prompt_version": prompt_version,
+            "origen_prompt": origen_prompt,
         }, separators=(",", ":")))
         return 0
     except HechosInvalidos as exc:
@@ -127,7 +166,10 @@ def main() -> int:
         return 2
     except ErrorNeuroCNTVLM as exc:
         resultado = "dependencia_externa" if exc.reintentable else "defecto_integracion"
-        print(json.dumps({"ok": False, "resultado": resultado, "codigo": exc.codigo, "etapa": exc.etapa, "reintentable": exc.reintentable}, separators=(",", ":")))
+        salida_error: dict[str, Any] = {"ok": False, "resultado": resultado, "codigo": exc.codigo, "etapa": exc.etapa, "reintentable": exc.reintentable}
+        if exc.motivos:
+            salida_error["motivos"] = [str(motivo)[:_LARGO_MOTIVO] for motivo in exc.motivos[:_MAX_MOTIVOS]]
+        print(json.dumps(salida_error, separators=(",", ":")))
         return 4 if exc.reintentable else 2
     except (ConfiguracionInvalida, ValueError, TypeError) as exc:
         del exc

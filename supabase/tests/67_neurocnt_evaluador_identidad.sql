@@ -67,8 +67,8 @@ select ok((select id <> (select id from public.modelos_ia where clave = 'neurocn
            'el evaluador y la identidad VLM tienen UUID distintos');
 select is((select tipo::text from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'vlm',
            'la identidad VLM permanece intacta');
-select is((select version from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'innti-dev+prompt:neurocnt-percepcion.v2',
-           'la revisión VLM permanece exacta');
+select is((select version from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'innti-dev+prompt:neurocnt-percepcion.v3',
+           'la revisión VLM es la del lote 146');
 
 -- ── Efectos sobre el catalogo que no son la propia fila ──────────────────────
 select ok(exists (

@@ -455,6 +455,11 @@ returns jsonb language sql immutable as $f$
                             'prompt_version', p_prompt, 'analisis_id', p_analisis,
                             'placa_distancia', p_distancia, 'placa_forma_valida', p_forma)
 $f$;
+-- prompt_vlm(): el prompt que declara hoy la identidad visual, el mismo con el que la fixture
+-- abre su extraccion.
+create function pg_temp.prompt_vlm() returns text language sql stable as $f$
+  select m.prompt_version from public.modelos_ia m where m.clave = 'neurocnt-vlm-innti-dev'
+$f$;
 
 -- La solicitud valida de referencia: el validador 2 corrige la placa del objetivo de a1.
 select pg_temp.guardar('vp', pg_temp.sol(pg_temp.x('a1'), 'placa', 'vehiculo', pg_temp.x('b1'), 'incorrecto',
@@ -874,10 +879,10 @@ select is(pg_temp.copia(v.clave), v.esperado, v.descripcion)
                                    null, pg_temp.v('an1')),
      'infraccion del motor de reglas: fuente motor_reglas'),
     ('hecho', pg_temp.esperado('neurocnt_percepcion', '{"valor": "ausente"}', 'neurocnt-vlm-innti-dev',
-                               'neurocnt-percepcion.v2', pg_temp.v('an1')),
+                               pg_temp.prompt_vlm(), pg_temp.v('an1')),
      'hecho visual: fuente neurocnt_percepcion con el modelo y el prompt de la extraccion'),
     ('hecho_num', pg_temp.esperado('neurocnt_percepcion', '{"valor": 2}', 'neurocnt-vlm-innti-dev',
-                                   'neurocnt-percepcion.v2', pg_temp.v('an1')),
+                                   pg_temp.prompt_vlm(), pg_temp.v('an1')),
      'hecho numerico: el valor del catalogo es un numero'),
     ('autenticidad', pg_temp.esperado('pixelguard', '{"autenticidad": "autentica"}', null, null, pg_temp.v('an1')),
      'evaluacion de autenticidad: banda aceptar = autentica'),

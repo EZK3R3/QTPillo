@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from test_neurocnt_operacion import (  # noqa: E402
+from neurocnt_operacion_dobles import (  # noqa: E402
     _Evaluador,
     _correr,
     _entorno,
