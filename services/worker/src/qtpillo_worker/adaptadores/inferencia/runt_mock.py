@@ -22,7 +22,7 @@ import hashlib
 import random
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping
+from typing import Any
 
 RUNT_REVISION = "runt-mock.v1"
 PRODUCTOR_RUNT_MOCK = "runt_mock"
@@ -374,108 +374,29 @@ def normalizar_ficha(cruda: dict[str, Any], *, caso: str | None = None) -> dict[
     }
 
 
-def _medicion(
-    *,
-    estado: str,
-    contexto: Mapping[str, Any],
-    valor: float | None = None,
-    valor_bool: bool | None = None,
-    confianza: float | None = None,
-    motivo_omision: str | None = None,
-    explicacion: str,
-    detalle: dict[str, Any],
-) -> dict[str, Any]:
-    return {
-        "clave": SENAL_RUNT_FICHA,
-        "familia": FAMILIA_RUNT_FICHA,
-        "estado": estado,
-        "motivo_omision": motivo_omision,
-        "valor": valor,
-        "valor_bool": valor_bool,
-        "confianza": confianza,
-        "modelo_clave": MODELO_RUNT_MOCK,
-        "explicacion": explicacion,
-        "detalle": {
-            "origen_dato": str(contexto.get("origen_dato") or "simulado"),
-            **detalle,
-        },
-    }
-
-
 def productor_runt_mock(
     contextos: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    """Productor de la etapa ``runt``: mide la ficha simulada por evidencia.
+    """Productor de la etapa ``runt`` en PixelGuard: no emite señales de score.
 
-    Cada contexto aporta ``placa``, ``semilla`` y ``caso``. La medición queda
-    ``evaluada`` con ``origen_dato='simulado'`` y ``detalle.fuente='mock'``; una
-    placa sin resultado es distinguible (``valor=None``) y un proveedor caído
-    levanta ``RuntMockError`` para que la etapa cierre ``fallido``.
+    El perfil declara ``runt-mock-v1`` con ``senales_esperadas=[]`` (lote 117): la
+    ficha simulada va a ``vehiculos_reporte`` por ``coordinar_runt``, que consulta,
+    normaliza, persiste y fija el estado de la etapa (``ok``/``omitida``/``fallido``)
+    después del pipeline. Este productor solo deja constancia de la etapa y entrega
+    una lista vacía por evidencia: una medición sin umbral en el perfil es un error
+    del score, nunca un dato que el score deba tolerar.
     """
     if not isinstance(contextos, dict):
         raise RuntMockError("contextos_invalidos")
-    mediciones: dict[str, list[dict[str, Any]]] = {}
-    evaluadas = 0
-    for evidencia_id, contexto in contextos.items():
-        contexto = contexto if isinstance(contexto, dict) else {}
-        placa = normalizar_placa_simulada(contexto.get("placa"))
-        semilla = _entero(contexto.get("semilla"))
-        # El sentinel del modo auto es la AUSENCIA de `caso`: `CASO_DEFAULT`
-        # ('coincidencia') es un valor explícito válido y se respeta literal.
-        caso_explicito = contexto.get("caso")
-        if placa is None:
-            mediciones[evidencia_id] = [_medicion(
-                estado="omitida", contexto=contexto, motivo_omision="dato_ausente",
-                explicacion="etapa runt sin placa legible (dato_ausente)",
-                detalle={
-                    "estado_detector": "omitida", "causa": "dato_ausente",
-                    "productor_id": PRODUCTOR_RUNT_MOCK,
-                    "revision": RUNT_REVISION, "fuente": FUENTE_RUNT_MOCK,
-                    "simulado": True,
-                    "caso": str(caso_explicito or CASO_DEFAULT),
-                    "caso_auto": False,
-                },
-            )]
-            continue
-        # Sin caso explícito, el caso sale del sorteo reproducible por placa+semilla.
-        caso_auto = not caso_explicito
-        caso = (seleccionar_caso_runt(placa, semilla) if caso_auto
-                else str(caso_explicito))
-        cruda = generar_respuesta_cruda(placa, semilla, caso)
-        ficha = normalizar_ficha(cruda)
-        sin_resultado = bool(cruda.get("sin_resultado"))
-        resultado = "placa_sin_resultado" if sin_resultado else caso
-        mediciones[evidencia_id] = [_medicion(
-            estado="evaluada", contexto=contexto,
-            valor=None if sin_resultado else 1.0,
-            valor_bool=None,
-            confianza=None if sin_resultado else 0.9,
-            explicacion=(
-                "consulta RUNT simulada sin resultado"
-                if sin_resultado else "consulta RUNT simulada (mock)"
-            ),
-            detalle={
-                "estado_detector": "evaluada",
-                "causa": "placa_sin_resultado" if sin_resultado else "consulta_simulada",
-                "productor_id": PRODUCTOR_RUNT_MOCK,
-                "revision": RUNT_REVISION,
-                "fuente": FUENTE_RUNT_MOCK,
-                "simulado": True,
-                "caso": caso,
-                "caso_auto": caso_auto,
-                "resultado": resultado,
-            },
-        )]
-        evaluadas += 1
     return {
-        "mediciones_por_evidencia": mediciones,
+        "mediciones_por_evidencia": {evidencia_id: [] for evidencia_id in contextos},
         "embeddings": [],
         "artefactos": [],
         "metricas": {
             "fuente": FUENTE_RUNT_MOCK,
             "simulado": True,
             "pool_auto": True,
-            "evidencias_evaluadas": evaluadas,
+            "evidencias": len(contextos),
             "revision_modelo": RUNT_REVISION,
         },
     }
@@ -484,26 +405,9 @@ def productor_runt_mock(
 def productor_runt_desactivado(
     contextos: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    """Stub fail-closed cuando la etapa queda desactivada por configuración."""
+    """Stub fail-closed cuando la etapa queda desactivada por configuración (sin señales)."""
     return {
-        "mediciones_por_evidencia": {
-            evidencia_id: [{
-                "clave": SENAL_RUNT_FICHA, "familia": FAMILIA_RUNT_FICHA,
-                "estado": "omitida", "motivo_omision": "desactivada_por_configuracion",
-                "valor": None, "valor_bool": None, "confianza": None,
-                "modelo_clave": MODELO_RUNT_MOCK,
-                "explicacion": "productor RUNT desactivado por configuración",
-                "detalle": {
-                    "estado_detector": "desactivada",
-                    "causa": "desactivada_por_configuracion", "modo": "desactivado",
-                    "revision_modelo": RUNT_REVISION,
-                    "productor_id": PRODUCTOR_RUNT_MOCK,
-                    "fuente": FUENTE_RUNT_MOCK,
-                    "origen_dato": str(ctx.get("origen_dato") or "simulado"),
-                },
-            }]
-            for evidencia_id, ctx in (contextos or {}).items()
-        },
+        "mediciones_por_evidencia": {evidencia_id: [] for evidencia_id in (contextos or {})},
         "embeddings": [], "artefactos": [],
         "metricas": {"estado_detector": "desactivada", "fuente": FUENTE_RUNT_MOCK},
     }

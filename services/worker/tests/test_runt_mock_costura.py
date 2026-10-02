@@ -209,30 +209,20 @@ class TestProductorWiring:
         ejecutor = out["runt"][0]
         assert getattr(ejecutor.callable, "no_disponible", False) is True
 
-    def test_productor_exito_es_evaluada_simulada(self):
-        salida = runt_mock.productor_runt_mock({
-            "ev-1": {"placa": "AAA123", "semilla": 42, "caso": "coincidencia",
-                     "origen_dato": "simulado"},
-        })
-        medicion = salida["mediciones_por_evidencia"]["ev-1"][0]
-        assert medicion["estado"] == "evaluada"
-        assert medicion["detalle"]["origen_dato"] == "simulado"
-        assert medicion["detalle"]["fuente"] == "mock"
-
-    def test_productor_sin_resultado_distinguible(self):
-        salida = runt_mock.productor_runt_mock({
-            "ev-1": {"placa": "AAA123", "semilla": 42, "caso": "placa_no_encontrada"},
-        })
-        medicion = salida["mediciones_por_evidencia"]["ev-1"][0]
-        assert medicion["estado"] == "evaluada"
-        assert medicion["detalle"]["resultado"] == "placa_sin_resultado"
-
-    def test_productor_caido_levanta_causa_estable(self):
-        with pytest.raises(runt_mock.RuntMockError) as excinfo:
-            runt_mock.productor_runt_mock({
-                "ev-1": {"placa": "AAA123", "semilla": 42, "caso": "proveedor_caido"},
+    def test_runt_mock_productor_no_emite_runt_ficha(self):
+        """`runt-mock-v1` declara `senales_esperadas=[]`: ninguna medición llega al score."""
+        for caso in ("coincidencia", "placa_no_encontrada", "proveedor_caido"):
+            salida = runt_mock.productor_runt_mock({
+                "ev-1": {"placa": "AAA123", "semilla": 42, "caso": caso,
+                         "origen_dato": "simulado"},
             })
-        assert excinfo.value.causa == "proveedor_simulado_caido"
+            assert salida["mediciones_por_evidencia"] == {"ev-1": []}
+            assert salida["metricas"]["fuente"] == "mock"
+
+    def test_runt_mock_productor_contextos_invalidos_causa_estable(self):
+        with pytest.raises(runt_mock.RuntMockError) as excinfo:
+            runt_mock.productor_runt_mock(None)  # type: ignore[arg-type]
+        assert excinfo.value.causa == "contextos_invalidos"
 
 
 # ---------------------------------------------------------------------------
