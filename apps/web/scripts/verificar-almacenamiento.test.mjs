@@ -59,6 +59,7 @@ test('registro vigente: forma válida; declara H1, qtpillo.privacidad y qtpillo.
       'ngsw:* cacheStorage necesaria',
       'qtpillo-cola-envios webLocks coordinacion',
       'qtpillo-cola broadcastChannel coordinacion',
+      'qtpillo-actividad-personal broadcastChannel coordinacion',
       'qtpillo.tema localStorage preferencia',
       'qtpillo.accesibilidad localStorage preferencia',
       'qtpillo.pwa.instalacion localStorage preferencia',

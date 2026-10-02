@@ -15,7 +15,7 @@ Variables (plantilla en [`.env.example`](../../.env.example); se cargan en el en
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | sí | PostgREST y Storage con el JWT del usuario (`apikey` anon); JWKS en `/auth/v1/.well-known/jwks.json` |
 | `SUPABASE_SERVICE_ROLE_KEY` | sí | **solo** `FirmadorUrlsStorage` (`POST /storage/v1/object/sign/…`), después de `registrar_acceso_evidencia()` |
-| `SUPABASE_API_DB_URL` | sí | psycopg 3 como `qtpillo_api`, conexión por petición, `prepare_threshold=None` |
+| `SUPABASE_API_DB_URL` | sí | psycopg 3 como `qtpillo_api` (pooler de sesión de Supabase), con pool acotado, `prepare_threshold=None` y `statement_timeout` por transacción (ver «Protección y escalabilidad») |
 | `QTPILLO_API_RECIBO_CLAVE` | sí | HMAC-SHA256 de los recibos de originales; base64 de ≥ 32 bytes |
 | `QTPILLO_FIRMA_PRIVADA_PATH` | no | PEM PKCS#8 Ed25519 fuera del repositorio; sin ella `firma.estado = pendiente` |
 | `OTS_CALENDARS` | no | calendarios OpenTimestamps; vacío = `sello.estado = no_solicitado` y sin red |
@@ -35,6 +35,13 @@ Variables (plantilla en [`.env.example`](../../.env.example); se cargan en el en
 | `QTPILLO_VOZ_MAX_CARACTERES`, `QTPILLO_VOZ_MAX_NORMALIZADOS`, `QTPILLO_VOZ_MAX_FRASES` | no | `300` caracteres recibidos (como mucho 300); lo preparado, `600` caracteres normalizados (50..600, no menos que los recibidos) y `6` frases (1..8) |
 | `QTPILLO_VOZ_CARACTERES_POR_VENTANA`, `QTPILLO_VOZ_VENTANA_SEGUNDOS`, `QTPILLO_VOZ_CARACTERES_POR_MINUTO` | no | `15000` caracteres leídos por identidad en `600` s y `6000` por minuto en el proceso (mínimo 1000) |
 
+| `QTPILLO_DB_POOL_MINIMO`, `QTPILLO_DB_POOL_MAXIMO`, `QTPILLO_DB_POOL_EN_ESPERA`, `QTPILLO_DB_POOL_ESPERA_SEGUNDOS` | no | `1` (0..20) y `5` (1..50) conexiones; `20` llamadas esperando como mucho (0..1000) y `5` s de espera por una conexión (1..60); pasado eso, 502 `base_datos_no_disponible` al instante |
+| `QTPILLO_DB_CONNECT_TIMEOUT_SEGUNDOS`, `QTPILLO_DB_STATEMENT_TIMEOUT_MS` | no | `5` s para abrir una conexión (1..60) y `10000` ms por sentencia (100..120000), fijado con `SET LOCAL` en cada transacción |
+| `QTPILLO_API_ORIGINALES_POR_HORA`, `QTPILLO_API_ORIGINALES_POR_HORA_IP`, `QTPILLO_API_ORIGINALES_GLOBAL_POR_MINUTO` | no | `30` originales por sesión y `120` por dirección en una hora, `300` por minuto en el proceso (429 `limite_originales`) |
+| `QTPILLO_API_VERIFICACION_POR_MINUTO`, `QTPILLO_API_VERIFICACION_GLOBAL_POR_MINUTO`, `QTPILLO_API_VERIFICACION_CACHE_SEGUNDOS` | no | `30` verificaciones por dirección y `600` en el proceso por minuto (429 `limite_verificacion`); caché de `30` s por número (0..300; 0 la apaga) |
+| `QTPILLO_API_RECHAZOS_POR_VENTANA`, `QTPILLO_API_RECHAZOS_VENTANA_SEGUNDOS`, `QTPILLO_API_RECHAZOS_AUDITADOS_POR_MINUTO` | no | `20` credenciales rechazadas por dirección en `60` s antes del 429 `limite_llamadas` de integración; `600` filas con dirección por minuto, al momento o del volcado (el exceso, en una fila agregada sin dirección) |
+| `FORWARDED_ALLOW_IPS` | no | variable de uvicorn: pares TCP de los que se acepta `X-Forwarded-*`. La imagen trae `10.0.1.0/24` (red `dokploy-network` de Traefik); en local, el defecto de uvicorn (`127.0.0.1,::1`) |
+
 La configuración falla al arrancar si falta una obligatoria o si una guarda no se cumple; su `repr` nunca muestra secretos.
 
 ## Rutas (`/v1`)
@@ -42,11 +49,11 @@ La configuración falla al arrancar si falta una obligatoria o si una guarda no 
 | método y ruta | identidad | éxito | errores (`application/problem+json`, `problema.v1`) |
 |---|---|---|---|
 | `GET /salud` | pública | 200 `{estado, version}` | — |
-| `POST /reportes/{reporte_id}/originales` (multipart `archivo`, `nombre` opcional `<uuid>.<jpg\|png\|webp\|heic>`) | JWT (anónimo admitido) | 201 `recibo_original.v1` nuevo · 200 mismo contenido | 400 `contrato_invalido` · 401 `token_invalido` · 403 `ruta_ajena` · 409 `original_ya_subido` · 413 `original_demasiado_grande` · 415 `mime_no_permitido` · 422 (multipart) · 502 `storage_no_disponible\|auditoria_no_disponible` |
-| `POST /reportes` (`ingesta_reporte.v1` + cabecera `Qtpillo-Recibos: r1,r2,r3`) | JWT | 201 `reporte_creado.v1` con `numero_expediente` (lo asigna la base al crear) | 401 · 409 `reporte_ya_recibido` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|recibo_original_invalido\|evidencias_invalidas\|ruta_storage_invalida\|metadatos_incoherentes\|consentimiento_invalido\|aviso_legal_no_vigente` · 429 `limite_ingesta` + `Retry-After` · 502 |
-| `GET /evidencias/{evidencia_id}/url?motivo=` | JWT | 200 `url_evidencia.v1` | 401 · 403 `acceso_denegado` · 404 `evidencia_no_encontrada` · 422 `motivo_invalido` · 502 |
-| `POST /reportes/{reporte_id}/decisiones` (`decision_solicitud.v1`) | JWT validador o administrador | 201 `decision_registrada.v1` | 401 `token_invalido\|decision_sin_identidad` · 403 `decision_no_autorizada\|decision_autoevaluacion` · 404 `reporte_no_encontrado` · 409 `decision_estado_invalido\|score_desactualizado` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|decision_solicitud_invalida` · 502 |
-| `GET /verificar/{numero_expediente}` (`^QTP-[0-9]{4}-[0-9]{6}$`) | pública | 200 `verificacion_expediente.v1` | 404 `expediente_no_encontrado` · 422 · 500 `contrato_salida_invalido` · 502 |
+| `POST /reportes/{reporte_id}/originales` (multipart `archivo`, `nombre` opcional `<uuid>.<jpg\|png\|webp\|heic>`) | JWT (anónimo admitido) | 201 `recibo_original.v1` nuevo · 200 mismo contenido | 400 `contrato_invalido` · 401 `token_invalido` · 403 `ruta_ajena` · 409 `original_ya_subido` · 413 `original_demasiado_grande` · 415 `mime_no_permitido` · 422 (multipart) · 429 `limite_originales` + `Retry-After` · 502 `storage_no_disponible\|auditoria_no_disponible` · 503 `autenticacion_no_disponible` + `Retry-After` |
+| `POST /reportes` (`ingesta_reporte.v1` + cabecera `Qtpillo-Recibos: r1,r2,r3`) | JWT | 201 `reporte_creado.v1` con `numero_expediente` (lo asigna la base al crear) | 401 · 409 `reporte_ya_recibido\|evidencia_no_subida` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|recibo_original_invalido\|evidencias_invalidas\|ruta_storage_invalida\|metadatos_incoherentes\|consentimiento_invalido\|aviso_legal_no_vigente` · 429 `limite_ingesta` + `Retry-After` · 502 · 503 |
+| `GET /evidencias/{evidencia_id}/url?motivo=` | JWT | 200 `url_evidencia.v1` | 401 · 403 `acceso_denegado` · 404 `evidencia_no_encontrada` · 422 `motivo_invalido` · 502 · 503 |
+| `POST /reportes/{reporte_id}/decisiones` (`decision_solicitud.v1`) | JWT validador o administrador | 201 `decision_registrada.v1` | 401 `token_invalido\|decision_sin_identidad` · 403 `decision_no_autorizada\|decision_autoevaluacion` · 404 `reporte_no_encontrado` · 409 `decision_estado_invalido\|score_desactualizado` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|decision_solicitud_invalida` · 502 · 503 |
+| `GET /verificar/{numero_expediente}` (`^QTP-[0-9]{4}-[0-9]{6}$`) | pública | 200 `verificacion_expediente.v1` | 404 `expediente_no_encontrado` · 422 · 429 `limite_verificacion` + `Retry-After` · 500 `contrato_salida_invalido` · 502 |
 | `GET /integracion/expedientes/{numero_expediente}/integridad` | `Authorization: Bearer qtp_<64 hex>` con scope `integridad:verificar` | 200 `verificacion_expediente.v1` | 401 `api_key_invalida` · 403 `scope_insuficiente` · 404 `expediente_inexistente` · 422 · 500 `contrato_salida_invalido` · 502 |
 | `GET /integracion/expedientes/{numero_expediente}` | api key con `expedientes:leer` | 200 `expediente_integracion.v1` | ver «Espejo REST de integración» |
 | `GET /integracion/reportes?estado&ciudad&desde&hasta&codigo_infraccion&limite&cursor` | api key con `expedientes:leer` | 200 `listado_reportes.v1` | ver «Espejo REST de integración» |
@@ -56,7 +63,7 @@ La configuración falla al arrancar si falta una obligatoria o si una guarda no 
 | `GET /voz` | pública | 200 `voz_estado.v1`, `Cache-Control: no-store` | — |
 | `POST /voz/audio` (`voz_solicitud.v1`) | pública; `Authorization: Bearer <jwt>` opcional (identidad del límite) | 200 `audio/wav` PCM16 mono, `Cache-Control: no-store` | 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido` (también `lectura_demasiado_larga`) · 429 `limite_voz` + `Retry-After` · 503 `voz_no_disponible` · 503 `voz_ocupada` + `Retry-After` (ver «Voz») |
 
-CORS: solo los orígenes configurados; `GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept, Qtpillo-Recibos, Qtpillo-Validador, Qtpillo-Validador-Ref`; expone `Retry-After`; sin credenciales; `max_age` 600. Rutas desconocidas y métodos no permitidos también responden `problema.v1`; ningún error incluye trazas, SQL ni el valor rechazado (`errores[{ruta, mensaje}]`).
+CORS: solo los orígenes configurados; `GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept, Qtpillo-Recibos, Qtpillo-Validador, Qtpillo-Validador-Ref`; expone `Retry-After`; sin credenciales; `max_age` 600. Toda respuesta (también errores, preflight, 413 del tope, el stream del asistente y el WAV de la voz) lleva `Strict-Transport-Security: max-age=63072000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` y `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` (`seguridad/cabeceras.py`). Rutas desconocidas y métodos no permitidos también responden `problema.v1`; ningún error incluye trazas, SQL ni el valor rechazado (`errores[{ruta, mensaje}]`).
 
 ## Espejo REST de integración (SSDD, Dei)
 
@@ -76,13 +83,13 @@ CORS: solo los orígenes configurados; `GET, POST, OPTIONS`; cabeceras `Authoriz
 | 409 | `decision_estado_invalido` |
 | 413 | `cuerpo_demasiado_grande` (tope común de 64 KiB, antes de autenticar) |
 | 422 | `contrato_invalido` |
-| 429 | `limite_llamadas` (reservado; el límite por cliente lo aplica el servidor MCP) |
+| 429 (+ `Retry-After`) | `limite_llamadas`: la dirección acumuló 20 credenciales rechazadas en 60 s; se responde antes de autenticar (el límite por cliente autenticado lo aplica el servidor MCP) |
 | 500 | `error_interno` (excepción no prevista en la API) |
 | 502 | `error_interno` (base no disponible o salida fuera de contrato) |
 
 La ruta de integridad conserva además `500 contrato_salida_invalido` y los `502` de la verificación pública.
 
-Cada invocación deja una fila en `auditoria_log` (`integracion.expediente_consultado`, `integracion.reportes_listados`, `integracion.decision_registrada`, `integracion.integridad_consultada`, `integracion.estadisticas_consultadas`), también cuando la api key falla o FastAPI rechaza la entrada antes del caso de uso (`rutas/integracion.py::RutaIntegracion`).
+Cada invocación de un cliente autenticado deja una fila en `auditoria_log` (`integracion.expediente_consultado`, `integracion.reportes_listados`, `integracion.decision_registrada`, `integracion.integridad_consultada`, `integracion.estadisticas_consultadas`), también cuando FastAPI rechaza la entrada antes del caso de uso (`rutas/integracion.py::RutaIntegracion`). Los rechazos sin cliente (api key ausente, mal formada o desconocida, o un JSON roto antes de autenticar) no amplifican: ver «Protección y escalabilidad».
 
 ```bash
 KEY=qtp_…   # api key entregada al integrador
@@ -165,9 +172,20 @@ El middleware `seguridad/cuerpo.py::LimiteCuerpo` (ASGI puro, por dentro de CORS
 ## Identidades
 
 - **JWT de Supabase Auth**: verificado con el JWKS del proyecto (`ES256`, `aud = authenticated`, `iss = {SUPABASE_URL}/auth/v1`, `exp` con 30 s de margen, `role = authenticated`). Antes de resolver la clave, `seguridad/jwt.py::extraer_bearer` exige esquema `Bearer`, como máximo 4096 bytes y exactamente tres segmentos; lo que no cumpla es 401 `token_invalido` sin consultar el JWKS. El token se reenvía tal cual a PostgREST y Storage (la RLS decide). A la conexión `qtpillo_api` solo llegan los claims mínimos verificados (`sub`, `role`, `aud`, `exp`, `is_anonymous`) mediante `set_config('request.jwt.claims', …, true)` dentro de la transacción de `registrar_decision_api`.
-- **Api key** `qtp_<64 hex>`: forma validada en la API; comparación únicamente en `autenticar_cliente_integracion()`; cada llamada se audita con la acción de su ruta, también las rechazadas.
+- **Api key** `qtp_<64 hex>`: forma validada en la API; comparación únicamente en `autenticar_cliente_integracion()`; cada llamada se audita con la acción de su ruta, y las rechazadas, agregadas por dirección (`seguridad/rechazos.py`).
+- **JWKS caído**: si el JWKS del proyecto no responde, la credencial no es inválida: 503 `autenticacion_no_disponible` con `Retry-After: 30` (en `/v1/integracion/*`, el validador recibe `502 error_interno`, el código de dependencia del catálogo cerrado). Un token cuyo JSON agota la recursión es 401 `token_invalido`.
 - **Validador por integración** (`Qtpillo-Validador`): el mismo `VerificadorJwt`; un JWT ausente o inválido no es 401 sino 403 `validador_invalido`, porque el llamante (la api key) sí está autenticado.
 - **`service_role`**: existe solo en `adaptadores/storage.py::FirmadorUrlsStorage` y solo para `/storage/v1/object/sign/<bucket>/<ruta>`; nunca en SQL, PostgREST ni subidas.
+
+## Protección y escalabilidad
+
+- **Event loop libre.** Solo son `async` la subida de originales (lee el multipart), la voz y el envoltorio de `/v1/integracion/*`; lo que bloquea (Storage con httpx síncrono, psycopg) corre en el threadpool con `run_in_threadpool`, así que `GET /v1/salud` responde mientras una subida espera a Storage (`tests/test_proteccion_api.py` lo comprueba con un Storage que tarda 1,5 s: salud responde antes de que la subida termine).
+- **Pool de la base.** `RepositorioPostgres.con_pool` (`psycopg_pool.ConnectionPool`): 1..5 conexiones al pooler de sesión de Supabase (puerto 5432: cada conexión del pool ocupa una del servidor), `connect_timeout` 5 s (psycopg esperaría 130 s), conexión comprobada al entregarla, 5 s de espera por una libre y como mucho 20 esperando; `statement_timeout` de 10 s con `set_config('statement_timeout', …, true)` dentro de cada transacción, porque el pooler ignora `options`/`PGOPTIONS` y el rol tiene 120 s. El `lifespan` abre el pool sin esperar y lo cierra al apagar; `GET /v1/salud` no depende de la base.
+- **Dirección del cliente** (`seguridad/red.py`): la última entrada de `X-Forwarded-For` (la que agrega Traefik) o el par TCP, para los límites (`ip_de`, una IPv6 por su /64) y para `auditoria_log.ip` (`ip_cliente`, null si no es una IP). uvicorn arranca con `--proxy-headers` y `FORWARDED_ALLOW_IPS=10.0.1.0/24`, nunca `*` (con `*` tomaría la primera entrada, que inventa el cliente).
+- **Rechazos de api key** (`seguridad/rechazos.py` sobre `qtpillo_adaptadores.rechazos.RegistroRechazos`): antes de autenticar, una dirección con 20 rechazos en su ventana de 60 s recibe 429 `limite_llamadas` con `Retry-After`, sin conexión ni fila. De los rechazos, solo el primero de cada (dirección, `code`) por ventana deja fila; los demás se cuentan y viajan en `detalle.rechazos_agregados` de la siguiente fila de esa clave o en la que el hilo de poda escribe cada minuto (y el `lifespan` al apagar) para lo que nadie recogió. Memoria acotada (LRU de 10 000). Las filas con dirección, al momento o del volcado, comparten un presupuesto de 600 por minuto; agotado, la cuenta pasa a una fila agregada sin dirección por (código, acción).
+- **Originales**: 30 por sesión (también anónima) y 120 por dirección por hora, 300 por minuto en el proceso (429 `limite_originales`), contados antes de leer el archivo; la cuota de `crear_reporte()` llega después y no protege Storage.
+- **Verificación pública**: 30 consultas por dirección por minuto y 600 en el proceso (429 `limite_verificacion`); caché de 30 s (1000 entradas) del resultado ya validado contra `verificacion_expediente.v1`, nunca de un error. La respuesta sigue con `Cache-Control: no-store`.
+- **Errores nuevos de `crear_reporte()`**: `evidencia_no_subida` (la evidencia citada no está en Storage) es 409; una coordenada, precisión o fecha fuera de rango llega con SQLSTATE `22023` y es 422 `contrato_invalido`.
 
 ## Decisión, firma y sello
 
@@ -193,7 +211,9 @@ src/qtpillo_api/
   dependencias.py       Adaptadores (puertos inyectados), UsuarioActual, ClienteActual, ValidadorOpcional, ServicioPeticion
   documentacion.py      OpenAPI 3.1 ajustado (errores application/problem+json, security por operación)
   seguridad/            jwt.py (JWKS, ES256, aud, iss, extraer_bearer) · api_key.py · cuerpo.py (LimiteCuerpo: 413 antes de leer el cuerpo)
-                        · limites.py (LimitadorVentana, LimitadorAsistente, LimitadorVoz, ip_de)
+                        · limites.py (LimitadorVentana, LimitadorAsistente, LimitadorVoz, LimitadorOriginales, LimitadorVerificacion)
+                        · red.py (ip_de, ip_cliente) · rechazos.py (429 limite_llamadas y auditoría agregada) · cache.py (CacheCorta)
+                        · cabeceras.py (CabecerasSeguridad)
   voz/                  normalizacion.py · fonetica.py · piper.py (preparar) · motor.py (MotorVoz: tope, ONNX Runtime, WAV) · cola.py (ColaVoz)
   adaptadores/          postgrest.py · storage.py · postgres.py · recibos.py · firma.py · sellos.py · auditoria.py · traduccion.py · reloj.py · huella.py
   rutas/                errores.py (problema.v1) · salud · reportes · evidencias · verificacion · integracion · asistente · voz

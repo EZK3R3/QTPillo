@@ -1,6 +1,6 @@
 """T5 — costura productiva del motor de video (heurística `corrección urgente`).
 
-Reproduce la costura REAL: Postgres local migrado (lote 124 CA-3, `clips_fotogramas`) con
+Reproduce la costura REAL: Postgres local migrado (lote 127 CA-3, `clips_fotogramas`) con
 conexiones como producción (`RepositorioClips`, transacción que termina en ROLLBACK), medios
 reales (mp4 5 s + jpg generados con ffmpeg 9.0.2) y el **gateway real** de Quipux
 (`https://litellm.quipux.com/v1`) con `INNTI_DEV_API_KEY` desde `.env.remota.local` (o entorno).
@@ -17,7 +17,7 @@ Verifica:
 - negativos: clip corrupto → `no_completado`; `video_url` jamás se usa;
 - reintento tras éxito reutiliza sin duplicar la llamada al VLM.
 
-Si no hay base local, migración 124, red o clave, el test se salta.
+Si no hay base local, migración 127, red o clave, el test se salta.
 """
 
 from __future__ import annotations

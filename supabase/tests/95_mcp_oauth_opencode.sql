@@ -81,10 +81,11 @@ language sql as $f$
   select pg_temp.v(format('select to_jsonb(r)::text from public.mcp_oauth_resolver_access(%L) as r', p_access))
 $f$;
 
+-- La rotación va ligada al client_id que obtuvo el refresh (lote 126).
 create function pg_temp.rotar(p_refresh text, p_nuevo text, p_access text, p_access_exp timestamptz) returns text
 language sql as $f$
-  select pg_temp.v(format('select to_jsonb(r)::text from public.mcp_oauth_rotar_refresh(%L,%L,%L,%L::timestamptz) as r',
-                          p_refresh, p_nuevo, p_access, p_access_exp))
+  select pg_temp.v(format('select to_jsonb(r)::text from public.mcp_oauth_rotar_refresh(%L,%L,%L,%L,%L::timestamptz) as r',
+                          p_refresh, 'opencode-cliente-000000000001', p_nuevo, p_access, p_access_exp))
 $f$;
 
 create function pg_temp.revocar(p_refresh text) returns text
@@ -171,10 +172,10 @@ select is(pg_temp.resolver(repeat('f',64)), null, 'un access desconocido no resu
 -- ── Rotación de refresh y vencimiento absoluto ──────────────────────────────
 select ok((pg_temp.rotar(repeat('b',64), repeat('e',64), repeat('f',64), now() + interval '5 min')::jsonb ->> 'grant_id') is not null,
           'el refresh vigente rota y emite un access nuevo');
-select is(pg_temp.rotar(repeat('b',64), repeat('9',64), repeat('8',64), now() + interval '5 min'), null,
-          'un refresh ya rotado no vuelve a funcionar');
 select ok((pg_temp.rotar(repeat('e',64), repeat('7',64), repeat('6',64), now() + interval '5 min')::jsonb ->> 'grant_id') is not null,
           'el refresh rotado sí funciona');
+select is(pg_temp.rotar(repeat('b',64), repeat('9',64), repeat('8',64), now() + interval '5 min'), null,
+          'un refresh ya rotado no vuelve a funcionar');
 
 -- ── Revocación ──────────────────────────────────────────────────────────────
 select ok(pg_temp.revocar(repeat('7',64))::boolean, 'revocar el grant devuelve true');
@@ -182,7 +183,7 @@ select is(pg_temp.resolver(repeat('6',64)), null, 'tras revocar, el access no re
 select is(pg_temp.rotar(repeat('7',64), repeat('5',64), repeat('4',64), now() + interval '5 min'), null,
           'tras revocar, el refresh no rota');
 select ok(pg_temp.revocar(repeat('7',64))::boolean, 'revocar de nuevo no falla (idempotente)');
-select ok(not pg_temp.revocar(repeat('f',64))::boolean, 'revocar un grant desconocido devuelve false');
+select ok(not pg_temp.revocar(repeat('0',64))::boolean, 'revocar un token desconocido devuelve false');
 
 -- ── Confirmaciones de decisión ──────────────────────────────────────────────
 create function pg_temp.conf_solicitar(p_uid uuid, p_cliente uuid, p_numero text, p_accion text, p_hash text, p_exp timestamptz) returns text
@@ -232,13 +233,13 @@ select is(pg_temp.conf_confirmar(
             '95000000-0000-4000-8000-000000000001', now() + interval '10 min'),
           'true', 'el titular confirma la solicitud');
 
--- consumir exacto habilita; repetir sigue aplicada
+-- confirmar exacto habilita; resolver no consume (se aplica con la decisión, lote 126)
 select is(pg_temp.conf_resolver('95000000-0000-4000-8000-000000000001',
                                 '95000000-0000-4000-8000-0000000000c1', 'QTP-2026-000123', 'aprobar', repeat('a',64)),
-          'aplicada', 'la confirmación exacta se aplica una sola vez');
+          'confirmada', 'la confirmación exacta queda confirmada');
 select is(pg_temp.conf_resolver('95000000-0000-4000-8000-000000000001',
                                 '95000000-0000-4000-8000-0000000000c1', 'QTP-2026-000123', 'aprobar', repeat('a',64)),
-          'aplicada', 'el reintento exacto sigue aplicada (idempotencia)');
+          'confirmada', 'resolver no consume la confirmación');
 
 -- cancelación: nunca permite escribir
 select ok((pg_temp.conf_solicitar('95000000-0000-4000-8000-000000000001',

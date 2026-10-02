@@ -6,7 +6,6 @@ import { COLUMNAS_EXCLUIDAS_AUDITORIA, TAMANO_PAGINA_AUDITORIA, TAMANO_PAGINA_AU
 import { clienteSupabaseFalso, filas, type ConsultaFalsa, type ResponderFalso } from '../admin/cliente-supabase.fixtures';
 import { CLAVE_MODO_DEMO, FILTRO_ACCIONES_INTEGRACION, IntegracionService, leerModoDemo, sondearServicio } from './integracion.service';
 
-const UID = '11111111-2222-3333-4444-555555555555';
 
 function montar(responder: ResponderFalso) {
   const { cliente, consultas } = clienteSupabaseFalso(responder);
@@ -32,15 +31,15 @@ describe('auditoría de integración (E6)', () => {
     expect(FILTRO_ACCIONES_INTEGRACION).toBe('accion.like.integracion.%,accion.like.mcp.%');
   });
 
-  it('un validador filtra por su uid sin seleccionarlo; la administración no filtra por actor', async () => {
+  it('nunca filtra ni selecciona columnas que authenticated no puede leer (actor_id, ip, user_agent, detalle): decide la RLS', async () => {
     const { servicio, consultas } = montar(() => filas([]));
-    await servicio.auditoriaIntegracion(filtro, UID);
-    const conValidador = ultima(consultas);
-    expect(conValidador.filtros.find((f) => f.columna === 'actor_id')?.valor).toBe(UID);
-    expect((conValidador.columnas ?? '').split(', ')).not.toContain('actor_id');
-
-    await servicio.auditoriaIntegracion(filtro, null);
-    expect(ultima(consultas).filtros.some((f) => f.columna === 'actor_id')).toBe(false);
+    await servicio.auditoriaIntegracion(filtro);
+    const consulta = ultima(consultas);
+    for (const prohibida of COLUMNAS_EXCLUIDAS_AUDITORIA) {
+      expect(consulta.filtros.some((f) => f.columna === prohibida)).toBe(false);
+      expect((consulta.columnas ?? '').split(', ')).not.toContain(prohibida);
+    }
+    expect(consulta.columnas).not.toBe('*');
   });
 
   it('aplica cliente, resultado y el rango de fechas, y dice si hay página siguiente', async () => {
@@ -55,7 +54,7 @@ describe('auditoría de integración (E6)', () => {
       duracion_ms: 12,
     }));
     const { servicio, consultas } = montar(() => filas(filasConSiguiente));
-    const pagina = await servicio.auditoriaIntegracion({ ...filtro, clienteId: 'c1', resultado: 'ok' }, null, 1);
+    const pagina = await servicio.auditoriaIntegracion({ ...filtro, clienteId: 'c1', resultado: 'ok' }, 1);
     expect(pagina.filas).toHaveLength(TAMANO_PAGINA_AUDITORIA_INTEGRACION);
     expect(pagina.hayMas).toBe(true);
     const consulta = ultima(consultas);
@@ -144,18 +143,18 @@ describe('sondeo de salud', () => {
     expect(llamadas).toBe(0);
   });
 
-  it('el MCP declara versión, transporte y FastMCP; la API no trae detalle', async () => {
+  it('el MCP declara solo su estado; la API no trae detalle', async () => {
     let instante = 1000;
     const salud = await sondearServicio({
       nombre: 'mcp',
       base: 'https://mcp.qtpillo.test/',
       ruta: '/salud',
       ahora: () => (instante += 120),
-      peticion: async () => respuestaOk({ estado: 'ok', version: '0.1.0', transporte: 'http', fastmcp: '3.2.4' }),
+      peticion: async () => respuestaOk({ estado: 'ok' }),
     });
     expect(salud.url).toBe('https://mcp.qtpillo.test/salud');
     expect(salud.estado).toBe('ok');
-    expect(salud.detalle).toMatchObject({ fastmcp: '3.2.4', transporte: 'http' });
+    expect(salud.detalle).toEqual({ estado: 'ok' });
 
     const api = await sondearServicio({ nombre: 'api', base: 'https://api.qtpillo.test', ruta: '/v1/salud', peticion: async () => respuestaOk({ estado: 'ok' }) });
     expect(api.detalle).toBeNull();

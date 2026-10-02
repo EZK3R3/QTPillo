@@ -67,7 +67,11 @@ application/json, text/event-stream`; la respuesta es `200 text/event-stream` co
 `result.structuredContent` (salida del contrato) e `isError`. Un error de herramienta llega con `isError = true` y
 `content[0].text` = código del catálogo. Sin api key válida: `401 application/json`
 `{"error": "invalid_token", "error_description": "api_key_invalida", "code": "api_key_invalida"}`. `GET /salud` sin
-autenticación: `{estado, version, transporte, fastmcp}`.
+autenticación: solo `{"estado": "ok"}` (ninguna versión de software). Antes de autenticar, en `/mcp` y `/mcp/opencode`:
+un `Host` fuera de `QTPILLO_MCP_HOSTS_PERMITIDOS` es `421` y un `Origin` presente fuera de la lista CORS `403`
+(protección contra DNS rebinding del SDK MCP), y un cuerpo mayor que `QTPILLO_MCP_MAX_CUERPO_BYTES` (64 KiB) `413`.
+Toda respuesta del servidor lleva HSTS (`max-age=63072000; includeSubDomains`), `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer` y `X-Frame-Options: DENY`.
 
 ## 4. Espejo REST
 
@@ -82,7 +86,12 @@ autenticación: `{estado, version, transporte, fastmcp}`.
 Toda respuesta lleva `Cache-Control: no-store`; los errores son `application/problem+json` con `problema.v1`, cuyo
 `code` es el del catálogo. Contrato: `packages/contracts/openapi/qtpillo-integracion.yaml` (subconjunto exportado de la
 API con `exportar_openapi.py --integracion`, comparado en `pnpm verify`). El espejo REST no limita la frecuencia de
-llamadas; el límite por cliente es del servidor MCP.
+un cliente autenticado; el límite por cliente es del servidor MCP. Sí frena a quien no se autentica: una dirección que
+acumula credenciales rechazadas (sin api key, mal formada o desconocida; por defecto 20 en 60 s,
+`QTPILLO_API_RECHAZOS_POR_VENTANA` y `QTPILLO_API_RECHAZOS_VENTANA_SEGUNDOS`) recibe `429 limite_llamadas` con
+`Retry-After` antes de autenticar, sin abrir conexión ni escribir en `auditoria_log`. Toda respuesta lleva además las
+cabeceras de seguridad de la API (`Strict-Transport-Security`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`).
 
 ## 5. Errores
 
@@ -95,30 +104,52 @@ llamadas; el límite por cliente es del servidor MCP.
 | `expediente_inexistente` | no hay un expediente con ese número | 404 |
 | `decision_estado_invalido` | el expediente no admite esa decisión en su estado, o su score cambió | 409 |
 | `contrato_invalido` | argumentos o cuerpo fuera del esquema | 422 |
-| `limite_llamadas` | el cliente superó su ráfaga en el MCP (`QTPILLO_MCP_RPS`, `QTPILLO_MCP_BURST`) | 429 (reservado) |
+| `limite_llamadas` | el cliente superó su ráfaga en el MCP (`QTPILLO_MCP_RPS`, `QTPILLO_MCP_BURST`); en REST, la dirección acumuló credenciales rechazadas | 429 + `Retry-After` |
 | `error_interno` | fallo interno o de una dependencia, sin detalle | 500 / 502 |
 
 Ningún error lleva trazas, SQL ni el valor rechazado.
 
 ## 6. Auditoría
 
-Cada llamada deja exactamente una fila en `auditoria_log`, también las denegadas, las de argumentos fuera de forma,
-las limitadas y las que fallan: `actor_tipo = 'integracion'`, `cliente_integracion_id`, `duracion_ms`, `resultado`
+Cada llamada de un cliente autenticado deja exactamente una fila en `auditoria_log`, también las denegadas, las de
+argumentos fuera de forma, las limitadas y las que fallan (los rechazos de credenciales, sin cliente, se agregan: ver
+abajo): `actor_tipo = 'integracion'`, `cliente_integracion_id`, `duracion_ms`, `resultado`
 (`ok` o el código) y `detalle` con `numero_expediente`, `transporte` y, al decidir, `accion`, `hash_motivo` (SHA-256
 del motivo), `validador_ref`, `repetida` y el estado de firma y sello. En las decisiones `actor_id` es el uid del
 validador; en las lecturas es nulo. El JWT, la api key y el motivo en claro no se auditan ni se registran en logs.
 
 | transporte | acción |
 |---|---|
-| MCP | `mcp.<tool>` (`mcp.consultar_expediente`, `mcp.listar_reportes`, `mcp.aprobar`, `mcp.rechazar`, `mcp.verificar_integridad`, `mcp.estadisticas`); `mcp.desconocida` cuando el nombre pedido no es ninguna de las seis; `mcp.recurso` al leer `qtpillo://integracion/guia`; `mcp.autenticacion` para la petición HTTP sin api key válida |
-| REST | `integracion.expediente_consultado`, `integracion.reportes_listados`, `integracion.decision_registrada`, `integracion.integridad_consultada`, `integracion.estadisticas_consultadas`, también cuando la api key falla |
+| MCP | `mcp.<tool>` (`mcp.consultar_expediente`, `mcp.listar_reportes`, `mcp.aprobar`, `mcp.rechazar`, `mcp.verificar_integridad`, `mcp.estadisticas`); `mcp.desconocida` cuando el nombre pedido no es ninguna de las seis; `mcp.recurso` al leer `qtpillo://integracion/guia`; `mcp.autenticacion` para la petición HTTP sin api key o bearer válidos y `mcp.oauth_token` para un canje o una rotación OAuth que no sirven (rechazos agregados: ver abajo); `mcp.oauth_autorizado` al aprobar una conexión de OpenCode |
+| REST | `integracion.expediente_consultado`, `integracion.reportes_listados`, `integracion.decision_registrada`, `integracion.integridad_consultada`, `integracion.estadisticas_consultadas`, también cuando la api key falla (esos rechazos, agregados por dirección: ver abajo) |
+
+**Rechazos de credenciales (REST y MCP).** Un cliente autenticado deja una fila por llamada. Los rechazos sin cliente
+(en REST, api key ausente, mal formada o desconocida, o un cuerpo que FastAPI rechaza antes de autenticar; en el MCP,
+el 401 de `/mcp` y `/mcp/opencode` y el `invalid_grant`/`invalid_request` de `/oauth/token`) pasan por
+`qtpillo_adaptadores.rechazos.RegistroRechazos`, en memoria del proceso: se audita el primero de cada (dirección,
+código) por ventana y los siguientes se cuentan y viajan como `detalle.rechazos_agregados = n` en la siguiente fila de
+esa clave; lo que ninguna fila nueva recoge (la dirección deja de insistir, la clave sale del LRU de 10 000 o el
+proceso se apaga) se escribe cada minuto en una sola fila por clave, con `resultado` = el código (también
+`limite_llamadas` para los intentos bloqueados). Las filas con dirección, al momento o del volcado, comparten un
+presupuesto de `QTPILLO_API_RECHAZOS_AUDITADOS_POR_MINUTO` (600) por minuto en todo el proceso; con el presupuesto
+agotado, la cuenta pasa a un acumulado sin dirección que se escribe en una sola fila por (código, acción). La cuenta no
+se pierde y cien peticiones sin credencial dejan como mucho tres filas append-only de 365 días. Una dirección que agota sus rechazos
+en la ventana recibe `429 limite_llamadas` con `Retry-After` antes de autenticar, sin conexión ni fila. En el MCP el
+registro es propio del proceso MCP y sus topes son `QTPILLO_MCP_RECHAZOS_POR_VENTANA` (20),
+`QTPILLO_MCP_RECHAZOS_VENTANA_SEGUNDOS` (60) y `QTPILLO_MCP_RECHAZOS_AUDITADOS_POR_MINUTO` (600); la dirección del freno
+es la de la auditoría (una IPv6 cuenta por su /64).
 
 El nombre de la herramienta lo elige el cliente, así que nunca entra en `accion` (la base solo admite
 `^[a-z_.]{3,60}$`): la acción es fija y el nombre solo aparece en `detalle.herramienta` cuando es un identificador
 de hasta 40 caracteres. Enumerar herramientas (`tools/list`) no es actividad sobre un expediente y no deja fila.
 
 El espejo REST y el MCP sobre HTTP streamable registran además el origen de red en las columnas `ip` y `user_agent`:
-la IP del par TCP —nunca `X-Forwarded-For`, que el cliente controla— y el user agent recortado a 200 caracteres.
+la IP del cliente y el user agent recortado a 200 caracteres. En el MCP la IP es la del par TCP salvo cuando ese par
+es un proxy de `FORWARDED_ALLOW_IPS` (Traefik, red `10.0.1.0/24` por defecto), que fija la de `X-Forwarded-For`; de
+cualquier otro origen esa cabecera se ignora, porque el cliente la controla. En el espejo REST la IP es la última
+entrada de `X-Forwarded-For` (la que agrega Traefik) o el par TCP, la misma regla con la que la API limita
+(`qtpillo_api.seguridad.red`); uvicorn arranca con `--proxy-headers` y solo confía en `FORWARDED_ALLOW_IPS`
+(`10.0.1.0/24` en la imagen). Un valor que no es una IP se guarda nulo.
 Ninguna otra cabecera se registra, nada de esto entra en `detalle` y la retención anula ambas columnas a los 90 días.
 En stdio no hay origen de red y las columnas quedan nulas.
 
@@ -149,7 +180,8 @@ consola del backoffice muestra la auditoría de integración con `accion` `integ
 
 Remoto, por HTTP streamable: la URL `https://<host>/mcp` con la cabecera `Authorization: Bearer qtp_…`. El servidor
 (`QTPILLO_MCP_TRANSPORTE=http`) escucha en claro y solo se publica detrás de un proxy con TLS 1.2+; stdio es solo local.
-CORS solo para los orígenes de `QTPILLO_MCP_ORIGENES_PERMITIDOS` (la consola del backoffice), nunca `*`.
+CORS solo para los orígenes de `QTPILLO_MCP_ORIGENES_PERMITIDOS` (la consola del backoffice), nunca `*`, y en la raíz:
+cubre el MCP, las rutas OAuth y `/salud`.
 
 **SSDD y Dei por REST.** `https://<api>/v1/integracion/*` con `Authorization: Bearer qtp_…` y, al decidir,
 `Qtpillo-Validador: Bearer <jwt>`. Para desarrollar sin QTPillo: `npx @stoplight/prism-cli@5 mock -p 4010
@@ -196,7 +228,7 @@ un clic de la consola del backoffice, que los ejecutan con la misma semántica:
 | `error_scope_faltante` | `scope_insuficiente` auditado |
 | `error_expediente_inexistente` | `expediente_inexistente` al consultar y al verificar |
 | `decision_repetida_idempotente` | la repetición devuelve `repetida = true` |
-| `rate_limit` | una ráfaga de 30 llamadas en paralelo recibe `limite_llamadas` en el MCP; REST no limita |
+| `rate_limit` | una ráfaga de 30 llamadas en paralelo recibe `limite_llamadas` en el MCP; REST no limita a un cliente autenticado |
 
 Los dos escenarios que deciden envían la misma aprobación (mismo motivo y código) sobre el mismo expediente: una
 corrida completa registra como mucho una decisión real. `rate_limit` es el último del orden del contrato porque agota
@@ -226,7 +258,7 @@ y en [`web.md`](web.md) §3 y §8.
 
 | sección | quién | qué muestra |
 |---|---|---|
-| Salud (`/backoffice/integracion`) | V, A | `GET <PUBLIC_API_URL>/v1/salud` y `GET <PUBLIC_MCP_URL>/salud` (estado, latencia y, del MCP, versión, transporte y versión de FastMCP) con sondeo cada `pollingMs`, más la última llamada auditada |
+| Salud (`/backoffice/integracion`) | V, A | `GET <PUBLIC_API_URL>/v1/salud` y `GET <PUBLIC_MCP_URL>/salud` (estado y latencia; el MCP no publica versiones) con sondeo cada `pollingMs`, más la última llamada auditada |
 | Auditoría (`auditoria`) | V, A | filas `integracion.*` y `mcp.*` por cliente, resultado y rango ≤ 31 días |
 | Clientes (`clientes`) | A | la misma sección de administración: alta, rotación y activación, con la api key visible una sola vez |
 | Playground (`playground`) | A | invocar cualquier herramienta con argumentos generados desde el contrato |
@@ -276,6 +308,30 @@ hace registro dinámico (`POST /oauth/register`), abre `GET /oauth/authorize` co
 `code_challenge` S256, y la persona aprueba en `/autorizar-mcp`. El canje `POST /oauth/token` es de un solo uso y el
 `refresh_token` rota sin extender el grant absoluto. Tokens opacos; en la base solo hay SHA-256.
 
+**Redirecciones.** El registro dinámico solo admite `redirect_uris` de loopback (`http://127.0.0.1:*`,
+`http://localhost:*`, `http://[::1]:*`, lo que usa OpenCode) o de un origen `https://` exacto de
+`QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS`. La regla se vuelve a aplicar al autorizar, al mostrar la transacción y al
+aprobar: una redirección que ya no se admite nunca recibe un código ni un error. Así un tercero no puede registrar
+una URL propia y pedir a una persona de QTPillo que «conecte» su cuenta para quedarse con el código.
+
+**Consentimiento informado.** `GET /oauth/transaccion/{transaccion}` devuelve `oauth_transaccion.v1`: `valido`,
+`expira_en`, `cliente_nombre` (el nombre que declaró el cliente, no verificado, saneado o `null`), `redirect_host` (el
+host al que volverá el código) y `redirect_loopback`. La pantalla `/autorizar-mcp` los muestra antes de aprobar.
+Aprobar deja la fila `mcp.oauth_autorizado` en `auditoria_log` (persona, `oauth_client_id`, nombre declarado y host de
+retorno; nunca código, transacción ni token).
+
+**Refresh y revocación.** El refresh solo rota para el `client_id` que lo obtuvo. Presentar un refresh ya rotado
+revoca el grant completo y todos sus access (detección de reutilización: una copia robada y la legítima no conviven),
+salvo el refresh inmediatamente previo del mismo cliente en los 30 s que siguen a su rotación: es la carrera de dos
+refresh casi simultáneos, que recibe `invalid_grant` sin revocar.
+`POST /oauth/revoke` acepta el refresh o un access del grant y lo revoca entero.
+
+**Límites del broker.** `POST /oauth/register` y `GET /oauth/authorize` (escrituras sin credencial) tienen un cupo por
+dirección y minuto (`QTPILLO_MCP_OAUTH_ANONIMAS_POR_MINUTO`, 30); pasado, `429`. Las rutas OAuth leen como mucho 8 KiB (`413` por `Content-Length` o por lo leído) antes de
+interpretar el cuerpo; `/oauth/token` y `/oauth/revoke` exigen `application/x-www-form-urlencoded`. Una caída de la
+base o del JWKS es `503 temporarily_unavailable` con `code` (`base_datos_no_disponible`, `autenticacion_no_disponible`),
+nunca un `401` que haría creer al cliente que su credencial es inválida.
+
 | elemento | valor |
 |---|---|
 | código de autorización | 2 min, uso único, PKCE S256 |
@@ -288,6 +344,13 @@ crea una confirmación pendiente ligada a uid OAuth + cliente + expediente + acc
 devuelve `confirmacion_requerida`; la persona confirma en `/confirmar-decision` y el agente reintenta **la misma**
 llamada. Cancelar devuelve `confirmacion_rechazada`. Una confirmación cancelada, vencida o de otro cuerpo nunca
 permite escribir; ninguna confirmación escribe `decisiones` ni custodia por sí sola.
+
+La confirmación se consume en la **misma transacción** que registra la decisión
+(`registrar_decision_mcp_confirmada()`): solo una confirmada y vigente del intento exacto habilita la escritura y
+queda `aplicada` con el `decision_id` de esa decisión. Si la decisión falla (score cambiado, estado, rol), la
+transacción entera se revierte y la confirmación sigue confirmada hasta su vencimiento. Una aplicada solo cubre la
+repetición idempotente de la misma decisión ya registrada (`repetida = true`); cualquier otra escritura deja una
+pendiente nueva y responde `confirmacion_requerida`.
 
 **Roles y scopes intactos.** La conexión exige una cuenta real (no anónima), pero el rol `validador`/`administrador`
 se sigue exigiendo en la transacción de cada decisión: una cuenta sin rol puede leer según su api key y recibe
@@ -304,7 +367,8 @@ legado. OpenCode no altera `/mcp`, REST ni stdio; ver §7 y `services/mcp/README
 - Sin webhooks salientes hacia destinos distintos del configurado; el aviso saliente (§12) es la única llamada que
   QTPillo inicia. Sin sesiones MCP con estado (flujo `GET` SSE, reanudación).
 - Por integración solo se aprueba o se rechaza; `devolver` y `marcar_duplicado` son del backoffice.
-- El límite de llamadas por cliente es del MCP; el espejo REST no limita.
+- El límite de llamadas por cliente es del MCP; el espejo REST solo frena, por dirección y antes de la base, a quien
+  acumula credenciales rechazadas.
 - Datos personales solo con `datos_personales:leer`, y aun así nunca autor, motivo, validador ni URLs de evidencias.
 - stdio solo en local; HTTP solo detrás de TLS 1.2+.
 - El simulador y la consola no leen la base con privilegios: la consola lee `auditoria_log`, `configuraciones` y

@@ -4,7 +4,8 @@ import { vi } from 'vitest';
 
 import { ESPERAS_TOKEN_RECIEN_EMITIDO, SesionService, esTokenRecienEmitido, type AceptacionCuenta, type TipoEnlaceCorreo } from './sesion.service';
 import { SupabaseService } from './supabase.service';
-import { TraspasoSesionService } from './traspaso-sesion.service';
+import { CicloSesionService } from './ciclo-sesion';
+import { TraspasoSesionService, type ConflictoTraspaso } from './traspaso-sesion.service';
 
 interface UsuarioFalso {
   id: string;
@@ -685,8 +686,49 @@ describe('SesionService — cuenta con correo y contraseña (DA-76)', () => {
   });
 });
 
+describe('SesionService — aviso al cerrar la sesión o cambiar de cuenta', () => {
+  function conAviso(usuario: UsuarioFalso | null) {
+    const falso = clienteFalso({ usuario, roles: { 'u-val': 'validador', 'u-otra': 'validador' } });
+    const sesion = configurar(falso);
+    const limpiar = vi.fn();
+    TestBed.inject(CicloSesionService).alCambiarDeUsuario(limpiar);
+    return { falso, sesion, limpiar };
+  }
+
+  it('SIGNED_OUT (también el que llega de otra pestaña) avisa una vez a los servicios con datos de la sesión', async () => {
+    const { falso, sesion, limpiar } = conAviso({ id: 'u-val', is_anonymous: false });
+    await sesion.listo();
+    expect(limpiar).not.toHaveBeenCalled();
+    manejador(falso)('SIGNED_OUT', null);
+    expect(limpiar).toHaveBeenCalledTimes(1);
+    manejador(falso)('SIGNED_OUT', null);
+    expect(limpiar).toHaveBeenCalledTimes(1);
+  });
+
+  it('cerrarSesion avisa; pasar a otro uid avisa; el mismo uid (conversión, refresco) no', async () => {
+    const { falso, sesion, limpiar } = conAviso({ id: 'u-val', is_anonymous: false });
+    await sesion.listo();
+    manejador(falso)('TOKEN_REFRESHED', { user: { id: 'u-val', is_anonymous: false } });
+    manejador(falso)('USER_UPDATED', { user: { id: 'u-val', is_anonymous: false, email: 'x@example.com' } });
+    await vi.waitFor(() => expect(sesion.usuario()?.email).toBe('x@example.com'));
+    expect(limpiar).not.toHaveBeenCalled();
+    manejador(falso)('SIGNED_IN', { user: { id: 'u-otra', is_anonymous: false } });
+    await vi.waitFor(() => expect(sesion.uid()).toBe('u-otra'));
+    expect(limpiar).toHaveBeenCalledTimes(1);
+    await sesion.cerrarSesion();
+    expect(limpiar).toHaveBeenCalledTimes(2);
+  });
+
+  it('crear la primera sesión (anónima al reportar) no avisa', async () => {
+    const { sesion, limpiar } = conAviso(null);
+    await sesion.asegurarSesion();
+    expect(sesion.uid()).toBe('anon-1');
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+});
+
 describe('SesionService — traspaso desde el portal (DA-40)', () => {
-  function montar(pendiente: boolean, resultado: 'ok' | 'rechazado') {
+  function montar(pendiente: boolean, resultado: 'ok' | 'rechazado', conflicto: ConflictoTraspaso | 'rechazado' | null = null) {
     const falso = clienteFalso({ usuario: { id: 'u-val', is_anonymous: false }, roles: { 'u-val': 'validador' } });
     const orden: string[] = [];
     falso.mocks.auth.getSession.mockImplementation(async () => {
@@ -695,6 +737,11 @@ describe('SesionService — traspaso desde el portal (DA-40)', () => {
     });
     const traspaso = {
       pendiente: vi.fn(() => pendiente),
+      comprobar: vi.fn(async () => {
+        orden.push('comprobar');
+        return conflicto;
+      }),
+      descartarPendiente: vi.fn(() => orden.push('descartarPendiente')),
       aplicar: vi.fn(async () => {
         orden.push('aplicar');
         return resultado;
@@ -714,9 +761,52 @@ describe('SesionService — traspaso desde el portal (DA-40)', () => {
     expect(sesion.traspaso()).toBe('aplicando');
     await sesion.listo();
     expect(traspaso.aplicar).toHaveBeenCalledWith(falso.cliente.auth);
-    expect(orden).toEqual(['aplicar', 'getSession']);
+    expect(orden).toEqual(['comprobar', 'aplicar', 'getSession']);
     expect(sesion.traspaso()).toBe('ok');
     expect(sesion.rol()).toBe('validador');
+  });
+
+  it('con una sesión de otra cuenta no aplica el fragmento: queda en «confirmar» con las dos cuentas', async () => {
+    const conflicto = { actual: 'validadora@qtpillo.test', entrante: 'otra@qtpillo.test' };
+    const { sesion, traspaso, orden } = montar(true, 'ok', conflicto);
+    await sesion.listo();
+    expect(traspaso.aplicar).not.toHaveBeenCalled();
+    expect(orden).toEqual(['comprobar', 'getSession']);
+    expect(sesion.traspaso()).toBe('confirmar');
+    expect(sesion.conflictoTraspaso()).toEqual(conflicto);
+    expect(sesion.uid()).toBe('u-val');
+  });
+
+  it('confirmarTraspaso aplica el fragmento y relee la sesión; rechazarTraspaso lo descarta sin tocar Auth', async () => {
+    const conflicto = { actual: 'validadora@qtpillo.test', entrante: 'otra@qtpillo.test' };
+    const a = montar(true, 'ok', conflicto);
+    await a.sesion.listo();
+    await a.sesion.confirmarTraspaso();
+    expect(a.traspaso.aplicar).toHaveBeenCalledWith(a.falso.cliente.auth);
+    expect(a.orden).toEqual(['comprobar', 'getSession', 'aplicar', 'getSession']);
+    expect(a.sesion.traspaso()).toBe('ok');
+    expect(a.sesion.conflictoTraspaso()).toBeNull();
+
+    TestBed.resetTestingModule();
+    const b = montar(true, 'ok', conflicto);
+    await b.sesion.listo();
+    b.sesion.rechazarTraspaso();
+    expect(b.traspaso.descartarPendiente).toHaveBeenCalledTimes(1);
+    expect(b.traspaso.aplicar).not.toHaveBeenCalled();
+    expect(b.sesion.traspaso()).toBe('ninguno');
+    expect(b.sesion.conflictoTraspaso()).toBeNull();
+    expect(b.falso.mocks.auth.signOut).not.toHaveBeenCalled();
+    // Fuera de «confirmar» no hacen nada.
+    await b.sesion.confirmarTraspaso();
+    expect(b.traspaso.aplicar).not.toHaveBeenCalled();
+  });
+
+  it('un token que Auth no reconoce con una sesión abierta queda «rechazado» sin aplicar', async () => {
+    const { sesion, traspaso } = montar(true, 'ok', 'rechazado');
+    await sesion.listo();
+    expect(traspaso.aplicar).not.toHaveBeenCalled();
+    expect(sesion.traspaso()).toBe('rechazado');
+    expect(sesion.uid()).toBe('u-val');
   });
 
   it('rechazado queda expuesto para /entrar; sin traspaso pendiente no se llama a aplicar', async () => {

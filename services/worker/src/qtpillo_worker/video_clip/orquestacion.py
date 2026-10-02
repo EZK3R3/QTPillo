@@ -11,7 +11,7 @@ Reglas que este modulo materializa:
 - El original jamas se reescribe: solo se descarga y se remuxea en memoria (T2).
 - Cada fotograma anonimizado se sube a `evidencias-derivadas` en
   `<uid>/<reporte_id>/<uuid>_(clave_i|recibida_i).jpg` y se registra en
-  `clips_fotogramas` (lote 124). NO se inserta nada en `public.evidencias`.
+  `clips_fotogramas` (lote 127). NO se inserta nada en `public.evidencias`.
 - Idempotencia por `UNIQUE(reporte_id, tipo, indice)`: un reintento concurrente
   reutiliza la fila vigente y descarta el objeto recien subido para no dejar
   huerfanos. La compensacion (`borrar_derivada`) solo actua sobre objetos

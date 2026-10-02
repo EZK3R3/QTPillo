@@ -3,7 +3,7 @@
 Ejercita `ejecutar_procesamiento_clip` -> `procesar_clip_video` con los puertos
 REALES de `orquestacion.py` (ffmpeg 9.0.2 real sobre un mp4 generado, EgoBlur
 sustituido por un detector inyectado) y un repositorio/Storage dobles que
-reproducen el formato de `clips_fotogramas` (lote 124): UNIQUE(reporte_id,tipo,
+reproducen el formato de `clips_fotogramas` (lote 127): UNIQUE(reporte_id,tipo,
 indice), reconciliacion fila-objeto y sin mezcla por reporte_id.
 
 Cubre happy path (5 clave + 2 recibidos -> 7 filas reconciliadas y `procesado`),

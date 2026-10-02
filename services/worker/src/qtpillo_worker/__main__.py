@@ -537,8 +537,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if informe["ok"] else 1
     runtime = WorkerRuntime(config, {"readiness_estricta": True, **sondas, "corrida": corrida,
                                      "job_avisos": job_avisos})
-    signal.signal(signal.SIGTERM, lambda *_: runtime.solicitar_apagado())
-    signal.signal(signal.SIGINT, lambda *_: runtime.solicitar_apagado())
+
+    def apagar(numero: int, _marco: Any) -> None:
+        # Deja de tomar trabajo; `run` concede WORKER_SHUTDOWN_GRACE_S a la corrida en
+        # curso y, si no termina, la devuelve a la cola con liberar_analisis.
+        log.info("worker_senal_apagado senal=%s", numero)
+        runtime.solicitar_apagado()
+
+    signal.signal(signal.SIGTERM, apagar)
+    signal.signal(signal.SIGINT, apagar)
     runtime.run()
     return 0
 

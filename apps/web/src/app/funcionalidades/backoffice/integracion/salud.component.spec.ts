@@ -12,7 +12,7 @@ const SALUD: SaludIntegracion = {
     estado: 'degradado',
     latenciaMs: 2100,
     httpEstado: 200,
-    detalle: { estado: 'ok', version: '0.1.0', transporte: 'http', fastmcp: '3.2.4' },
+    detalle: { estado: 'ok' },
   },
   ultimaLlamada: { ocurridoEn: '2026-09-22T12:00:00Z', accion: 'mcp.consultar_expediente', resultado: 'ok', duracionMs: 30 },
   medidaEn: '2026-09-22T12:00:05Z',
@@ -30,14 +30,14 @@ async function montar(salud: SaludIntegracion | Error = SALUD) {
 }
 
 describe('SaludComponent', () => {
-  it('pinta una tarjeta por servicio con su estado, latencia y, en el MCP, versión y FastMCP', async () => {
+  it('pinta una tarjeta por servicio con su estado, latencia y, en el MCP, el estado declarado (sin versiones)', async () => {
     const { porTestid } = await montar();
     expect(porTestid('tarjeta-salud-api')?.getAttribute('data-estado')).toBe('ok');
     expect(porTestid('estado-salud-api')?.textContent).toContain('En servicio');
     expect(porTestid('tarjeta-salud-api')?.textContent).toContain('45 ms');
     expect(porTestid('tarjeta-salud-mcp')?.getAttribute('data-estado')).toBe('degradado');
-    expect(porTestid('tarjeta-salud-mcp')?.textContent).toContain('3.2.4');
-    expect(porTestid('tarjeta-salud-mcp')?.textContent).toContain('http');
+    expect(porTestid('estado-declarado-mcp')?.textContent).toBe('ok');
+    expect(porTestid('tarjeta-salud-mcp')?.textContent).not.toMatch(/Versión|FastMCP|Transporte/);
     expect(porTestid('ultima-llamada')?.textContent).toContain('mcp.consultar_expediente');
   });
 

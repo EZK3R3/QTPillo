@@ -10,6 +10,7 @@ import dobles_dominio as d
 import pytest
 from qtpillo_contratos import ESQUEMAS
 from qtpillo_contratos.base import validador
+from qtpillo_dominio.errores import ErrorDominio
 
 from qtpillo_mcp.herramientas.guia import URI_GUIA
 
@@ -290,6 +291,16 @@ def test_e6_sin_validador_humano_es_validador_invalido(llamar, servicio, tool, j
         argumentos["validador_jwt"] = jwt
     resultado = llamar(tool, argumentos)
     assert (resultado.is_error, a.texto(resultado)) == (True, "validador_invalido")
+    assert "registrar_decision_mcp" not in servicio.llamadas
+
+
+def test_jwks_caido_no_es_validador_invalido(llamar, servicio, verificador_jwt, monkeypatch) -> None:
+    def caido(_token):
+        raise ErrorDominio("autenticacion_no_disponible", "dependencia")
+
+    monkeypatch.setattr(verificador_jwt, "verificar", caido)
+    resultado = llamar("aprobar", aprobar_args())
+    assert (resultado.is_error, a.texto(resultado)) == (True, "error_interno")
     assert "registrar_decision_mcp" not in servicio.llamadas
 
 

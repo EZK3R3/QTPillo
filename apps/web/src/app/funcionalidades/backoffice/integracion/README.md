@@ -30,7 +30,7 @@ una ruta hermana pinta «sin acceso» sin cambiar la URL. El front solo oculta: 
 | `escenarios.logica.ts` | **Lógica pura**: carga de los escenarios del contrato, variables por semilla, evaluación y `ejecutarEscenario` sobre puertos |
 | `integracion.service.ts` | Salud (`sondearServicio`), auditoría de integración, modo demo, custodia y JWT de la sesión |
 | `clave-api.service.ts` | La api key en un `signal` de la pestaña, nada más |
-| `salud.component.ts` | Tarjetas de API y MCP con sondeo `pollingMs` |
+| `salud.component.ts` | Tarjetas de API y MCP con sondeo `pollingMs`; del MCP solo se lee `estado` de `/salud` (`leerSaludMcp`: el servidor no publica versiones ni transporte, y un campo ausente no falla) |
 | `auditoria-integracion.component.ts` | Tabla filtrable por cliente, resultado y rango |
 | `envios.logica.ts` | **Lógica pura**: lectores tolerantes del listado, historial, resultados de lote y estadísticas; etiquetas en español, causa visible sin secretos y paginado de 8 filas/página |
 | `envios.component.ts` | Pestaña Envíos: conteos, listado paginado de 8 filas, selección, envío individual/masivo confirmado, reintento, historial por aviso y estadísticas del período |
@@ -49,8 +49,9 @@ ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálo
 2. **Ninguna escritura sin confirmación.** `aprobar` y `rechazar` pasan por `EscrituraAdminService.confirmar` con un
    resumen (expediente, transporte, acción) y viajan con el **JWT de la sesión actual**: un agente no decide solo.
    En los escenarios, cada paso que escribe pide su propia confirmación y solo actúa sobre `expediente_demo`.
-3. **E6 en la auditoría.** El SELECT nunca pide `ip`, `user_agent`, `actor_id` ni `detalle`. El validador filtra por
-   `actor_id = su uid` sin seleccionarlo (y su RLS solo le deja ver filas con `reporte_id`).
+3. **E6 en la auditoría.** Ni el SELECT ni los filtros usan `ip`, `user_agent`, `actor_id` ni `detalle` (`authenticated`
+   solo puede leer las demás columnas de `auditoria_log`). Qué filas ve cada rol lo decide la RLS: el validador, las
+   llamadas con `reporte_id` (las mismas de la actividad del expediente); la administración, todas.
 4. **Todo lo que llega de fuera es dato.** Cada respuesta correcta se valida contra su JSON Schema
    (`compartido/contratos/validador-esquema.ts`) y el veredicto se pinta en `resultado-contrato`. En el playground
    esa validación es **informativa a propósito**: la consola existe para ver qué contesta de verdad el servidor, así
@@ -84,7 +85,7 @@ contrato y deja su fila de auditoría. Nunca con un INSERT directo.
 ## `data-testid` estables
 
 `pantalla-integracion`, `tab-integracion-{salud,auditoria,envios,clientes,playground,escenarios}`, `nav-integracion` ·
-**Salud**: `tarjeta-salud-{api,mcp}`, `estado-salud-{api,mcp}`, `btn-refrescar-salud`, `salud-medida-en`,
+**Salud**: `tarjeta-salud-{api,mcp}`, `estado-salud-{api,mcp}`, `estado-declarado-mcp`, `btn-refrescar-salud`, `salud-medida-en`,
 `ultima-llamada`, `ultima-llamada-vacia`, `aviso-mcp-sin-configurar`, `aviso-salud-error` ·
 **Auditoría**: `tabla-auditoria-integracion`, `fila-auditoria-<id>`, `filtros-auditoria-integracion`,
 `input-auditoria-{desde,hasta}`, `select-auditoria-{cliente,resultado}`, `btn-filtrar-auditoria-integracion`,

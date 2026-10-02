@@ -22,7 +22,8 @@ Normativa: [`docs/arquitectura/web.md`](../../../../../../docs/arquitectura/web.
 
 - Hasta que la persona envía una pregunta no hay ninguna llamada a la API; el lanzador solo existe con `PUBLIC_API_URL`,
   fuera del modo documento, de `/reportar/**`, de `/entrar` y del expediente (`/backoffice/<id>`, su barra de decisión
-  ocupa la esquina), sin avisos de la PWA en pantalla y, en la interfaz del backoffice, con rol de validación. Al
+  ocupa la esquina), sin avisos de la PWA en pantalla y, en la interfaz del backoffice, con rol de validación. Al cerrarse
+  la sesión o pasar a otra cuenta (`CicloSesionService`) `AsistenteService` borra la conversación y el mapa de placas. Al
   imprimir no sale (`styles.css`).
 - La placa nunca sale del dispositivo: se envía `[PLACA_n]` y la herramienta de pico y placa la recupera del mapa en
   memoria; el resultado lleva solo el marcador. Se ocultan placas de carro y de moto en cualquier caja, con o sin guion

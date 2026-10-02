@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-# QTPillo · costura productiva de CA-worker-video-clip (lote 124 clips_fotogramas)
+# QTPillo · costura productiva de CA-worker-video-clip (lote 127 clips_fotogramas)
 # =============================================================================
-# Ejercita el formato REAL de la base migrada (lotes 119-124) con conexiones como
+# Ejercita el formato REAL de la base migrada (lotes 119-123 y 127) con conexiones como
 # produccion (psql a la base local/remota, no un doble):
 #   * la tabla clips_fotogramas existe con sus CHECKs/UNIQUE/FK y las 3 SELECT;
 #   * 2 reportes con fotogramas del MISMO reporte por reporte_id, sin mezcla;
@@ -10,7 +10,9 @@
 #   * authenticated NO puede escribir clips_fotogramas (solo SELECT);
 #   * ON DELETE CASCADE limpia los fotogramas al borrar el reporte;
 #   * public.evidencias conserva su limite de 3 filas no-mapa (intacta);
-#   * public.evidencias no recibe filas del worker video.
+#   * public.evidencias no recibe filas del worker video;
+#   * los originales sembrados en storage.objects dejan pasar la validacion del lote 124
+#     (evidencia_no_subida) y la ingesta sigue su curso.
 #
 # Uso:   bash supabase/tests/clip_video_costura.sh
 #        QTPILLO_COSTURA_DB_URL=postgresql://... bash supabase/tests/clip_video_costura.sh
@@ -56,7 +58,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   -f - <<'SQL'
 begin;
 
--- 0. Precondiciones del lote 124.
+-- 0. Precondiciones del lote 127.
 select 1 / (case when
        to_regclass('public.clips_fotogramas') is not null
    and to_regclass('public.reportes_clips') is not null
@@ -74,6 +76,33 @@ insert into auth.users (instance_id, id, aud, role, email, created_at, updated_a
 values ('00000000-0000-0000-0000-000000000000', :'uid1', 'authenticated', 'authenticated', 'vidcostura1@clip.test', now(), now()),
        ('00000000-0000-0000-0000-000000000000', :'uid2', 'authenticated', 'authenticated', 'vidcostura2@clip.test', now(), now())
 on conflict (id) do nothing;
+
+-- 0.b) Sembrar en Storage los originales que la PWA sube ANTES de crear el reporte, con
+-- la misma sesion autenticada y la carpeta productiva <uid>/<reporte_id>/. Desde el lote
+-- 124 crear_reporte() exige que cada original exista en storage.objects, vigente y con el
+-- tamaño declarado (evidencia_no_subida, P0001); sin esta siembra la RPC de ingesta no
+-- podria ejercitar su costura.
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', :'uid1', 'role', 'authenticated')::text, true);
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('evidencias-originales',
+        :'uid1' || '/' || :'rep1' || '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg',
+        :'uid1', jsonb_build_object('size', :'tam_f1'::int, 'mimetype', 'image/jpeg'));
+reset role; select set_config('request.jwt.claims', '', true);
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', :'uid2', 'role', 'authenticated')::text, true);
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('evidencias-originales',
+        :'uid2' || '/' || :'rep2' || '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg',
+        :'uid2', jsonb_build_object('size', :'tam_f2a'::int, 'mimetype', 'image/jpeg')),
+       ('evidencias-originales',
+        :'uid2' || '/' || :'rep2' || '/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg',
+        :'uid2', jsonb_build_object('size', :'tam_f2b'::int, 'mimetype', 'image/jpeg')),
+       ('evidencias-originales',
+        :'uid2' || '/' || :'rep2' || '/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg',
+        :'uid2', jsonb_build_object('size', :'tam_f2c'::int, 'mimetype', 'image/jpeg'));
+reset role; select set_config('request.jwt.claims', '', true);
 
 -- 1. Dos reportes reales con clip + fotos por la RPC de ingesta.
 set local role authenticated;

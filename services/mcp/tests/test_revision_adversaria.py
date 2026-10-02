@@ -315,7 +315,9 @@ def test_origen_no_listado_no_recibe_permiso_cors(servicio, origen) -> None:
     for respuesta in (preflight_mcp, preflight_salud, salud, llamada, sin_clave):
         assert cabeceras_cors(respuesta) == {}, (respuesta.request.method, respuesta.request.url, cabeceras_cors(respuesta))
     assert (preflight_mcp.status_code, preflight_salud.status_code) == (400, 400)
-    assert (salud.status_code, llamada.status_code, sin_clave.status_code) == (200, 200, 401)
+    # Contra DNS rebinding, una llamada MCP con un Origin ajeno ni siquiera llega al transporte (403 del SDK).
+    assert (salud.status_code, llamada.status_code, sin_clave.status_code) == (200, 403, 403)
+    assert "estadisticas" not in servicio.llamadas
     assert "*" not in json.dumps([dict(r.headers) for r in (preflight_mcp, salud, llamada, sin_clave)])
 
 

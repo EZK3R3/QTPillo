@@ -32,6 +32,8 @@ from typing import Any, Callable, Mapping, Optional
 
 from PIL import Image
 
+from neuralmask.imagen_segura import FORMATOS_ADMITIDOS
+
 from .adaptadores.inferencia.catnet import CATNetError
 from .benchmark_splicing import ResultadoMuestra, iou
 
@@ -57,7 +59,7 @@ def memoria_disponible_ejecutor(env: Mapping[str, str] | None = None) -> str:
 def dimensiones_de_binario(contenido: bytes) -> tuple[Optional[int], Optional[int]]:
     """Dimensiones ``(ancho, alto)`` del binario; ``(None, None)`` si es ilegible."""
     try:
-        with Image.open(io.BytesIO(contenido)) as imagen:
+        with Image.open(io.BytesIO(contenido), formats=list(FORMATOS_ADMITIDOS)) as imagen:
             ancho, alto = imagen.size
         return (int(ancho), int(alto))
     except Exception:  # noqa: BLE001 — un binario ilegible no es un tamaño
@@ -140,7 +142,7 @@ def bbox_desde_mapa(mapa_png: bytes) -> Optional[dict[str, float]]:
     ≤ 1/255). ``None`` si no hay píxeles supra-umbral o el PNG no se puede leer.
     """
     try:
-        with Image.open(io.BytesIO(mapa_png)) as imagen:
+        with Image.open(io.BytesIO(mapa_png), formats=["PNG"]) as imagen:
             gris = imagen.convert("L")
             ancho, alto = gris.size
             mascara = gris.point(lambda pixel: 255 if pixel >= 128 else 0)

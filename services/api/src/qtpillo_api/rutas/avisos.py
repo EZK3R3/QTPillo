@@ -175,7 +175,7 @@ def _cursor(texto: str | None) -> tuple[datetime, UUID] | None:
     response_class=Response,
     summary="Destino simulado del aviso saliente (responde al azar)",
     operation_id="mockAvisoSaliente",
-    responses=respuestas_problema(401, 403, 413, 422, 500, descripciones=DESCRIPCIONES_INTEGRACION),
+    responses=respuestas_problema(401, 403, 413, 422, 429, 500, descripciones=DESCRIPCIONES_INTEGRACION),
 )
 def mock_saliente(
     cuerpo: AvisoDecisionV1,
@@ -197,7 +197,7 @@ def mock_saliente(
     response_class=Response,
     summary="Listado paginado de avisos salientes",
     operation_id="listarAvisosSalientes",
-    responses=respuestas_problema(401, 403, 422, 500, descripciones=DESCRIPCIONES_INTEGRACION),
+    responses=respuestas_problema(401, 403, 422, 429, 500, descripciones=DESCRIPCIONES_INTEGRACION),
 )
 def listar_avisos(
     cliente: ClienteActual,
@@ -236,7 +236,7 @@ def listar_avisos(
     response_class=Response,
     summary="Conteos de avisos salientes",
     operation_id="conteosAvisosSalientes",
-    responses=respuestas_problema(401, 403, 422, 500, descripciones=DESCRIPCIONES_INTEGRACION),
+    responses=respuestas_problema(401, 403, 422, 429, 500, descripciones=DESCRIPCIONES_INTEGRACION),
 )
 def conteos_avisos(
     cliente: ClienteActual,

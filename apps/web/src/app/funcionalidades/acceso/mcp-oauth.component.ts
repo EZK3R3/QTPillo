@@ -1,14 +1,19 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
+import { destinoMostrado, destinoPermitido, type TransaccionMcp } from './mcp-oauth.logica';
 import { ErrorMcpOauth, McpOauthService, type ConfirmacionPendienteMcp } from './mcp-oauth.service';
 
 /**
  * Pantallas públicas del personal para la conexión OAuth de OpenCode:
- * - `/autorizar-mcp?transaccion=<opaco>`: resumen fijo (sin metadata del cliente) y consentimiento explícito.
+ * - `/autorizar-mcp?transaccion=<opaco>`: lee `oauth_transaccion.v1` y muestra «Nombre declarado (no verificado)» del
+ *   cliente y «El código volverá a <host>», con advertencia visible si `redirect_loopback` es false (o el host no es de
+ *   este equipo), y pide consentimiento explícito. Al aprobar solo navega a un `redirect_uri` de ese mismo host
+ *   (`destinoPermitido`); si no coincide, no navega y avisa. Sin `redirect_host` (la redirección ya no se admite) no se
+ *   puede conectar.
  * - `/confirmar-decision`: solo las pendientes del uid autenticado; cada tarjeta muestra expediente y acción.
  *
  * Nunca persiste la sesión ni los tokens, no interpola HTML remoto y no revela motivo, api key ni datos personales.
@@ -28,15 +33,42 @@ import { ErrorMcpOauth, McpOauthService, type ConfirmacionPendienteMcp } from '.
           </qx-aviso>
         } @else if (cargando()) {
           <p role="status">Comprobando la solicitud…</p>
+        } @else if (error() === 'destino_no_admitido') {
+          <qx-aviso tono="danger" titulo="Este destino no está permitido" testid="aviso-mcp-destino_no_admitido">
+            La dirección a la que volvería el código de este cliente ya no está permitida. Vuelve a conectar desde OpenCode.
+          </qx-aviso>
+        } @else if (error() === 'destino_distinto') {
+          <qx-aviso tono="danger" titulo="No te enviamos al destino" testid="aviso-mcp-destino_distinto">
+            El servidor devolvió una dirección distinta de la que te mostramos, así que no seguimos. Vuelve a intentarlo
+            desde OpenCode.
+          </qx-aviso>
         } @else if (error(); as e) {
           <qx-aviso tono="danger" titulo="No pudimos continuar" [testid]="'aviso-mcp-' + e">
             La solicitud de conexión expiró o no es válida. Vuelve a intentarlo desde OpenCode.
           </qx-aviso>
         } @else {
-          <p class="intro">
-            Vas a permitir que tu agente de OpenCode consulte y decida expedientes en tu nombre, con tus roles y
-            alcances actuales. Cada aprobación o rechazo te pedirá una confirmación aparte.
+          <p class="intro" data-testid="mcp-resumen">
+            Vas a permitir que este cliente consulte y decida expedientes en tu nombre, con tus roles y alcances actuales.
+            Cada aprobación o rechazo te pedirá una confirmación aparte.
           </p>
+          @if (destino(); as d) {
+            <dl class="destino">
+              <div>
+                <dt>Nombre declarado (no verificado):</dt>
+                <dd data-testid="mcp-cliente-nombre">{{ d.cliente ?? 'el cliente no declaró un nombre' }}</dd>
+              </div>
+              <div>
+                <dt>El código volverá a</dt>
+                <dd class="host" data-testid="mcp-redirect-host">{{ d.host }}</dd>
+              </div>
+            </dl>
+            @if (d.remoto) {
+              <qx-aviso tono="warning" titulo="El código no vuelve a este equipo" testid="aviso-mcp-destino-remoto">
+                El código de acceso irá a {{ d.host }}, que no es este equipo. Continúa solo si reconoces esa dirección como
+                la de tu agente.
+              </qx-aviso>
+            }
+          }
           <div class="acciones">
             <qx-boton testid="btn-conectar-opencode" [ocupado]="enviando()" [deshabilitado]="!vigente()" (pulsado)="conectar()">
               Conectar OpenCode
@@ -83,6 +115,11 @@ import { ErrorMcpOauth, McpOauthService, type ConfirmacionPendienteMcp } from '.
     .pantalla { display: flex; flex-direction: column; gap: var(--qx-space-4); max-width: 36rem; }
     h1 { margin: 0; }
     .intro { margin: 0; color: var(--qx-text-muted); }
+    .destino { display: flex; flex-direction: column; gap: var(--qx-space-2); margin: 0; }
+    .destino div { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); }
+    .destino dt { font-weight: var(--qx-weight-bold); }
+    .destino dd { margin: 0; overflow-wrap: anywhere; }
+    .host { font-family: var(--qx-font-mono); }
     .acciones { display: flex; gap: var(--qx-space-2); flex-wrap: wrap; }
     .tarjeta { display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-4);
       border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
@@ -105,6 +142,12 @@ export class McpOauthComponent {
   protected readonly error = signal<string | null>(null);
   protected readonly confirmaciones = signal<ConfirmacionPendienteMcp[]>([]);
   protected readonly ocupada = signal<string | null>(null);
+  /** Transacción vigente tal como la describe el servidor (nombre del cliente y host de destino). */
+  private readonly transaccionVigente = signal<TransaccionMcp | null>(null);
+  protected readonly destino = computed(() => {
+    const t = this.transaccionVigente();
+    return t ? destinoMostrado(t) : null;
+  });
 
   private readonly transaccion = this.ruta.snapshot.queryParamMap.get('transaccion') ?? '';
 
@@ -129,9 +172,12 @@ export class McpOauthComponent {
       return;
     }
     try {
-      const { valido } = await this.servicio.vigente(this.transaccion);
-      this.vigente.set(valido);
-      if (!valido) this.error.set('expirado');
+      const transaccion = await this.servicio.vigente(this.transaccion);
+      this.transaccionVigente.set(transaccion);
+      const destino = destinoMostrado(transaccion);
+      this.vigente.set(transaccion.valido === true && destino !== null);
+      if (transaccion.valido !== true) this.error.set('expirado');
+      else if (!destino) this.error.set('destino_no_admitido');
     } catch (e) {
       this.error.set(this.codigo(e));
     } finally {
@@ -155,6 +201,12 @@ export class McpOauthComponent {
     this.enviando.set(true);
     try {
       const { redirect_uri } = await this.servicio.aprobar(this.transaccion);
+      const destino = this.destino();
+      // Solo al host que la persona vio (y con TLS si no es este equipo); si no coincide, no se navega.
+      if (!destino || !destinoPermitido(redirect_uri, destino.host)) {
+        this.error.set('destino_distinto');
+        return;
+      }
       globalThis.location.assign(redirect_uri);
     } catch (e) {
       this.error.set(this.codigo(e));

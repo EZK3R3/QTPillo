@@ -16,6 +16,7 @@ import struct
 import time
 import uuid
 
+from neuralmask.imagen_segura import decodificar_rgb
 from neuralmask.redaccion import NeuralMaskError, log_neuralmask
 
 UMBRALES_MINIMOS = {"rostro": 0.85, "placa": 0.80}
@@ -228,7 +229,8 @@ def preparar_entrada(imagen_bytes: bytes, ancho: int, alto: int, modelo=None, *,
         import io
 
         try:
-            img = image_mod.open(io.BytesIO(imagen_bytes)).convert("RGB")
+            # Solo JPEG/PNG/WebP dentro del techo de píxeles.
+            img = decodificar_rgb(imagen_bytes)
             ancho_real, alto_real = img.size
             rgb = img.tobytes()
             decodificacion = "pil"

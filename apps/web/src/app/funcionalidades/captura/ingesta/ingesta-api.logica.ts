@@ -191,6 +191,8 @@ export function clasificarProblema(
     return new ErrorIngesta('limite', String(status), problema, leerRetryAfter(retryAfter, ahora));
   }
   if (problema?.code === 'recibo_original_invalido') return new ErrorIngesta('validacion', 'RECIBO', problema);
+  // 409 `evidencia_no_subida`: la base no encuentra un original citado; la cola lo vuelve a subir una vez.
+  if (problema?.code === 'evidencia_no_subida') return new ErrorIngesta('validacion', 'EVIDENCIA', problema);
   // 422 de los metadatos de captura (lote 96): mensaje propio y sin reintento.
   if (problema?.code === 'metadatos_incoherentes') return new ErrorIngesta('validacion', 'METADATOS', problema);
   if (problema?.code === 'contrato_invalido' && (status === 400 || status === 422)) return new ErrorIngesta('validacion', 'CONTRATO', problema);

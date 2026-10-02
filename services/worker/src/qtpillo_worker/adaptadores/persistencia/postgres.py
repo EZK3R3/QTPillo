@@ -19,7 +19,7 @@ from uuid import UUID
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
 from .etapas import proyectar_etapas
 from ..storage import a_fila_derivada
-from ...errores import describir_error, mensaje_diag, traducir_error_sql
+from ...errores import describir_error, mensaje_diag, sanear_texto, traducir_error_sql
 
 log = logging.getLogger(__name__)
 
@@ -348,8 +348,10 @@ class PostgresRepositorio:
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
             return self._connect
-        import psycopg
-        return psycopg.connect
+        # connect_timeout acotado: un host que no responde no bloquea la corrida.
+        from ..postgres import conectar_psycopg
+
+        return conectar_psycopg()
 
     def comprobar_disponibilidad(self) -> bool:
         try:
@@ -802,6 +804,8 @@ class PostgresRepositorio:
         propuesta: Any,
         modelo_id: Any,
         prompt_version: str = "clasificacion.v1",
+        *,
+        finish_reason: str | None = None,
     ) -> dict[str, Any]:
         """Persiste una clasificación de fuente ``vlm`` (propuesta de la Res. 3027).
 
@@ -810,6 +814,14 @@ class PostgresRepositorio:
         base por FK compuesta y el esquema vlm por CHECK; un rechazo de la base
         hace rollback de la fase y se reporta como descartada (la corrida sigue).
         Nunca se captura la FK como éxito ni se registra el literal.
+
+        Guardrails (``clasificaciones.guardrails``): inyección sospechada y texto en
+        la escena según el razonamiento, salida truncada según ``finish_reason`` y
+        fuera de catálogo según el catálogo vigente, consultado en la misma
+        transacción: una propuesta fuera de catálogo se registra sin código (la
+        señal queda para el validador y para ``v_metricas_guardrails``). El
+        razonamiento se sanea (sin placas, documentos, correos ni secretos) antes
+        de escribir, también dentro de ``respuesta_cruda``.
         """
         reporte_id = _normalizar_identificador(reporte_id)
         if reporte_id is None:
@@ -825,24 +837,42 @@ class PostgresRepositorio:
             return {"estado": "descartada", "motivo": "modelo_invalido"}
         if not _propuesta_vlm_valida(propuesta):
             return {"estado": "descartada", "motivo": "propuesta_invalida"}
+        from ..inferencia.vlm_innti import guardrails_clasificacion
+
+        guardrails = guardrails_clasificacion(propuesta, finish_reason=finish_reason)
         codigo = propuesta.get("codigo")
         literal = propuesta.get("literal")
         confianza = float(propuesta["confianza"])
-        razonamiento = str(propuesta["razonamiento"])
+        razonamiento = sanear_texto(propuesta["razonamiento"], 2000)
+        cruda = dict(propuesta, razonamiento=razonamiento)
+        if isinstance(cruda.get("texto_en_imagen"), str):
+            cruda["texto_en_imagen"] = sanear_texto(cruda["texto_en_imagen"], 500)
         evidencia_visual = propuesta.get("evidencia_visual")
         try:
             with self._fase("registrar_clasificacion_vlm") as cur:
+                if codigo is not None:
+                    self._ejecutar(cur, """
+                        select exists (select 1 from public.infracciones where codigo = %s)
+                           and (%s::text is null or exists (
+                                 select 1 from public.infraccion_literales
+                                  where codigo_infraccion = %s and literal = %s))
+                           as en_catalogo
+                    """, (codigo, literal, codigo, literal))
+                    fila = _fila_cursor(cur)
+                    if fila is not None and fila.get("en_catalogo") is False:
+                        guardrails["fuera_de_catalogo"] = True
+                        codigo = literal = None
                 self._ejecutar(cur, """
                     insert into public.clasificaciones
                       (analisis_id, reporte_id, fuente, codigo_infraccion, literal,
                        confianza, razonamiento, evidencia_visual, respuesta_cruda,
-                       esquema_valido, modelo_id, prompt_version)
+                       esquema_valido, modelo_id, prompt_version, guardrails)
                     values (%s, %s, 'vlm', %s, %s, %s, %s, %s::jsonb, %s::jsonb,
-                            true, %s, %s)
+                            true, %s, %s, %s::jsonb)
                 """, (
                     analisis, reporte_id, codigo, literal, confianza, razonamiento,
                     _json(evidencia_visual if isinstance(evidencia_visual, list) else []),
-                    _json(propuesta), modelo, prompt_version,
+                    _json(cruda), modelo, prompt_version, _json(guardrails),
                 ))
         except Exception as exc:  # noqa: BLE001 — rechazo de la base = descartada
             log.warning(

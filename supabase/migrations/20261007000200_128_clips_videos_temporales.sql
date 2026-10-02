@@ -1,20 +1,20 @@
 -- =============================================================================
--- QTPillo · lote 125 · video anonimizado temporal del clip (CA-backoffice-visor-secuencia)
+-- QTPillo · lote 128 · video anonimizado temporal del clip (CA-backoffice-visor-secuencia)
 -- Fuente: Engram #7795 (CA) · #7798 (plan rev 1, D1/D2/D3/D7)
--- Depende de: 119_clips_storage (bucket WORM), 120_reportes_clips, 124_clips_fotogramas,
+-- Depende de: 119_clips_storage (bucket WORM), 120_reportes_clips, 127_clips_fotogramas,
 --             03_roles_helpers (app_es_validador/app_rol), 10_custodia_auditoria (auditoria_log)
 -- Idempotente: sí (create table/index/bucket if not exists + drop policy/function if exists)
 -- =============================================================================
 -- Estado observable del video COMPLETO anonimizado que un validador pide BAJO DEMANDA.
--- No reemplaza la lectura de la secuencia (clips_fotogramas, lote 124) ni toca el clip
+-- No reemplaza la lectura de la secuencia (clips_fotogramas, lote 127) ni toca el clip
 -- original WORM: el mp4 temporal se genera en el worker, se sube al bucket privado
 -- evidencias-videos-temporales y se entrega por URL firmada de vida corta. Su vencimiento
 -- es lógico (expira_en) y su limpieza la ejecuta el worker (`purgar_videos_vencidos`).
 --
 -- Heurística `colisión de versión de migración` aplicada antes de crear (D2): se verificó
 -- contra el remoto con `select to_regclass('public.clips_videos_temporales')` → NULL, es
--- decir la INTENCIÓN (tabla/bucket/RPCs) no estaba aplicada. El lote 125 sigue libre
--- (124 es el último local) y los lotes 126-131 permanecen reservados.
+-- decir la INTENCIÓN (tabla/bucket/RPCs) no estaba aplicada. El lote 128 sigue libre
+-- (127 es el último local) y los lotes 129-131 permanecen reservados.
 --
 -- Forma de ruta del objeto temporal (contrato del worker):
 --   <uid>/<reporte_id>/<uuid>_temporal.mp4, en el bucket evidencias-videos-temporales.
@@ -100,7 +100,7 @@ comment on column public.clips_videos_temporales.error_codigo is
   'QTPillo: código operativo del último fallo (etapa/código), sin PII ni rutas.';
 
 -- -----------------------------------------------------------------------------
--- 3. RLS y grants (espejo del lote 124)
+-- 3. RLS y grants (espejo del lote 127)
 -- -----------------------------------------------------------------------------
 alter table public.clips_videos_temporales enable row level security;
 

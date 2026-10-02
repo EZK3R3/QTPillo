@@ -186,7 +186,7 @@ test('C2-E9: con PUBLIC_MCP_URL su origen está en connect-src (index y cabecera
       status: 200,
       contentType: 'application/json',
       headers: { 'access-control-allow-origin': '*' },
-      body: JSON.stringify({ estado: 'ok', version: '0.1.0', transporte: 'http', fastmcp: '3.2.4' }),
+      body: JSON.stringify({ estado: 'ok' }),
     }),
   );
 

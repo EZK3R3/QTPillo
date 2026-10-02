@@ -1,7 +1,7 @@
 -- =============================================================================
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
 -- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) y E8 (sdd/reto1-api-custodia-conector/spec)
--- · valida lotes 31, 36, 42, 48, 73, 99, 111 y 114
+-- · valida lotes 31, 36, 42, 48, 73, 99, 111, 114 y 124
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones (la medicion
 -- de uso, registrar_eventos_uso, es solo de anon); una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
@@ -36,7 +36,8 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
   and not (r.rol='anon' and p.proname in ('registrar_eventos_uso'))
   and not (r.rol='authenticated' and p.proname in ('app_rol','app_es_validador',
     'app_es_anonimo','perfil_por_id','registrar_acceso_evidencia',
-    'neurocnt_url_permitida','crear_reporte','crear_reporte_clip','publicar_perfil',
+    'neurocnt_url_permitida','crear_reporte','crear_reporte_clip','registrar_acceso_fotograma_clip',
+    'solicitar_video_temporal','url_video_temporal','publicar_perfil',
     'app_es_administrador','mis_reportes','registrar_evaluacion_corrida',
     'retirar_evaluacion_corrida','evaluaciones_serie','evaluaciones_ultima',
     'mapa_calor_reportes','serie_reportes','crear_cliente_integracion',
@@ -44,7 +45,8 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
     'reservar_analisis_simulacion','publicar_corpus_cnt','publicar_fuente_normativa',
     'metricas_operacion','metricas_uso','territorios_geojson','mapa_territorial_reportes',
-    'detalle_territorial_reportes','metricas_evaluacion_continua','metricas_impacto'))
+    'detalle_territorial_reportes','metricas_evaluacion_continua','metricas_impacto',
+    'conteos_bandeja','storage_cuota_originales_disponible'))
 order by r.rol, n.nspname, p.proname;
 
 -- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles

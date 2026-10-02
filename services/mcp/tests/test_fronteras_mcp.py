@@ -253,8 +253,8 @@ def test_cors_sin_comodin_ni_credenciales() -> None:
         n for n in ast.walk(modulo)
         if isinstance(n, ast.Call) and any(isinstance(a, ast.Name) and a.id == "CorsListaCerrada" for a in n.args)
     ]
-    # Un CORS cerrado por canal: el legado (`middleware_http`) y OpenCode (`middleware_opencode`).
-    assert len(cors) == 2
+    # Un solo CORS cerrado, en la raíz (`capas_raiz`): cubre el MCP de los dos canales, OAuth y `/salud`.
+    assert len(cors) == 1
     for capa in cors:
         claves = {k.arg: k.value for k in capa.keywords}
         assert isinstance(claves["allow_credentials"], ast.Constant) and claves["allow_credentials"].value is False

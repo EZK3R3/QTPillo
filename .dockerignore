@@ -14,11 +14,10 @@
 .coverage
 .coverage.*
 
-# Secretos y entorno (el contenedor recibe su configuración del orquestador)
-.env
-.env.*
-!.env.example
+# Secretos y entorno (el contenedor recibe su configuración del orquestador), en cualquier directorio
 **/.env
+**/.env.*
+!**/.env.example
 **/*.pem
 **/*.key
 **/*.age
@@ -33,20 +32,27 @@ modelos/*
 **/*.pth
 **/*.safetensors
 **/*.jit
+**/*.bin
+**/*.gguf
+modelos-pesos/
 apps/web/public/modelos/detector/
 # La imagen de la API descarga la voz en su propia capa (api.Dockerfile); la copia local no entra
 services/api/modelos/
 
-# Archivos personales del stack de IA y temporales
-.claude/
-CLAUDE.md
-AGENTS.md
-.mcp.json
-opencode.json
+# Archivos personales del stack de IA (también sus copias comprimidas) y temporales
+.claude*
+**/.claude
+**/CLAUDE.md
+**/AGENTS.md
+**/.mcp.json
+**/opencode.json
 .engram/
 .opencode/
 .agents/
 .atl/
+docs/superpowers/
+/*.zip
+/variables/
 .temp/
 **/.tmp/
 .worktrees/

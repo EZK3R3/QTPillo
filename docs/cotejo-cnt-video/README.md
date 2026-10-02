@@ -101,11 +101,14 @@ pooler y `supabase migration list --db-url`.
 | `public.publicar_fuente_normativa(jsonb)` | `pg_proc` (`prosecdef=t`, owner `postgres`) | presente |
 | `public.corpus_cnt_guardia()` | `pg_proc` (`prosecdef=t`, owner `postgres`) | presente |
 
-**Historial de migraciones:** los lotes **126-131 no existen** y no se crean (el alcance se
-resuelve por RPC). El `db push --dry-run` queda **bloqueado por drift preexistente ajeno a
-este CA**: el remoto registra versiones que no están en el directorio local
+**Historial de migraciones:** los lotes **126-131 no existían** al cotejar y no se crean en
+este CA (el alcance se resuelve por RPC); el merge de `development` renumeró después las dos
+migraciones de clips locales a los lotes 127/128. El `db push --dry-run` queda **bloqueado por
+drift preexistente ajeno a este CA**: el remoto registra versiones que no están en el
+directorio local
 (`20261005000200`, `20261006000100`, `20261006000200`, `20261006000300`) y el local tiene
-versiones que no están en el remoto (los clips `20261005100100`..`20261005100700`). No se
+versiones que no están en el remoto (los clips `20261005100100`..`20261005100500` y
+`20261007000100`..`20261007000200`). No se
 repara, no se renumera y no se crea migración alguna en este CA.
 
 ## 5. Tabla de cotejo (10 filas)

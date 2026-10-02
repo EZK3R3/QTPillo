@@ -29,6 +29,15 @@ export class ErrorLectura extends Error {
   }
 }
 
+/** Reportes por lote en «Mis reportes»: los más recientes; «Ver más» pide el lote siguiente. */
+export const TAMANO_LOTE_MIS_REPORTES = 50;
+
+/** Un lote de `v_mis_reportes` y si hay más filas después de él. */
+export interface LoteMisReportes {
+  readonly filas: FilaMisReportes[];
+  readonly hayMas: boolean;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Prefiere la redactada (rostros y placas de terceros difuminados) y, si no, la miniatura. */
@@ -53,14 +62,16 @@ export class ReportesService {
   private readonly supabase = inject(SupabaseService);
 
   /**
-   * Reportes propios, del más reciente al más antiguo. `busqueda` filtra en el servidor por número de expediente
-   * (completo, últimos dígitos o año; saneado en `numero-expediente.ts`) sobre las filas que la RLS ya limita a las mías.
+   * Los `limite` reportes propios más recientes (del más reciente al más antiguo) y si hay más. `busqueda` filtra en el
+   * servidor por número de expediente (completo, últimos dígitos o año; saneado en `numero-expediente.ts`) sobre las
+   * filas que la RLS ya limita a las mías. Pide una fila de más para saber si hay otro lote sin contar en el servidor.
    */
-  async listar(busqueda = ''): Promise<FilaMisReportes[]> {
+  async listar(busqueda = '', limite = TAMANO_LOTE_MIS_REPORTES): Promise<LoteMisReportes> {
     const consulta = aplicarFiltroExpediente(this.supabase.cliente.from('v_mis_reportes').select('*'), filtroBusquedaExpediente(busqueda));
-    const { data, error } = await consulta.order('analisis_creado_en', { ascending: false, nullsFirst: false });
+    const { data, error } = await consulta.order('analisis_creado_en', { ascending: false, nullsFirst: false }).limit(limite + 1);
     if (error) throw new ErrorLectura(`LEC-${error.code || 'RED'}`);
-    return data ?? [];
+    const filas = data ?? [];
+    return { filas: filas.slice(0, limite), hayMas: filas.length > limite };
   }
 
   /**

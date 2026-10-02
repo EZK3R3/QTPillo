@@ -1,9 +1,10 @@
 -- =============================================================================
 -- QTPillo · test 11 · verificacion publica del expediente y acceso a evidencias
--- Cubre E14 (sdd/reto1-bo-base-datos/spec) · valida lotes 18 y 36
+-- Cubre E14 (sdd/reto1-bo-base-datos/spec) · valida lotes 18, 36 y 124
 -- Garantia: verificar_expediente() es ejecutable sin sesion, no expone datos personales
 -- ni el payload de la cadena, minimiza las horas, no es un oraculo de enumeracion, registra
--- cada consulta y sigue funcionando sobre un expediente purgado; la URL firmada de una
+-- cada consulta exitosa, cuenta por minuto las que no encuentran expediente y sigue
+-- funcionando sobre un expediente purgado; la URL firmada de una
 -- evidencia solo puede existir DESPUES del evento de acceso; un original solo lo abren el
 -- pipeline (actor ia) y la administracion con motivo codificado.
 -- =============================================================================
@@ -59,6 +60,9 @@ select set_config('qtpillo.t11_numero',
   (select numero_expediente from public.reportes where id = '11000000-0000-4000-8000-0000000000aa'), false);
 
 -- ── Como anon: la superficie publica ────────────────────────────────────────
+-- La cabeza de la cadena se lee antes: anon no ejecuta verificar_cadena().
+select set_config('qtpillo.t11_cabeza',
+  (select hash_cabeza from public.verificar_cadena('11000000-0000-4000-8000-0000000000aa')), true);
 set local role anon;
 
 select ok(public.verificar_expediente(current_setting('qtpillo.t11_numero')) is not null,
@@ -69,7 +73,7 @@ select is(public.verificar_expediente(current_setting('qtpillo.t11_numero')) -> 
   'publica el genesis de 64 ceros');
 select is(
   public.verificar_expediente(current_setting('qtpillo.t11_numero')) -> 'cadena' ->> 'hash_cabeza',
-  (select hash_cabeza from public.verificar_cadena('11000000-0000-4000-8000-0000000000aa')),
+  current_setting('qtpillo.t11_cabeza'),
   'y la cabeza de la cadena: es el valor que se sella');
 select is(public.verificar_expediente(current_setting('qtpillo.t11_numero')) ->> 'estado', 'en_revision',
   'publica el estado');
@@ -119,11 +123,17 @@ select ok(public.verificar_expediente('') is null, 'una cadena vacia devuelve NU
 
 reset role; set local request.jwt.claims to '';
 
--- Cada consulta publica queda registrada (por eso la funcion es VOLATILE).
+-- Cada consulta publica queda registrada (por eso la funcion es VOLATILE): la que no encuentra
+-- expediente suma en el contador del minuto, la exitosa deja su fila.
 select ok(
-  (select count(*) from public.auditoria_log
-    where accion = 'verify.publico' and actor_tipo = 'anonimo' and resultado = 'denegado') >= 2,
-  'las consultas a numeros inexistentes quedan registradas como denegadas');
+  (select coalesce(sum(total), 0) from public.auditoria_rechazos_agregados
+    where accion = 'verify.publico' and resultado = 'denegado') >= 2,
+  'las consultas a numeros inexistentes suman como denegadas en el contador por minuto');
+select is(
+  (select count(*)::int from public.auditoria_log
+    where accion = 'verify.publico' and resultado = 'denegado'
+      and ocurrido_en >= now()), 0,
+  'y no dejan una fila por llamada en auditoria_log');
 select ok(
   (select count(*) from public.auditoria_log
     where accion = 'verify.publico' and reporte_id = '11000000-0000-4000-8000-0000000000aa' and resultado = 'ok') >= 1,
@@ -179,8 +189,8 @@ select is(
 select is(
   (select count(*)::int from public.custodia_eventos
     where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida'
-      and actor_tipo = 'administrador' and actor_id = '11000000-0000-4000-8000-000000000003'), 2,
-  'los dos accesos de la administracion al original quedan en la cadena');
+      and actor_tipo = 'administrador' and actor_id = '11000000-0000-4000-8000-000000000003'), 1,
+  'los dos accesos identicos de la administracion al original dentro del TTL de la URL dejan un solo evento en la cadena');
 select ok(
   (select bool_and(payload ->> 'motivo_codigo' = 'peritaje_judicial' and not (payload ? 'motivo'))
      from public.custodia_eventos
@@ -195,8 +205,8 @@ select ok(
   'el acceso a la derivada no lleva motivo');
 select is(
   (select count(*)::int from public.auditoria_log
-    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia.url_firmada'), 3,
-  'cada acceso concedido deja su entrada en auditoria_log; los denegados no');
+    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia.url_firmada'), 2,
+  'cada acceso concedido deja su entrada en auditoria_log, una por actor, evidencia y motivo dentro del TTL; los denegados no');
 
 -- El worker accede como actor ia.
 set local role qtpillo_worker;

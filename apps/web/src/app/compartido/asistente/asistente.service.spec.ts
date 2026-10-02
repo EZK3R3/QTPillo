@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
+import { CicloSesionService } from '../clientes/ciclo-sesion';
 import { SUPERFICIE } from '../superficie/superficie-activa';
 import { AsistenteCliente, ErrorTransmision } from './asistente.cliente';
 import type { ConsultaAsistente, EventoAsistente, Llamada, MapaPlacas, RespuestaUi } from './asistente.logica';
@@ -253,6 +254,21 @@ describe('AsistenteService', () => {
     await envio;
     expect(servicio.mensajes()).toEqual([]);
     expect(servicio.vacia()).toBe(true);
+    expect(servicio.estado()).toBe('inactivo');
+    guiones.push(responde(texto('Hola'), fin()));
+    await servicio.enviar('Mi placa XYZ789');
+    expect(consultas.at(-1)?.mensajes).toEqual([{ rol: 'usuario', texto: 'Mi placa [PLACA_1]' }]);
+  });
+
+  it('al cerrarse la sesión o pasar a otra cuenta borra la conversación y el mapa de placas, y corta lo que esté en curso', async () => {
+    guiones.push(responde(texto('Uno'), fin()));
+    await servicio.enviar('Placa DEF456');
+    guiones.push(cuelga(texto('...')));
+    const envio = servicio.enviar('Otra');
+    await vi.waitFor(() => expect(servicio.ocupado()).toBe(true));
+    TestBed.inject(CicloSesionService).notificarCambioDeUsuario();
+    await envio;
+    expect(servicio.mensajes()).toEqual([]);
     expect(servicio.estado()).toBe('inactivo');
     guiones.push(responde(texto('Hola'), fin()));
     await servicio.enviar('Mi placa XYZ789');

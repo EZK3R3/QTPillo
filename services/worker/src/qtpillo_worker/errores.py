@@ -107,6 +107,41 @@ class ErrorClasificado(RuntimeError):
 # Alias semántico usado por la orquestación y por tests del envelope histórico.
 EmbeddingStageError = ErrorClasificado
 
+#: La base rechazó la operación: la corrida ya no es de este worker/intento
+#: (guarda P0001 de latir/completar/reintentar/marcar/liberar).
+CODIGO_POSESION_PERDIDA = "analisis_posesion_perdida"
+#: La corrida superó `WORKER_MAX_RUN_SECONDS`: el latido dejó de renovarse.
+CODIGO_TIEMPO_AGOTADO = "analisis_tiempo_agotado"
+#: El proceso recibió SIGTERM/SIGINT y la corrida se devolvió a la cola.
+CODIGO_APAGADO = "worker_apagado"
+
+
+class CorridaAbortada(RuntimeError):
+    """La corrida en curso debe detenerse en el próximo puerto.
+
+    ``cerrable`` dice si el worker todavía puede cerrarla él mismo:
+
+    - posesión perdida u apagado → ``False``: otro worker la tiene (o ya se
+      liberó); no se persiste nada más ni se llama a ningún cierre;
+    - tiempo agotado → ``True``: se cierra con ``reintentar_analisis``, que aplica
+      el backoff y consume el intento como cualquier fallo transitorio.
+
+    El mensaje es el código: nunca lleva datos del reporte.
+    """
+
+    fase = "persistencia"
+
+    def __init__(self, codigo: str, *, cerrable: bool) -> None:
+        super().__init__(codigo)
+        self.codigo = codigo
+        self.mensaje = codigo
+        self.cerrable = bool(cerrable)
+        self.reintentable = True
+
+
+def posesion_perdida() -> CorridaAbortada:
+    return CorridaAbortada(CODIGO_POSESION_PERDIDA, cerrable=False)
+
 
 def _texto_sql(error: BaseException) -> str:
     diag: Any = getattr(error, "diag", None)
@@ -240,6 +275,40 @@ def sanear_log(texto: object, max_chars: int = 200) -> str:
     return limpio[:max_chars]
 
 
+_PATRONES_TEXTO: tuple[re.Pattern[str], ...] = (
+    re.compile(r"sk-[A-Za-z0-9\-_]{3,}"),
+    re.compile(r"BEGIN [A-Z ]*PRIVATE KEY"),
+    re.compile(r"/(?:home|Users)/[^\s\"']*"),
+    re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),
+    # Placas en cualquier caja (abc123, Abc-12d, ABC 123).
+    re.compile(r"\b[A-Za-z]{3}[\s-]?\d{2}[0-9A-Za-z]\b"),
+    # Documentos con separadores de miles (1.234.567.890, 12.345.678).
+    re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{3}){2,3}(?![\w.])"),
+    re.compile(r"\b\d{6,12}\b"),
+)
+# Teléfonos y documentos con espacios, puntos o guiones (+57 300 123 4567,
+# 604 123 45 67): se oculta el grupo si suma siete o más dígitos; las fechas ISO no.
+_GRUPO_DIGITOS = re.compile(
+    r"(?<![\w.+])(?!\d{4}-\d{2}-\d{2}\b)\+?\(?\d{1,4}\)?(?:[\s.-]\(?\d{1,4}\)?){1,6}(?![\w.])")
+
+
+def _ocultar_grupo(coincidencia: re.Match[str]) -> str:
+    texto = coincidencia.group(0)
+    return "[redactado]" if sum(c.isdigit() for c in texto) >= 7 else texto
+
+
+def sanear_texto(texto: object, max_chars: int = 2000) -> str:
+    """Texto libre apto para persistir: sin secretos, rutas, documentos, correos ni placas.
+
+    Mensajes de cierre y razonamientos del VLM pasan por aquí antes de cruzar la
+    frontera de persistencia; aplica además las reglas de ``sanear_log``.
+    """
+    limpio = _GRUPO_DIGITOS.sub(_ocultar_grupo, str(texto))
+    for patron in _PATRONES_TEXTO:
+        limpio = patron.sub("[redactado]", limpio)
+    return sanear_log(limpio, max_chars)
+
+
 def mensaje_diag(error: BaseException, max_chars: int = 200) -> str:
     """Mensaje primario del diagnóstico SQL, saneado y acotado; ``-`` si no hay.
 
@@ -276,6 +345,11 @@ def describir_error(error: BaseException) -> str:
 
 
 __all__ = [
+    "CODIGO_APAGADO",
+    "CODIGO_POSESION_PERDIDA",
+    "CODIGO_TIEMPO_AGOTADO",
+    "CorridaAbortada",
+    "posesion_perdida",
     "CODIGOS_DETERMINISTICOS",
     "CODIGOS_GUARDA_TRANSITORIOS",
     "CODIGOS_TRANSITORIOS",
@@ -289,6 +363,7 @@ __all__ = [
     "describir_error",
     "mensaje_diag",
     "sanear_log",
+    "sanear_texto",
     "sqlstate_de",
     "traducir_error_sql",
 ]

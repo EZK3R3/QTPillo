@@ -14,9 +14,9 @@ import { IntegracionService, type FilaAuditoriaIntegracion, type FiltroAuditoria
  * Auditoría de integración: solo las acciones `integracion.*` y `mcp.*`, filtrables por cliente, resultado y
  * rango de fechas (hasta 31 días).
  *
- * Privacidad (E6): el SELECT no pide `ip`, `user_agent`, `actor_id` ni `detalle`. Un validador ve únicamente
- * las llamadas en las que él decidió —se filtra por `actor_id = su uid` sin seleccionarlo— y su RLS además
- * solo le muestra filas ligadas a un expediente. La administración ve todas las llamadas de integración.
+ * Privacidad (E6): ni el SELECT ni los filtros usan `ip`, `user_agent`, `actor_id` ni `detalle` (la base solo deja
+ * leer las demás columnas). Qué filas ve cada rol lo decide la RLS: el validador, las llamadas ligadas a un expediente
+ * (las mismas que ve en la actividad del expediente); la administración, todas las llamadas de integración.
  */
 @Component({
   selector: 'qx-auditoria-integracion',
@@ -136,7 +136,7 @@ export class AuditoriaIntegracionComponent {
   protected readonly descripcion = computed(() =>
     this.esAdmin()
       ? 'Todas las llamadas de los sistemas externos, por MCP y por el espejo REST. Sin IP, sin agente y sin el detalle de la llamada.'
-      : 'Las llamadas de integración en las que tú decidiste. Sin IP, sin agente y sin el detalle de la llamada.',
+      : 'Las llamadas de integración ligadas a expedientes, las mismas que ves en la actividad de cada expediente. Sin IP, sin agente y sin el detalle de la llamada.',
   );
 
   constructor() {
@@ -158,8 +158,7 @@ export class AuditoriaIntegracionComponent {
     if (rango) return;
     this.cargando.set(true);
     try {
-      const uid = this.esAdmin() ? null : this.sesion.uid();
-      const { filas, hayMas } = await this.integracion.auditoriaIntegracion(this.filtro(), uid, this.pagina());
+      const { filas, hayMas } = await this.integracion.auditoriaIntegracion(this.filtro(), this.pagina());
       this.filas.set(filas);
       this.hayMas.set(hayMas);
       this.error.set('');

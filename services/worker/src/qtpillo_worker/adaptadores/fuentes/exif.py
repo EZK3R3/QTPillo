@@ -34,8 +34,8 @@ def extraer_exif_saneado(
     nunca se confunden con ausencia neutral de EXIF.
     """
     try:
-        from PIL import Image
         from PIL.ExifTags import TAGS, GPSTAGS
+        from neuralmask.imagen_segura import abrir_imagen
     except ImportError:
         # Dependencia ausente: fallo operativo, no EXIF ausente.
         return HechosExif(
@@ -52,8 +52,10 @@ def extraer_exif_saneado(
         )
     
     try:
-        img = Image.open(__import__("io").BytesIO(imagen_bytes))
-        exif_data = img._getexif()
+        # Formatos admitidos y techo de píxeles: un PSD/J2K declarado como JPEG
+        # se rechaza en la identificación, sin decodificar (estado_fuente=fallida).
+        with abrir_imagen(imagen_bytes) as img:
+            exif_data = img._getexif()
         
         if not exif_data:
             return HechosExif(

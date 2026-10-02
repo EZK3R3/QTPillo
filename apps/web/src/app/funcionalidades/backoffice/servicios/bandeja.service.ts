@@ -1,8 +1,9 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import type { Database } from '@contratos/generated/database.types';
 import type { DecisionUmbral } from '@contratos/generated/ts/score_card.v3';
 
-import { SupabaseService } from '../../../compartido/clientes/supabase.service';
+import { CicloSesionService } from '../../../compartido/clientes/ciclo-sesion';
+import { SupabaseService, type ClienteSupabase } from '../../../compartido/clientes/supabase.service';
 import type { EstadoReporte } from '../../../compartido/ui/estados';
 import { aplicarFiltroExpediente, filtroBusquedaExpediente, normalizarBusqueda } from '../../../compartido/ui/numero-expediente';
 
@@ -49,10 +50,45 @@ export interface ConsultaBandeja {
   readonly pagina: number;
 }
 
+/** Fila de `public.conteos_bandeja()`: `total` es `bigint` (PostgREST lo entrega como número o, si no cabe, texto). */
+export interface FilaConteoBandeja {
+  readonly estado: EstadoReporte;
+  readonly total: number | string;
+}
+
+/** SQLSTATE de PostgREST para una función que no está en su caché de esquema. */
+const FUNCION_INEXISTENTE = 'PGRST202';
+
+interface RespuestaConteos {
+  readonly data: FilaConteoBandeja[] | null;
+  readonly error: { readonly code?: string; readonly message?: string } | null;
+}
+
+/**
+ * Llamada a `rpc('conteos_bandeja')` sin argumentos. Punto único de cambio: `database.types.ts` aún no declara la
+ * función, así que la firma se fija aquí; cuando los tipos se regeneren, basta con `cliente.rpc('conteos_bandeja')`.
+ */
+export function llamarConteosBandeja(cliente: Pick<ClienteSupabase, 'rpc'>): PromiseLike<RespuestaConteos> {
+  const rpc = cliente.rpc as unknown as (funcion: 'conteos_bandeja') => PromiseLike<RespuestaConteos>;
+  return rpc.call(cliente, 'conteos_bandeja');
+}
+
+/** Filas de `conteos_bandeja()` → conteo por estado de la bandeja (0 para un estado ausente o un total ilegible). */
+export function conteosDesdeFilas(filas: readonly FilaConteoBandeja[]): Partial<Record<EstadoReporte, number>> {
+  const porEstado = new Map(filas.map((f) => [f.estado, Number(f.total)] as const));
+  return Object.fromEntries(
+    ESTADOS_BANDEJA.map((estado) => {
+      const total = porEstado.get(estado);
+      return [estado, total !== undefined && Number.isFinite(total) && total >= 0 ? total : 0] as const;
+    }),
+  );
+}
+
 /**
  * Lecturas de la bandeja con el JWT del validador (RLS `reportes_select_backoffice`). El score
  * vive en `antifraude.scores` y se une en el cliente (PostgREST no embebe entre esquemas).
- * El filtro, la búsqueda, la página y la selección viven aquí para sobrevivir a la navegación.
+ * El filtro, la búsqueda, la página y la selección viven aquí para sobrevivir a la navegación, y vuelven a su valor
+ * inicial al cerrarse la sesión o pasar a otra cuenta (`CicloSesionService`).
  */
 @Injectable({ providedIn: 'root' })
 export class BandejaService {
@@ -64,7 +100,34 @@ export class BandejaService {
   readonly seleccionId = signal<string | null>(null);
   readonly seleccionIndice = signal(0);
 
+  constructor() {
+    const retirar = inject(CicloSesionService).alCambiarDeUsuario(() => this.reiniciar());
+    inject(DestroyRef).onDestroy(retirar);
+  }
+
+  /** Filtro, búsqueda, página y selección iniciales (la bandeja de la próxima persona empieza de cero). */
+  reiniciar(): void {
+    this.filtroEstado.set('en_revision');
+    this.busqueda.set('');
+    this.pagina.set(0);
+    this.seleccionId.set(null);
+    this.seleccionIndice.set(0);
+  }
+
+  /**
+   * Conteos por estado de los filtros con una sola llamada a `conteos_bandeja()` (nueve filas `{estado, total}`, el
+   * mismo universo que los nueve `count: 'exact'`; 42501 `bandeja_no_autorizada:` sin rol de validación). Mientras la
+   * función no exista en la base (PostgREST responde `PGRST202`), cae a los nueve conteos por estado.
+   */
   async conteos(): Promise<Partial<Record<EstadoReporte, number>>> {
+    const { data, error } = await llamarConteosBandeja(this.supabase.cliente);
+    if (!error) return conteosDesdeFilas(data ?? []);
+    if (error.code !== FUNCION_INEXISTENTE) throw error;
+    return this.conteosPorEstado();
+  }
+
+  /** Respaldo: un `count: 'exact'` por estado (solo mientras la base no tenga `conteos_bandeja()`). */
+  private async conteosPorEstado(): Promise<Partial<Record<EstadoReporte, number>>> {
     const cliente = this.supabase.cliente;
     const pares = await Promise.all(
       ESTADOS_BANDEJA.map(async (estado) => {

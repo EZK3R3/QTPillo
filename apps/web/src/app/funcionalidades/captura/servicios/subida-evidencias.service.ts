@@ -27,12 +27,24 @@ export function esObjetoExistente(error: ErrorStorage | null | undefined): boole
   );
 }
 
+/** Ventana del cupo de subidas de Storage (originales por hora): la espera tras un rechazo por RLS. */
+export const VENTANA_CUPO_STORAGE_MIN = 60;
+
+/**
+ * Error de Storage → tipo de la cola. Un JWT ausente, vencido o inválido (401, `jwt`, `unauthorized`) es `sesion`
+ * (se reintenta con backoff tras refrescar). Un 403 de la RLS del bucket (`new row violates row-level security`) es
+ * el cupo de originales por hora (o una ruta que no es de la sesión, que la cola ya separa antes de subir): `limite`
+ * con la espera de la ventana, sin backoff corto, así un cupo agotado no provoca una tormenta de reintentos.
+ */
 export function clasificarErrorStorage(error: unknown): ErrorIngesta {
   const e = (error ?? {}) as ErrorStorage;
   const estado = e.status ?? (Number.parseInt(e.statusCode ?? '', 10) || undefined);
   const mensaje = e.message ?? '';
-  if (estado === 401 || estado === 403 || /row-level security|unauthorized|jwt/i.test(mensaje)) {
+  if (estado === 401 || /unauthorized|jwt/i.test(mensaje)) {
     return new ErrorIngesta('sesion', `STO${estado ?? ''}`, error);
+  }
+  if (estado === 403 || /row-level security/i.test(mensaje)) {
+    return new ErrorIngesta('limite', `STO${estado ?? ''}`, error, { ventana_minutos: VENTANA_CUPO_STORAGE_MIN });
   }
   if (estado === 413 || estado === 415 || /mime|payload too large|exceeded the maximum/i.test(mensaje)) {
     return new ErrorIngesta('validacion', `STO${estado ?? ''}`, error);

@@ -414,12 +414,22 @@ class TestRedEnProcesoHijo(unittest.TestCase):
         self.assertEqual(respuesta["codigo"], "SALIDA_INVALIDA")
 
 
+def _imagen_real(ancho, alto):
+    """PNG real (la detección decodifica con Pillow, que el workspace instala)."""
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (ancho, alto)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 class TestDeteccionViaFrontera(unittest.TestCase):
     def test_runtime_caido_modelo_no_disponible_rapido(self):
         import time
 
         import neuralmask.deteccion as det
-        from neuralmask.redaccion import codificar_fixture
 
         anterior = dict(os.environ)
         rutas = []
@@ -439,7 +449,7 @@ class TestDeteccionViaFrontera(unittest.TestCase):
             os.environ["NEURALMASK_EGOBLUR_MANIFIESTO"] = ruta_manifiesto
             os.environ.pop("EGOBLUR_RUNTIME_DIR", None)
             os.environ.pop("EGOBLUR_RUNTIME_PYTHON", None)
-            fixture = codificar_fixture(16, 12, bytes(16 * 12 * 3))
+            fixture = _imagen_real(16, 12)
             inicio = time.perf_counter()
             with self.assertRaises(det.NeuralMaskError) as ctx:
                 det.detectar(fixture, ref_ejecucion="ref-frontera-caida")
@@ -457,7 +467,6 @@ class TestDeteccionViaFrontera(unittest.TestCase):
 
     def test_texto_placa_simulado_rechazado(self):
         import neuralmask.deteccion as det
-        from neuralmask.redaccion import codificar_fixture
 
         real = det._ejecutar_modelos
         # Simula una frontera que deja pasar texto: el validador la cierra.
@@ -480,7 +489,7 @@ class TestDeteccionViaFrontera(unittest.TestCase):
             os.environ["NEURALMASK_EGOBLUR_ROSTRO_JIT"] = rutas[0]
             os.environ["NEURALMASK_EGOBLUR_PLACA_JIT"] = rutas[1]
             os.environ["NEURALMASK_EGOBLUR_MANIFIESTO"] = ruta_manifiesto
-            fixture = codificar_fixture(16, 12, bytes(16 * 12 * 3))
+            fixture = _imagen_real(16, 12)
             with self.assertRaises(det.NeuralMaskError) as ctx:
                 det.detectar(fixture, ref_ejecucion="ref-texto")
             self.assertEqual(ctx.exception.codigo, "SALIDA_INVALIDA")

@@ -23,7 +23,7 @@ select has_schema('extensions', 'existe el esquema extensions');
 select hasnt_schema('pgmq',
   'NO existe esquema de mensajeria: la cola del worker es la propia tabla public.analisis');
 
--- ── Las 68 tablas ───────────────────────────────────────────────────────────
+-- ── Las 73 tablas ───────────────────────────────────────────────────────────
 select has_table('public', t, 'tabla public.' || t || ' existe')
   from unnest(array[
     'perfiles','avisos_legales','infracciones','infraccion_literales','parametros_anuales',
@@ -37,7 +37,9 @@ select has_table('public', t, 'tabla public.' || t || ' existe')
     'dataset_proveedores_aceptacion','cache_ia_generada',
     'evaluaciones_corridas','evaluacion_resultados',
     'mcp_oauth_clientes','mcp_oauth_grants','mcp_oauth_codigos','mcp_oauth_tokens','mcp_confirmaciones_decision',
-    'estadisticas_publicas_instantaneas','eventos_uso','territorios','fuentes_geograficas']) as t;
+    'estadisticas_publicas_instantaneas','eventos_uso','territorios','fuentes_geograficas',
+    'auditoria_rechazos_agregados','storage_purgas_huerfanos','avisos_salientes','avisos_intentos',
+    'avisos_intervenciones_manuales']) as t;
 
 select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
   from unnest(array[
@@ -45,8 +47,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 63,
-  'public tiene exactamente 63 tablas (el lote 116 sumo avisos_salientes y avisos_intentos; el lote 118, avisos_intervenciones_manuales; el lote 120, reportes_clips)');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 67,
+  'public tiene exactamente 67 tablas (el lote 116 sumo avisos_salientes y avisos_intentos; el lote 118, avisos_intervenciones_manuales; el lote 120, reportes_clips; el lote 124, auditoria_rechazos_agregados y storage_purgas_huerfanos; el lote 127, clips_fotogramas; el lote 128, clips_videos_temporales)');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -224,7 +226,10 @@ select has_function('public', f, 'funcion public.' || f || ' existe')
     'estadisticas_cifra','retencion_eventos_uso','territorios_validar_jerarquia','supresion_k',
     'mapa_territorial_parametros','mapa_territorial_universo','mapa_territorial_celdas',
     'mapa_territorial_publicacion','territorios_geojson','mapa_territorial_reportes',
-    'detalle_territorial_reportes']) as f;
+    'detalle_territorial_reportes','purgar_rechazos_agregados','storage_cuota_originales_disponible',
+    'purgar_huerfanos_storage','auditar_escritura_administracion','purgar_mcp_vencidos',
+    'conteos_bandeja','analisis_exigir_posesion','liberar_analisis','storage_objeto_vigente',
+    'url_codificar_segmento']) as f;
 
 select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
   from unnest(array[
@@ -233,13 +238,14 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
     'scores_emitir_custodia','scores_fijar_vigente','perfiles_ejecucion_coherente',
     'perfiles_ejecucion_modelos','embeddings_dimension_valida','publicar_perfil',
     'perfil_por_id','crear_borrador_perfil','politica_senal_perfil','proyeccion_modelos_perfil',
-    'reconciliar_senales_score']) as f;
+    'reconciliar_senales_score','senal_referenciada_por_perfil_publicado',
+    'senales_catalogo_publicada_inmutable']) as f;
 
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 239,
-  'hay exactamente 239 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, el 102 declarar_origen_analisis y analisis_origen_inmutable, el 108 antifraude.recaptura_confirmada, y el 111 territorios_validar_jerarquia, supresion_k, las internas mapa_territorial_parametros, mapa_territorial_universo, mapa_territorial_celdas y mapa_territorial_publicacion, y las RPC territorios_geojson, mapa_territorial_reportes y detalle_territorial_reportes, el 113 antifraude.reconciliar_senales_score, el 114 metricas_guardas, metricas_universo, metricas_evaluacion_continua y metricas_impacto, el 116 crear_aviso, registrar_intento y marcar_resultado, el 118 causa_visible_desde, registrar_intervencion_manual, registrar_evento_masivo, historial_aviso y estadisticas_avisos, y el 121/123 crear_reporte_clip, constancia_clip y registrar_constancia_clip');
+    where n.nspname in ('public','antifraude')), 255,
+  'hay exactamente 255 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, el 102 declarar_origen_analisis y analisis_origen_inmutable, el 108 antifraude.recaptura_confirmada, y el 111 territorios_validar_jerarquia, supresion_k, las internas mapa_territorial_parametros, mapa_territorial_universo, mapa_territorial_celdas y mapa_territorial_publicacion, y las RPC territorios_geojson, mapa_territorial_reportes y detalle_territorial_reportes, el 113 antifraude.reconciliar_senales_score, el 114 metricas_guardas, metricas_universo, metricas_evaluacion_continua y metricas_impacto, el 116 crear_aviso, registrar_intento y marcar_resultado, el 118 causa_visible_desde, registrar_intervencion_manual, registrar_evento_masivo, historial_aviso y estadisticas_avisos, el 121/123 crear_reporte_clip, constancia_clip y registrar_constancia_clip, el 124 purgar_rechazos_agregados, storage_cuota_originales_disponible, storage_objeto_vigente, url_codificar_segmento, purgar_huerfanos_storage, auditar_escritura_administracion, purgar_mcp_vencidos, conteos_bandeja, antifraude.senal_referenciada_por_perfil_publicado y antifraude.senales_catalogo_publicada_inmutable, el 124 (clips) registrar_acceso_fotograma_clip, solicitar_video_temporal y url_video_temporal, el 125 analisis_exigir_posesion y liberar_analisis, y el 126 registrar_decision_mcp_confirmada');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

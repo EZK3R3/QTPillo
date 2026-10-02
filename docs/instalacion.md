@@ -463,6 +463,13 @@ La plantilla es `.env.example` en la raíz. Las variables de la API viven en `.e
 | `QTPILLO_VOZ_HABILITADA`, `QTPILLO_VOZ_MODELO` | API: voz de QTPillo (`/v1/voz`, DA-74) | `1`; en local `services/api/modelos/voz/es_ES-carlfm-x_low.onnx` (relativa a la raíz desde la que corre uvicorn). Sin el archivo la API arranca y la voz queda no disponible |
 | `QTPILLO_VOZ_HILOS`, `QTPILLO_VOZ_CONCURRENCIA`, `QTPILLO_VOZ_EN_ESPERA`, `QTPILLO_VOZ_EN_CURSO_POR_IDENTIDAD`, `QTPILLO_VOZ_ESPERA_SEGUNDOS` | API: núcleos y cola de la voz | `2`, `1` (hilos × concurrencia ≤ 2), `4`, `2`, `8` |
 | `QTPILLO_VOZ_MAX_CARACTERES`, `QTPILLO_VOZ_MAX_NORMALIZADOS`, `QTPILLO_VOZ_MAX_FRASES`, `QTPILLO_VOZ_CARACTERES_POR_VENTANA`, `QTPILLO_VOZ_VENTANA_SEGUNDOS`, `QTPILLO_VOZ_CARACTERES_POR_MINUTO` | API: topes y límites por costo de la voz | `300`, `600`, `6`, `15000`, `600`, `6000` |
+| `QTPILLO_API_ORIGINALES_POR_HORA`, `QTPILLO_API_ORIGINALES_POR_HORA_IP`, `QTPILLO_API_ORIGINALES_GLOBAL_POR_MINUTO` | API: subida de originales por sesión y hora, por dirección y hora y por minuto en el proceso (429 `limite_originales`, DA-83) | `30`, `120`, `300` |
+| `QTPILLO_API_VERIFICACION_POR_MINUTO`, `QTPILLO_API_VERIFICACION_GLOBAL_POR_MINUTO`, `QTPILLO_API_VERIFICACION_CACHE_SEGUNDOS` | API: verificación pública por dirección y por minuto en el proceso (429 `limite_verificacion`) y caché por expediente | `30`, `600`, `30` (`0` apaga la caché) |
+| `QTPILLO_API_RECHAZOS_POR_VENTANA`, `QTPILLO_API_RECHAZOS_VENTANA_SEGUNDOS`, `QTPILLO_API_RECHAZOS_AUDITADOS_POR_MINUTO` | API: credenciales rechazadas en `/v1/integracion/*` por dirección antes del 429 `limite_llamadas`, su ventana y las filas de rechazo auditadas por minuto (el resto se audita agregado, DA-83) | `20`, `60`, `600` |
+| `QTPILLO_DB_POOL_MINIMO`, `QTPILLO_DB_POOL_MAXIMO`, `QTPILLO_DB_POOL_EN_ESPERA`, `QTPILLO_DB_POOL_ESPERA_SEGUNDOS`, `QTPILLO_DB_CONNECT_TIMEOUT_SEGUNDOS`, `QTPILLO_DB_STATEMENT_TIMEOUT_MS` | API y MCP: pool de conexiones `qtpillo_api` (pooler de sesión: cada conexión del pool ocupa una del servidor). Sin conexión libre en el plazo, o con la espera llena, la llamada falla al instante con `base_datos_no_disponible` | `1`, `5`, `20`, `5`, `5`, `10000` (rangos 0..20, 1..50, 0..1000, 1..60, 1..60, 100..120000) |
+| `FORWARDED_ALLOW_IPS` | API y MCP: proxies de los que uvicorn acepta `X-Forwarded-For` y `X-Forwarded-Proto` (IPs o redes; `*` nunca). Límites por dirección y auditoría usan la última entrada que agrega el proxy | `10.0.1.0/24` en las imágenes (red `dokploy-network` de Traefik) |
+
+Los límites por dirección y por proceso viven en la memoria de cada proceso: con una réplica son exactos y con N réplicas el tope efectivo es N veces el configurado ([infra/despliegue](../infra/despliegue/README.md), «Escalar la API y el MCP»).
 
 ### 7.2 Arranque de la API
 
@@ -542,14 +549,20 @@ Normativa, herramientas, errores y conexión de Innti/SSDD/Dei en [`services/mcp
 | `QTPILLO_MCP_PUBLIC_URL` | canal OpenCode (OAuth): URL base HTTPS del MCP; define el issuer y las URLs de metadata (`/.well-known/*`), `/oauth/authorize`, `/oauth/token`… Sin query ni fragment; loopback solo en desarrollo |
 | `QTPILLO_MCP_BACKOFFICE_URL` | canal OpenCode: origen HTTPS del backoffice al que el navegador navega para `/autorizar-mcp` y `/confirmar-decision` |
 | `QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS`, `QTPILLO_MCP_OAUTH_REFRESH_TTL_SEGUNDOS`, `QTPILLO_MCP_OAUTH_CODIGO_TTL_SEGUNDOS`, `QTPILLO_MCP_CONFIRMACION_TTL_SEGUNDOS` | TTL del canal OpenCode: `300`, `28800`, `120` y `600` (rangos 60..900, 900..86400, 30..300, 60..1800) |
+| `QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS` | canal OpenCode: orígenes `https://` exactos a los que el registro dinámico admite redirigir, además del loopback (`127.0.0.1`, `localhost`, `[::1]`, cualquier puerto); vacía = solo loopback (DA-85) |
+| `QTPILLO_MCP_OAUTH_ANONIMAS_POR_MINUTO` | `POST /oauth/register` y `GET /oauth/authorize` por dirección y minuto; defecto `30` |
+| `QTPILLO_MCP_HOSTS_PERMITIDOS` | valores de `Host` admitidos en las rutas MCP (coma; `host:*` = cualquier puerto; otro → 421); vacía = el host de `QTPILLO_MCP_PUBLIC_URL` más loopback. Un despliegue HTTP sin `QTPILLO_MCP_PUBLIC_URL` fuera de loopback la necesita |
+| `QTPILLO_MCP_MAX_CUERPO_BYTES` | tope del cuerpo de una petición MCP (más → 413); defecto `65536` (rango 1024..1048576) |
+| `QTPILLO_MCP_RECHAZOS_POR_VENTANA`, `QTPILLO_MCP_RECHAZOS_VENTANA_SEGUNDOS`, `QTPILLO_MCP_RECHAZOS_AUDITADOS_POR_MINUTO` | credenciales rechazadas por dirección antes del 429 `limite_llamadas` en `/mcp`, `/mcp/opencode` y `POST /oauth/token`, su ventana y las filas de rechazo auditadas por minuto (DA-83); defectos `20`, `60`, `600` |
+| `QTPILLO_DB_*`, `FORWARDED_ALLOW_IPS` | las mismas de la API (§7.1); `FORWARDED_ALLOW_IPS` vacía = `10.0.1.0/24` |
 
-**OpenCode (OAuth 2.1).** Con `QTPILLO_MCP_PUBLIC_URL` y `QTPILLO_MCP_BACKOFFICE_URL` definidas, el servidor HTTP sirve además `/mcp/opencode`; sin ellas solo sirve el canal legado. Publicar siempre detrás de un proxy TLS 1.2+: el recurso y el authorization server comparten el mismo origen HTTPS, y la URL del backoffice debe estar en la allowlist CORS del MCP. Roles y scopes no cambian: la api key sigue en `X-Qtpillo-Integracion-Key` y el JWT de Supabase solo se usa al aprobar en el navegador y se descarta. Para **revocar** una conexión: `opencode mcp logout qtpillo` (o `POST /oauth/revoke`) invalida grant y tokens; **rollback** completo: retirar las dos variables (el canal desaparece) o revertir la migración 95, sin borrar decisiones ni custodia ya emitidas. Diagnóstico: `GET /salud` (canal `opencode`) y el estado en `opencode mcp list`; ante `confirmacion_requerida`, abrir `/confirmar-decision`; ante `validador_invalido`, revisar el rol vigente de la cuenta.
+**OpenCode (OAuth 2.1).** Con `QTPILLO_MCP_PUBLIC_URL` y `QTPILLO_MCP_BACKOFFICE_URL` definidas, el servidor HTTP sirve además `/mcp/opencode`; sin ellas solo sirve el canal legado. Publicar siempre detrás de un proxy TLS 1.2+: el recurso y el authorization server comparten el mismo origen HTTPS, y la URL del backoffice debe estar en la allowlist CORS del MCP. Roles y scopes no cambian: la api key sigue en `X-Qtpillo-Integracion-Key` y el JWT de Supabase solo se usa al aprobar en el navegador y se descarta. Para **revocar** una conexión: `opencode mcp logout qtpillo` (o `POST /oauth/revoke`) invalida grant y tokens; **rollback** completo: retirar las dos variables (el canal desaparece) o revertir la migración 95, sin borrar decisiones ni custodia ya emitidas. Diagnóstico: `GET /salud` (solo dice si el proceso responde) y el estado en `opencode mcp list`; ante `confirmacion_requerida`, abrir `/confirmar-decision`; ante `validador_invalido`, revisar el rol vigente de la cuenta.
 
 ```bash
 set -a; . ./.env.api.local; . ./.env.supabase-runtime.local; set +a
 QTPILLO_MCP_TRANSPORTE=stdio QTPILLO_MCP_API_KEY=<clave> python -m uv run --frozen python -m qtpillo_mcp   # stdio
 QTPILLO_MCP_TRANSPORTE=http python -m uv run --frozen python -m qtpillo_mcp                                   # http
-curl http://127.0.0.1:8100/salud        # {estado, version, transporte, fastmcp}
+curl http://127.0.0.1:8100/salud        # {"estado":"ok"} (sin versiones ni transporte)
 ```
 
 Salida `2`: configuración inválida (el mensaje nombra la variable, nunca su valor); `3`: la api key de stdio no autentica. Pruebas: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/mcp/tests -q` (dentro de `pnpm verify`). Humo sin interfaz con el Inspector: `npx @modelcontextprotocol/inspector --cli <ruta a .venv/Scripts/python.exe> -m qtpillo_mcp --method tools/list` con las variables de stdio en el entorno.
@@ -577,3 +590,22 @@ Salida `0`: todo cumple; `1`: algún paso no cumple; `2`: configuración inváli
 ## 10. Despliegue de producción
 
 La web (portal y backoffice), la API, el MCP y el worker corren en un VPS con Dokploy, construidos desde la rama `development` con las imágenes de [`infra/contenedores`](../infra/contenedores/README.md): `https://app.qtpillo.com` (portal), `https://backoffice.qtpillo.com`, `https://api.qtpillo.com` y `https://mcp.qtpillo.com`. La base sigue en el proyecto de Supabase del reto (§4). Dominios, configuración por app, montajes, modelos del worker, Auth, operación y verificación están en [`infra/despliegue`](../infra/despliegue/README.md).
+
+### 10.1 Variables de protección y parada por app
+
+Los valores por defecto sirven para una réplica de cada app en el VPS de 4 vCPU; solo se ponen en Dokploy los que cambian. Recursos por app, respaldos, monitoreo, panel y protección de la rama, en [`infra/despliegue`](../infra/despliegue/README.md), «Endurecimiento y escalado».
+
+| app | variables | producción |
+|---|---|---|
+| `api` | `QTPILLO_API_ORIGINALES_*`, `QTPILLO_API_VERIFICACION_*`, `QTPILLO_API_RECHAZOS_*`, `QTPILLO_DB_*` (§7.1) | defectos; `FORWARDED_ALLOW_IPS=10.0.1.0/24` viene en la imagen |
+| `mcp` | `QTPILLO_MCP_HOSTS_PERMITIDOS`, `QTPILLO_MCP_MAX_CUERPO_BYTES`, `QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS`, `QTPILLO_MCP_OAUTH_ANONIMAS_POR_MINUTO`, `QTPILLO_MCP_RECHAZOS_*`, `QTPILLO_DB_*` (§8) | defectos: con `QTPILLO_MCP_PUBLIC_URL=https://mcp.qtpillo.com`, los `Host` admitidos son ese host y loopback, y las redirecciones de OAuth solo loopback (OpenCode). `FORWARDED_ALLOW_IPS=10.0.1.0/24` viene en la imagen |
+| `worker` | `WORKER_SHUTDOWN_GRACE_S`, `WORKER_HEALTH_FILE`, `WORKER_MAX_RUN_SECONDS`, `CATNET_NUM_THREADS` | la imagen trae `WORKER_SHUTDOWN_GRACE_S=5` y `WORKER_HEALTH_FILE=/tmp/qtpillo-worker.latido` (HEALTHCHECK: archivo con más de 180 s → `unhealthy`); `CATNET_NUM_THREADS=2`. `StopGracePeriod` del servicio ≥ `WORKER_SHUTDOWN_GRACE_S` + 10 s: con el valor por defecto bastan los 10 s de Swarm; si se sube el margen, se sube también `StopGracePeriod` en la configuración de Swarm de la app |
+
+### 10.2 Orden de despliegue: la base antes que el código
+
+Cuando un lote cambia la firma o el contrato de una función que el código nuevo llama, el lote se aplica al remoto (§4 y §4.1: arnés en los dos órdenes, `--dry-run`, `db push`, comprobaciones posteriores y `supabase gen types … --linked`) **antes** de desplegar ese código desde `development`. Los lotes 115 a 117 siguen ese orden:
+
+1. Push de `20261006000100_124_endurecimiento_seguridad`, `20261006000200_125_cola_posesion_y_limites` y `20261006000300_126_mcp_confirmacion_atomica` juntos (DA-02). Cada lote fija `lock_timeout` de 10 s: si un candado ocupado lo aborta, se reintenta en un momento de menos tráfico.
+2. Regenerar `database.types.ts` (trae `conteos_bandeja`) y desplegar el código: worker, MCP, API y web.
+
+Entre los dos pasos, el código anterior sigue funcionando con estas excepciones, que duran lo que tarda el despliegue: el worker anterior llama a la cola sin `p_worker_id` ni `p_intento` y conserva su comportamiento; el MCP anterior llama a `mcp_oauth_rotar_refresh` con la firma retirada, así que un refresh de OpenCode falla y la persona vuelve a autorizar, y sus decisiones con confirmación quedan bloqueadas (fallo cerrado); la consola de integración anterior filtra `auditoria_log` por `actor_id`, columna que `authenticated` ya no lee, y su listado falla hasta desplegar la web. Al revés (código nuevo sobre la base anterior), el worker llamaría a `liberar_analisis` y a la cola con parámetros que no existen y el MCP no podría rotar refresh.

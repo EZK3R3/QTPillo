@@ -1,6 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { DestroyRef, Injectable, inject } from '@angular/core';
 import type { Database } from '@contratos/generated/database.types';
 
+import { CicloSesionService } from '../../../compartido/clientes/ciclo-sesion';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { sha256Hex } from './hash.service';
 
@@ -13,6 +14,8 @@ export interface ConsentimientoGuardado {
   readonly sha256: string;
   readonly version: string;
   readonly aceptado_en: string;
+  /** Sesión que aceptó: el consentimiento es personal y no vale para otra persona en el mismo dispositivo. */
+  readonly uid: string;
 }
 
 export const CLAVE_CONSENTIMIENTO = 'qtpillo.consentimiento';
@@ -39,25 +42,42 @@ export async function avisoIntegro(aviso: Pick<FilaAviso, 'contenido_md' | 'sha2
   return !!aviso.sha256 && (await sha256Hex(aviso.contenido_md)) === aviso.sha256;
 }
 
-function leerGuardado(): ConsentimientoGuardado | null {
+/** El registro guardado si es de `uid`; uno de otra sesión, o sin sesión (formato anterior), no cuenta. */
+function leerGuardado(uid: string | null): ConsentimientoGuardado | null {
+  if (!uid) return null;
   try {
     const crudo = localStorage.getItem(CLAVE_CONSENTIMIENTO);
     if (!crudo) return null;
     const v = JSON.parse(crudo) as Partial<ConsentimientoGuardado>;
-    return v.aviso_legal_id && v.sha256 && v.version && v.aceptado_en ? (v as ConsentimientoGuardado) : null;
+    return v.aviso_legal_id && v.sha256 && v.version && v.aceptado_en && v.uid === uid ? (v as ConsentimientoGuardado) : null;
   } catch {
     return null;
   }
 }
 
+function borrarGuardado(): void {
+  try {
+    localStorage.removeItem(CLAVE_CONSENTIMIENTO);
+  } catch {
+    /* almacenamiento bloqueado: no hay nada que borrar */
+  }
+}
+
 /**
  * Consentimiento (Ley 1581/2012): aviso vigente (legible también sin sesión), verificación de su
- * huella en el cliente y registro local de la aceptación. Se pide una vez por versión: si cambia
- * el aviso vigente, `estaAceptado` deja de ser cierto y la PWA vuelve a pedirlo.
+ * huella en el cliente y registro local de la aceptación. Se pide una vez por versión y por sesión: el registro lleva
+ * el uid que aceptó, así otra persona en el mismo dispositivo (otra sesión) vuelve a ver el aviso; si cambia el aviso
+ * vigente, `estaAceptado` deja de ser cierto y la PWA vuelve a pedirlo. Al cerrarse la sesión o pasar a otra cuenta
+ * (`CicloSesionService`) el registro se borra.
  */
 @Injectable({ providedIn: 'root' })
 export class ConsentimientoService {
   private readonly supabase = inject(SupabaseService);
+
+  constructor() {
+    const retirar = inject(CicloSesionService).alCambiarDeUsuario(borrarGuardado);
+    inject(DestroyRef).onDestroy(retirar);
+  }
 
   async cargarVigente(): Promise<AvisoLegal> {
     let respuesta;
@@ -79,21 +99,23 @@ export class ConsentimientoService {
     return { id: data.id, version: data.version, titulo: data.titulo, contenido_md: data.contenido_md, sha256: data.sha256 };
   }
 
-  guardado(): ConsentimientoGuardado | null {
-    return leerGuardado();
+  /** La aceptación guardada por la sesión `uid`, o `null` (ninguna, de otra sesión o sin sesión). */
+  guardado(uid: string | null): ConsentimientoGuardado | null {
+    return leerGuardado(uid);
   }
 
-  estaAceptado(aviso: Pick<AvisoLegal, 'id' | 'sha256'>): boolean {
-    const g = leerGuardado();
+  estaAceptado(aviso: Pick<AvisoLegal, 'id' | 'sha256'>, uid: string | null): boolean {
+    const g = leerGuardado(uid);
     return !!g && g.aviso_legal_id === aviso.id && g.sha256 === aviso.sha256;
   }
 
-  aceptar(aviso: AvisoLegal): ConsentimientoGuardado {
+  aceptar(aviso: AvisoLegal, uid: string): ConsentimientoGuardado {
     const registro: ConsentimientoGuardado = {
       aviso_legal_id: aviso.id,
       sha256: aviso.sha256,
       version: aviso.version,
       aceptado_en: new Date().toISOString(),
+      uid,
     };
     try {
       localStorage.setItem(CLAVE_CONSENTIMIENTO, JSON.stringify(registro));

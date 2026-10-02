@@ -449,7 +449,11 @@ select is(
 -- =============================================================================
 -- 7. La ingesta del autor sigue funcionando
 -- =============================================================================
--- E1.2: crear_reporte
+-- E1.2: crear_reporte, con el original ya subido por el autor y su tamano
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('evidencias-originales',
+        '25000000-0000-4000-8000-000000000001/25000000-0000-4000-8000-0000000000a2/25000000-0000-4000-8000-0000000000e6.jpg',
+        '25000000-0000-4000-8000-000000000001', '{"size": 500000}');
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"25000000-0000-4000-8000-000000000001","role":"authenticated"}';
 select lives_ok($$

@@ -197,8 +197,10 @@ class RepositorioNeuroCNTPostgres:
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
             return self._connect
-        import psycopg
-        return psycopg.connect
+        # connect_timeout acotado: un host que no responde no bloquea la corrida.
+        from ..postgres import conectar_psycopg
+
+        return conectar_psycopg()
 
     # --- cola ---------------------------------------------------------------
     def registrar(

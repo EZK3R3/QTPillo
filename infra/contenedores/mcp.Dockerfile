@@ -5,10 +5,13 @@
 
 FROM python:3.13-slim-bookworm
 COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
+# FORWARDED_ALLOW_IPS: solo Traefik (red overlay dokploy-network, 10.0.1.0/24) puede fijar la IP del cliente con
+# X-Forwarded-For; es la IP de la auditoría y del límite por IP. Otra red de proxy se declara en el despliegue.
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv PATH=/app/.venv/bin:$PATH \
-    QTPILLO_MCP_TRANSPORTE=http QTPILLO_MCP_HOST=0.0.0.0 QTPILLO_MCP_PORT=8100
+    QTPILLO_MCP_TRANSPORTE=http QTPILLO_MCP_HOST=0.0.0.0 QTPILLO_MCP_PORT=8100 \
+    FORWARDED_ALLOW_IPS=10.0.1.0/24
 WORKDIR /app
 
 # uv valida el workspace completo: todos los pyproject.toml de sus miembros, con el lock.

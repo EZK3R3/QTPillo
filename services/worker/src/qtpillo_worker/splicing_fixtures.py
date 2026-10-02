@@ -89,9 +89,9 @@ def zona_normalizada(x: int, y: int, w: int, h: int, ancho: int, alto: int) -> d
 
 
 def _cargar_imagen(contenido: bytes):
-    from PIL import Image
+    from neuralmask.imagen_segura import decodificar_rgb
 
-    return Image.open(io.BytesIO(contenido)).convert("RGB")
+    return decodificar_rgb(contenido)
 
 
 def _codificar_jpeg(imagen, calidad: int = 95) -> bytes:

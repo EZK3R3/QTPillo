@@ -11,8 +11,10 @@ import {
   ESPERA_LIMITE_MAX_MS,
   ESPERA_LIMITE_MIN_MS,
   ESPERA_LIMITE_RESPALDO_MS,
+  CODIGO_EVIDENCIA_NO_SUBIDA,
   ErrorIngesta,
   clasificarErrorIngesta,
+  esEvidenciaNoSubida,
   esperaTrasLimite,
   leerRetryAfter,
   leerVentanaMinutos,
@@ -165,11 +167,29 @@ describe('clasificación de errores', () => {
     }
   });
 
+  it('evidencia_no_subida (P0001 de crear_reporte o 409 de la API) se tipa aparte, sin reintento por backoff', () => {
+    const rpc = clasificarErrorIngesta({ code: 'P0001', message: 'evidencia_no_subida: u/r/e.jpg no esta en Storage' });
+    expect(rpc).toMatchObject({ tipo: 'validacion', codigo: CODIGO_EVIDENCIA_NO_SUBIDA });
+    expect(rpc.reintentable).toBe(false);
+    expect(rpc.mensajeHumano).toContain('toma las fotos de nuevo');
+    expect(esEvidenciaNoSubida(rpc)).toBe(true);
+    expect(esEvidenciaNoSubida(clasificarProblema(409, { code: 'evidencia_no_subida' }))).toBe(true);
+    expect(esEvidenciaNoSubida(clasificarErrorIngesta({ code: 'P0001', message: 'metadatos_incoherentes: x' }))).toBe(false);
+    expect(esEvidenciaNoSubida(new Error('evidencia_no_subida'))).toBe(false);
+  });
+
   it('Storage: 409/Duplicate al reintentar la misma ruta es éxito; lo demás se tipa', () => {
     expect(esObjetoExistente({ status: 400, statusCode: '409', message: 'The resource already exists' })).toBe(true);
     expect(esObjetoExistente({ status: 409, message: 'Duplicate' })).toBe(true);
     expect(esObjetoExistente({ status: 403, message: 'new row violates row-level security policy' })).toBe(false);
-    expect(clasificarErrorStorage({ status: 403, message: 'new row violates row-level security policy' }).tipo).toBe('sesion');
+    // El cupo de originales por hora llega como 403 de la RLS del bucket: límite con la ventana, no sesión ni backoff corto.
+    const cupo = clasificarErrorStorage({ status: 403, message: 'new row violates row-level security policy' });
+    expect(cupo).toMatchObject({ tipo: 'limite', codigo: 'ING-LIM-STO403', limite: { ventana_minutos: 60 } });
+    expect(cupo.reintentable).toBe(false);
+    expect(esperaTrasLimite(cupo, 0)).toBe(60 * 60_000);
+    expect(clasificarErrorStorage({ statusCode: '403', message: 'new row violates row-level security policy' }).tipo).toBe('limite');
+    expect(clasificarErrorStorage({ status: 401, message: 'Unauthorized' }).tipo).toBe('sesion');
+    expect(clasificarErrorStorage({ status: 400, message: 'jwt expired' }).tipo).toBe('sesion');
     expect(clasificarErrorStorage({ status: 413, message: 'Payload too large' }).tipo).toBe('validacion');
     expect(clasificarErrorStorage({ message: 'Failed to fetch' }).tipo).toBe('red');
     expect(clasificarErrorStorage({ status: 500, message: 'boom' }).tipo).toBe('servidor');

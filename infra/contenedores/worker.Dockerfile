@@ -5,9 +5,13 @@
 #   - el runtime aislado de EgoBlur (Python 3.12, runtime-egoblur/requirements.linux-cpu.lock con hashes);
 #   - el runtime aprobado de CAT-Net v2 (Python 3.6, torch 1.1.0, torchvision 0.3.0, CPU), un sistema de archivos
 #     python:3.6-slim-buster en /opt/catnet/root que se ejecuta con su propio cargador (catnet-python.sh).
-# El worker invoca los dos runtimes aislados como procesos y nunca los importa. Los pesos (DINOv2, par JIT de
-# EgoBlur, checkout y pesos de CAT-Net y sus manifiestos operativos) se montan en tiempo de ejecución; los secretos
-# llegan por variables de entorno. Nada de eso entra en la imagen. Contexto: raíz del monorepo.
+# El worker invoca los dos runtimes aislados como procesos y nunca los importa; cada hijo recibe un entorno mínimo
+# explícito (sin credenciales del worker). Los pesos (DINOv2, par JIT de EgoBlur, checkout y pesos de CAT-Net y sus
+# manifiestos operativos) se montan en tiempo de ejecución; los secretos llegan por variables de entorno. Nada de eso
+# entra en la imagen. Contexto: raíz del monorepo.
+# Riesgo aceptado: la base de CAT-Net (python:3.6-buster, Pillow 8.4, OpenCV 4.5) está fuera de soporte y no recibe
+# parches; la mitigan el entorno sin secretos, la red bloqueada en el hijo, la firma JPEG y el techo de píxeles que el
+# hijo comprueba antes de decodificar, y el directorio temporal que el padre crea y borra.
 
 # Runtime de CAT-Net: jpegio se compila en la imagen completa (con compilador) y se instala en la slim.
 FROM python:3.6-buster AS catnet-construccion
@@ -75,6 +79,18 @@ RUN echo "{}" | /opt/catnet/python services/worker/runtime-catnet/check.py
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin qtpillo
 USER qtpillo
 WORKDIR /app/services/worker
-# Sin readiness (Postgres, Storage, PixelGuard, NeuralMask y DINOv2) no toma corridas; SIGTERM deja la corrida
-# activa recuperable. `python -m qtpillo_worker --preflight` comprueba sin tocar la cola.
+# Sin readiness (Postgres, Storage, PixelGuard, NeuralMask y DINOv2) no toma corridas. SIGTERM deja de tomar trabajo,
+# concede WORKER_SHUTDOWN_GRACE_S a la corrida en curso y, si no termina, la devuelve a la cola con liberar_analisis
+# (sin consumir intento). Margen + 2 s de espera de una escritura en curso debe quedar por debajo del `stop_grace_period`
+# del servicio: el default de 5 s cabe en los 10 s por defecto de Swarm; con StopGracePeriod ≥ 45 s en Dokploy
+# puede subirse (p. ej. WORKER_SHUTDOWN_GRACE_S=30).
+# `python -m qtpillo_worker --preflight` comprueba sin tocar la cola.
+ENV WORKER_HEALTH_FILE=/tmp/qtpillo-worker.latido \
+    WORKER_SHUTDOWN_GRACE_S=5
+STOPSIGNAL SIGTERM
+# Salud sin red: el bucle principal toca WORKER_HEALTH_FILE en cada vuelta y deja de hacerlo si una corrida supera
+# WORKER_MAX_RUN_SECONDS en más de 60 s (colgada en código nativo). Archivo con más de 180 s → unhealthy → el
+# orquestador reinicia el contenedor.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
+  CMD ["python", "-c", "import os,sys,time; r=os.environ.get('WORKER_HEALTH_FILE','/tmp/qtpillo-worker.latido'); sys.exit(0 if os.path.exists(r) and time.time()-os.path.getmtime(r) < 180 else 1)"]
 CMD ["python", "-m", "qtpillo_worker"]

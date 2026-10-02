@@ -19,7 +19,7 @@ function sesion(rol: 'validador' | 'administrador') {
 
 async function montar(rol: 'validador' | 'administrador' = 'administrador', filas = FILAS, hayMas = filas.length > 0) {
   const integracion = {
-    auditoriaIntegracion: vi.fn(async (_filtro: FiltroAuditoriaIntegracion, _uid?: string | null, _pagina?: number) => ({ filas, hayMas })),
+    auditoriaIntegracion: vi.fn(async (_filtro: FiltroAuditoriaIntegracion, _pagina?: number) => ({ filas, hayMas })),
   };
   const admin = { clientes: vi.fn(async () => [{ id: 'c1', nombre: 'Innti', prefijoClave: 'qtp_ab12', scopes: [], activo: true, expiraEn: null, ultimoUsoEn: null, creadoEn: 'x' }]) };
   const montaje = await montarComponente(AuditoriaIntegracionComponent, [
@@ -43,14 +43,15 @@ describe('AuditoriaIntegracionComponent', () => {
     expect(porTestid('fila-auditoria-2')).not.toBeNull();
   });
 
-  it('el validador solo ve lo suyo: el servicio recibe su uid; la administración no', async () => {
+  it('el servicio nunca recibe el uid (decide la RLS); el validador ve el texto de lo ligado a expedientes y no los clientes', async () => {
     const validador = await montar('validador');
-    expect(validador.integracion.auditoriaIntegracion.mock.calls[0]?.[1]).toBe(UID);
+    expect(validador.integracion.auditoriaIntegracion.mock.calls[0]?.[1]).toBe(0);
+    expect(validador.integracion.auditoriaIntegracion.mock.calls[0]).not.toContain(UID);
     expect(validador.admin.clientes).not.toHaveBeenCalled();
-    expect(validador.porTestid('seccion-admin-integracion-auditoria')?.textContent).toContain('en las que tú decidiste');
+    expect(validador.porTestid('seccion-admin-integracion-auditoria')?.textContent).toContain('ligadas a expedientes');
 
     const administrador = await montar('administrador');
-    expect(administrador.integracion.auditoriaIntegracion.mock.calls[0]?.[1]).toBeNull();
+    expect(administrador.integracion.auditoriaIntegracion.mock.calls[0]).not.toContain(UID);
     expect(administrador.admin.clientes).toHaveBeenCalled();
   });
 
@@ -61,7 +62,7 @@ describe('AuditoriaIntegracionComponent', () => {
     await pulsar('btn-filtrar-auditoria-integracion');
     const ultima = integracion.auditoriaIntegracion.mock.calls.at(-1);
     expect(ultima?.[0]).toMatchObject({ clienteId: 'c1', resultado: 'denegado' });
-    expect(ultima?.[2]).toBe(0);
+    expect(ultima?.[1]).toBe(0);
   });
 
   it('un rango imposible se rechaza sin llamar a la base', async () => {
@@ -89,7 +90,7 @@ describe('AuditoriaIntegracionComponent', () => {
   it('Siguiente avanza el desplazamiento de la consulta', async () => {
     const { pulsar, integracion } = await montar('administrador', FILAS, true);
     await pulsar('btn-auditoria-siguiente');
-    expect(integracion.auditoriaIntegracion.mock.calls.at(-1)?.[2]).toBe(1);
+    expect(integracion.auditoriaIntegracion.mock.calls.at(-1)?.[1]).toBe(1);
   });
 
   it('una página sin filas muestra el estado vacío sin error', async () => {

@@ -15,7 +15,10 @@ DESCRIPCIONES: Mapping[int, str] = {
     401: "Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).",
     403: "Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion | scope_insuficiente).",
     404: "No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).",
-    409: "Conflicto (original_ya_subido | reporte_ya_recibido | decision_estado_invalido | score_desactualizado).",
+    409: (
+        "Conflicto (original_ya_subido | reporte_ya_recibido | evidencia_no_subida | decision_estado_invalido | "
+        "score_desactualizado)."
+    ),
     413: "Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande), clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).",
     415: "MIME no admitido o incoherente con los bytes (mime_no_permitido).",
     422: (
@@ -24,9 +27,16 @@ DESCRIPCIONES: Mapping[int, str] = {
         "metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | "
         "decision_solicitud_invalida)."
     ),
-    429: "Limite de ingesta alcanzado (limite_ingesta); cabecera Retry-After en segundos.",
+    429: (
+        "Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por sesion o por direccion "
+        "(limite_originales) o verificaciones por direccion (limite_verificacion); cabecera Retry-After en segundos."
+    ),
     500: "La salida de la base no cumple el contrato (contrato_salida_invalido).",
     502: "Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).",
+    503: (
+        "El JWKS del proyecto no respondio y el JWT no se pudo verificar (autenticacion_no_disponible); la sesion no es "
+        "invalida. Cabecera Retry-After en segundos."
+    ),
 }
 
 
@@ -38,7 +48,10 @@ DESCRIPCIONES_INTEGRACION: Mapping[int, str] = {
     409: "El reporte no admite esa decision en su estado (decision_estado_invalido).",
     413: "Cuerpo de mas de 65536 bytes rechazado antes de leerlo por el tope comun de la API (cuerpo_demasiado_grande).",
     422: "No cumple el contrato (contrato_invalido).",
-    429: "Limite de llamadas del cliente (limite_llamadas).",
+    429: (
+        "Demasiadas credenciales rechazadas desde la misma direccion (limite_llamadas): 20 por minuto por defecto; se "
+        "responde antes de autenticar. Cabecera Retry-After en segundos."
+    ),
     500: "Error interno no previsto (error_interno).",
     502: "Dependencia no disponible o salida fuera de contrato (error_interno).",
 }

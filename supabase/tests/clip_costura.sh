@@ -12,6 +12,8 @@
 #   * WORM del bucket del clip: sin SELECT/UPDATE/DELETE para authenticated, INSERT en la
 #     propia carpeta permitido;
 #   * aislamiento clip <-> fotogramas por reporte_id (sin mezcla entre reportes);
+#   * los originales sembrados en storage.objects dejan pasar la validacion del lote 124
+#     (evidencia_no_subida) y la ingesta sigue su curso;
 #   * constancia de auditoria reporte_clip.ingerido.
 #
 # Uso:   bash supabase/tests/clip_costura.sh
@@ -77,6 +79,33 @@ insert into auth.users (instance_id, id, aud, role, email, created_at, updated_a
 values ('00000000-0000-0000-0000-000000000000', :'uid1', 'authenticated', 'authenticated', 'costura1@clip.test', now(), now()),
        ('00000000-0000-0000-0000-000000000000', :'uid2', 'authenticated', 'authenticated', 'costura2@clip.test', now(), now())
 on conflict (id) do nothing;
+
+-- 0.b) Sembrar en Storage los originales que la PWA sube ANTES de crear el reporte, con
+-- la misma sesion autenticada y la carpeta productiva <uid>/<reporte_id>/. Desde el lote
+-- 124 crear_reporte_clip() exige que cada original exista en storage.objects, vigente y
+-- con el tamano declarado (evidencia_no_subida, P0001); sin esta siembra la RPC de ingesta
+-- no podria ejercitar su costura.
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', :'uid1', 'role', 'authenticated')::text, true);
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('evidencias-originales',
+        :'uid1' || '/' || :'rep1' || '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg',
+        :'uid1', jsonb_build_object('size', :'tam_f1'::int, 'mimetype', 'image/jpeg'));
+reset role; select set_config('request.jwt.claims', '', true);
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', :'uid2', 'role', 'authenticated')::text, true);
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('evidencias-originales',
+        :'uid2' || '/' || :'rep2' || '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg',
+        :'uid2', jsonb_build_object('size', :'tam_f2a'::int, 'mimetype', 'image/jpeg')),
+       ('evidencias-originales',
+        :'uid2' || '/' || :'rep2' || '/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg',
+        :'uid2', jsonb_build_object('size', :'tam_f2b'::int, 'mimetype', 'image/jpeg')),
+       ('evidencias-originales',
+        :'uid2' || '/' || :'rep2' || '/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg',
+        :'uid2', jsonb_build_object('size', :'tam_f2c'::int, 'mimetype', 'image/jpeg'));
+reset role; select set_config('request.jwt.claims', '', true);
 
 -- 1. Reporte 1: clip mp4 + 1 foto, con el JWT del ciudadano.
 set local role authenticated;

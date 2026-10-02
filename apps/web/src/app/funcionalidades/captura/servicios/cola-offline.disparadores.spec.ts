@@ -5,12 +5,14 @@ import { vi } from 'vitest';
 
 import fixtureValido from '@contratos/examples/ingesta_reporte.v1.valido.json';
 import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { ALEATORIO_RED } from '../../../compartido/clientes/sondeo';
 import { ErrorIngesta, PUERTO_INGESTA } from '../ingesta/puerto-ingesta';
 import { ALMACEN_COLA, AlmacenColaMemoria } from './almacen-cola';
 import {
   ColaOfflineService,
   EJECUTOR_EXCLUSIVO,
   FABRICA_CANAL_COLA,
+  ESPERA_AL_CONECTAR_MAX_MS,
   RELOJ_COLA,
   calcularEspera,
   ejecutorPorDefecto,
@@ -54,6 +56,8 @@ class CanalFalso implements CanalCola {
 function configurar(op: { conexion?: () => boolean; canal?: CanalFalso } = {}) {
   const almacen = new AlmacenColaMemoria();
   let reloj = 1_000_000;
+  // Azar al máximo por defecto: cada espera de backoff es exactamente su techo (`calcularEspera`).
+  let azar = 1;
   const conexion = op.conexion ?? (() => true);
   const rutasSubidas: string[] = [];
   const subir = vi.fn(async (ruta: string) => {
@@ -77,10 +81,19 @@ function configurar(op: { conexion?: () => boolean; canal?: CanalFalso } = {}) {
       { provide: SesionService, useValue: { uid: signal(UID), listo: async () => undefined } },
       { provide: FABRICA_CANAL_COLA, useValue: canal ? () => canal : null },
       { provide: RELOJ_COLA, useValue: () => reloj },
+      { provide: ALEATORIO_RED, useValue: () => azar },
       { provide: EJECUTOR_EXCLUSIVO, useValue: (async (_n, tarea) => (await tarea(), true)) as EjecutorExclusivo },
     ],
   });
-  return { cola: TestBed.inject(ColaOfflineService), almacen, subir, ingerir, rutasSubidas, avanzar: (ms: number) => (reloj += ms) };
+  return {
+    cola: TestBed.inject(ColaOfflineService),
+    almacen,
+    subir,
+    ingerir,
+    rutasSubidas,
+    avanzar: (ms: number) => (reloj += ms),
+    fijarAzar: (valor: number) => (azar = valor),
+  };
 }
 
 /** Deja correr las promesas pendientes (almacén en memoria) sin mover los temporizadores simulados. */
@@ -112,11 +125,34 @@ describe('ColaOfflineService — disparadores', () => {
     expect(f.ingerir).not.toHaveBeenCalled();
 
     enLinea = true;
+    // Sin azar el reintento sale de inmediato; el azar al conectar tiene su propia prueba.
+    f.fijarAzar(0);
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(f.ingerir).toHaveBeenCalledTimes(1));
     expect(f.ingerir.mock.calls[0]?.[0].reporte_id).toBe(base.reporte_id);
     expect(f.rutasSubidas).toEqual(entradaNueva().blobs.map((b) => b.ruta_storage));
     await vi.waitFor(async () => expect(await f.almacen.listar()).toEqual([]));
+  });
+
+  it('al volver la conexión espera un azar de hasta ESPERA_AL_CONECTAR_MAX_MS; varios eventos seguidos dan un solo envío', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let enLinea = false;
+    const f = configurar({ conexion: () => enLinea });
+    await f.cola.encolar(entradaNueva());
+    f.cola.iniciar();
+    await asentar();
+    expect(f.ingerir).not.toHaveBeenCalled();
+
+    enLinea = true;
+    f.fijarAzar(0.5);
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(ESPERA_AL_CONECTAR_MAX_MS / 2 - 1);
+    expect(f.ingerir).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await asentar();
+    expect(f.ingerir).toHaveBeenCalledTimes(1);
+    expect(await f.almacen.listar()).toEqual([]);
   });
 
   it('volver a la pestaña reintenta respetando el backoff', async () => {

@@ -3,7 +3,7 @@
 # QTPillo · costura productiva del video anonimizado temporal (CA-backoffice-visor-secuencia, T6)
 # =============================================================================
 # Corre contra una base Postgres REAL (local tras `supabase db reset`), no dobles:
-#   - migración 125 aplicada (tabla + bucket + 3 RPCs);
+#   - migración 128 aplicada (tabla + bucket + 3 RPCs);
 #   - reporte con clip y 6 fotogramas (5 clave + 1 recibida);
 #   - `solicitar_video_temporal` crea pendiente y REUTILIZA sin extender;
 #   - `registrar_acceso_fotograma_clip` audita y devuelve la ruta;
@@ -40,7 +40,7 @@ echo "== costura clip_video_temporal (db=$(printf '%s' "$DB_URL" | sed -E 's#//[
   || fallo "falta la tabla clips_videos_temporales (¿supabase db reset?)"
 [[ "$("${PSQL[@]}" -c "select public from storage.buckets where id='evidencias-videos-temporales'")" == "f" ]] \
   || fallo "el bucket evidencias-videos-temporales no es privado"
-paso "migración 125 aplicada (tabla + bucket privado)"
+paso "migración 128 aplicada (tabla + bucket privado)"
 
 # 1) datos: reporte + clip + fotogramas
 SHA_AVISO=$("${PSQL[@]}" -c "select sha256 from public.avisos_legales where id='$AVISO' and vigente_hasta is null")

@@ -1,10 +1,8 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronLeft } from '@ng-icons/lucide';
 
-import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
-import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
@@ -23,7 +21,8 @@ import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.s
  * `/mis-reportes/:id`: estado con su explicación, línea de tiempo de la lista blanca, la derivada
  * (redactada o miniatura) si existe y el número de expediente (asignado al recibir) en mono con su QR de verificación;
  * una fila sin número (respaldo para datos anteriores) lo dice sin QR.
- * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
+ * Es de solo lectura: nunca crea una sesión. Sin sesión dice que el reporte se ve desde la sesión con la que se envió
+ * (o ingresando a la cuenta); si la sesión aparece o cambia, vuelve a leer.
  * Con la sesión anónima invita a crear una cuenta (`qx-invitacion-cuenta`, DA-76) y vuelve a este reporte; si la
  * conversión se confirma en otra pestaña, la invitación desaparece con la sesión anónima y la pantalla muestra
  * «Correo confirmado» (`alTransitarCuenta`).
@@ -31,16 +30,25 @@ import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.s
 @Component({
   selector: 'qx-detalle-reporte',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, AvisoComponent, CaptchaComponent, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, InvitacionCuentaComponent],
+  imports: [RouterLink, NgIcon, AvisoComponent, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, InvitacionCuentaComponent],
   viewProviders: [provideIcons({ lucideChevronLeft })],
   template: `
     <section class="qx-container-narrow" data-testid="pantalla-detalle-reporte" [attr.data-estado-carga]="carga()">
       <a routerLink="/mis-reportes" class="volver"><ng-icon name="lucideChevronLeft" size="20" strokeWidth="1.5" aria-hidden="true" />Mis reportes</a>
-      <qx-captcha />
 
       @switch (carga()) {
         @case ('cargando') {
           <div aria-busy="true"><qx-esqueleto [lineas]="6" /></div>
+        }
+        @case ('sin_sesion') {
+          <h1 class="qx-visually-hidden">Reporte no disponible</h1>
+          <qx-estado-vacio
+            titulo="Ingresa para ver este reporte"
+            frase="Tus reportes se ven desde el dispositivo con el que los enviaste o ingresando a tu cuenta."
+            data-testid="detalle-sin-sesion"
+          >
+            <a accion routerLink="/ingresar" [queryParams]="{ volver: '/mis-reportes/' + id() }" class="cta" data-testid="lnk-ingresar-detalle">Ingresar</a>
+          </qx-estado-vacio>
         }
         @case ('no_encontrado') {
           <h1 class="qx-visually-hidden">Reporte no disponible</h1>
@@ -117,6 +125,7 @@ import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.s
     :host { display: block; }
     .volver { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); margin-bottom: var(--qx-space-3); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-3); }
+    .cta { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
     h1 { margin: 0; }
     .numero-cabeza { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .numero-cabeza .qx-mono { color: var(--qx-text); font-weight: var(--qx-weight-bold); }
@@ -149,10 +158,8 @@ export class DetalleReporteComponent {
 
   protected readonly sesion = inject(SesionService);
   private readonly reportes = inject(ReportesService);
-  private readonly captcha = viewChild(CaptchaComponent);
-  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
-  protected readonly carga = signal<'cargando' | 'listo' | 'no_encontrado' | 'error'>('cargando');
+  protected readonly carga = signal<'cargando' | 'listo' | 'sin_sesion' | 'no_encontrado' | 'error'>('cargando');
   protected readonly detalle = signal<DetalleReporte | null>(null);
   protected readonly imagenUrl = signal<string | null>(null);
   protected readonly codigo = signal('');
@@ -160,10 +167,13 @@ export class DetalleReporteComponent {
   protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
   protected readonly explicacion = computed(() => explicarEstado(this.detalle()?.fila.estado));
   private solicitud = 0;
+  /** Reporte y uid de la última lectura: un cambio de sesión que no cambia el uid no vuelve a leer. */
+  private leido: { readonly id: string; readonly uid: string | null } | null = null;
 
   constructor() {
     effect(() => {
       const id = this.id();
+      this.sesion.uid();
       untracked(() => void this.cargar(id));
     });
     inject(DestroyRef).onDestroy(() => this.liberarImagen());
@@ -174,12 +184,19 @@ export class DetalleReporteComponent {
 
   private async cargar(id: string): Promise<void> {
     const n = ++this.solicitud;
-    this.carga.set('cargando');
-    this.liberarImagen();
     try {
       await this.sesion.listo();
-      const token = await this.pedirToken('anonimo', { tieneSesion: this.sesion.tieneSesion() });
-      await this.sesion.asegurarSesion(token);
+      if (n !== this.solicitud) return;
+      const uid = this.sesion.uid();
+      if (this.leido?.id === id && this.leido.uid === uid) return;
+      this.leido = { id, uid };
+      this.carga.set('cargando');
+      this.liberarImagen();
+      this.detalle.set(null);
+      if (!uid) {
+        this.carga.set('sin_sesion');
+        return;
+      }
       const detalle = await this.reportes.detalle(id);
       if (n !== this.solicitud) return;
       this.detalle.set(detalle);
@@ -190,7 +207,8 @@ export class DetalleReporteComponent {
       }
     } catch (e) {
       if (n !== this.solicitud) return;
-      this.codigo.set(e instanceof ErrorLectura ? e.codigo : (traducirErrorCaptcha(e)?.codigo ?? 'LEC-RED'));
+      this.leido = null;
+      this.codigo.set(e instanceof ErrorLectura ? e.codigo : 'LEC-RED');
       this.carga.set('error');
     }
   }

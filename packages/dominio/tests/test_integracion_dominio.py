@@ -856,7 +856,11 @@ def test_e10_las_acciones_de_auditoria_son_de_integracion() -> None:
 from datetime import timedelta  # noqa: E402
 from uuid import UUID  # noqa: E402
 
-from qtpillo_dominio.casos_uso.integracion import exigir_confirmacion, hash_solicitud  # noqa: E402
+from qtpillo_dominio.casos_uso.integracion import (  # noqa: E402
+    ConfirmacionOperacion,
+    exigir_confirmacion,
+    hash_solicitud,
+)
 from qtpillo_dominio.identidad import Usuario  # noqa: E402
 
 VIGENCIA = timedelta(minutes=10)
@@ -872,10 +876,58 @@ def test_hash_solicitud_es_canonico_e_independiente_del_orden() -> None:
     assert len(a) == 64
 
 
-def test_confirmacion_aplicada_deja_continuar(servicio, usuario) -> None:
-    servicio.confirmacion_resolver_estado = "aplicada"
-    exigir_confirmacion(usuario, con_scopes(DECIDIR), NUMERO, DecisionSolicitudV1.model_validate(APROBAR),
-                        servicio=servicio, huella=d.HuellaFalsa(), reloj=d.RelojFijo(), vigencia=VIGENCIA)
+@pytest.mark.parametrize("estado", ["confirmada", "aplicada"])
+def test_confirmacion_utilizable_deja_continuar_sin_consumirla(servicio, usuario, estado) -> None:
+    servicio.confirmacion_resolver_estado = estado
+    confirmacion = exigir_confirmacion(
+        usuario, con_scopes(DECIDIR), NUMERO, DecisionSolicitudV1.model_validate(APROBAR),
+        servicio=servicio, huella=d.HuellaFalsa(), reloj=d.RelojFijo(), vigencia=VIGENCIA,
+    )
+    assert confirmacion == ConfirmacionOperacion(
+        cuerpo_hash=hash_solicitud(DecisionSolicitudV1.model_validate(APROBAR), huella=d.HuellaFalsa()), vigencia=VIGENCIA
+    )
+    assert "confirmacion_solicitar" not in servicio.llamadas
+
+
+def _decidir_confirmado(servicio, usuario, auditor, confirmacion):
+    return decidir_integracion(
+        con_scopes(DECIDIR), usuario, NUMERO, DecisionSolicitudV1.model_validate(APROBAR), None,
+        servicio=servicio, firmador=None, calendario=None, reloj=d.RelojFijo(), auditor=auditor,
+        huella=d.HuellaFalsa(), confirmacion=confirmacion,
+    )
+
+
+def test_decision_confirmada_consume_la_confirmacion_en_su_transaccion(servicio, usuario, auditor) -> None:
+    servicio.reporte_por_numero = d.REPORTE_ID
+    servicio.decision_mcp = base_mcp()
+    confirmacion = ConfirmacionOperacion(cuerpo_hash="ab" * 32, vigencia=VIGENCIA)
+    resultado = _decidir_confirmado(servicio, usuario, auditor, confirmacion)
+    assert resultado.repetida is False
+    assert "registrar_decision_mcp" not in servicio.llamadas
+    llamada = next(c for c in servicio.consultas if c[0] == "registrar_decision_mcp_confirmada")
+    assert llamada == ("registrar_decision_mcp_confirmada", usuario, d.REPORTE_ID, APROBAR, d.CLIENTE_ID, NUMERO, "ab" * 32)
+    assert "confirmacion_solicitar" not in servicio.llamadas
+
+
+def test_confirmacion_que_ya_no_cubre_la_decision_pide_una_nueva(servicio, usuario, auditor) -> None:
+    servicio.reporte_por_numero = d.REPORTE_ID
+    servicio.decision_mcp = ErrorDominio("confirmacion_requerida", "conflicto")
+    confirmacion = ConfirmacionOperacion(cuerpo_hash="cd" * 32, vigencia=VIGENCIA)
+    with pytest.raises(ErrorDominio) as excinfo:
+        _decidir_confirmado(servicio, usuario, auditor, confirmacion)
+    assert (excinfo.value.code, excinfo.value.tipo) == ("confirmacion_requerida", "conflicto")
+    solicitud = next(c for c in servicio.consultas if c[0] == "confirmacion_solicitar")
+    assert solicitud[1:] == (d.UID, d.CLIENTE_ID, NUMERO, "aprobar", "cd" * 32)
+    assert unica_auditoria(auditor, servicio).resultado == "confirmacion_requerida"
+
+
+@pytest.mark.parametrize("code", ["confirmacion_rechazada", "decision_estado_invalido"])
+def test_otros_fallos_de_la_decision_confirmada_no_crean_pendiente(servicio, usuario, auditor, code) -> None:
+    servicio.reporte_por_numero = d.REPORTE_ID
+    servicio.decision_mcp = ErrorDominio(code, "prohibido" if code == "confirmacion_rechazada" else "conflicto")
+    with pytest.raises(ErrorDominio) as excinfo:
+        _decidir_confirmado(servicio, usuario, auditor, ConfirmacionOperacion(cuerpo_hash="ef" * 32, vigencia=VIGENCIA))
+    assert excinfo.value.code == code
     assert "confirmacion_solicitar" not in servicio.llamadas
 
 

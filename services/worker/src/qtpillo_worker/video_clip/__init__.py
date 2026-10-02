@@ -4,7 +4,7 @@ Modulos:
 - `ffmpeg`: sondaje/remux-copy/extraccion de 5 fotogramas clave (binario real).
 - `anonimizacion`: EgoBlur Gen2 por fotograma, fail-closed de placas.
 - `caso_uso`: orquestacion con puertos inyectables (hash, idempotencia, cierre).
-- `persistencia`: repositorio Postgres de `clips_fotogramas` (lote 124).
+- `persistencia`: repositorio Postgres de `clips_fotogramas` (lote 127).
 - `orquestacion`: integracion end-to-end (Storage + repositorio + T1-T3).
 - `lectura`: resultado observable y fotogramas por `reporte_id`.
 - `errores`: envelope cerrado sin PII y observabilidad `[VideoWorker]`.

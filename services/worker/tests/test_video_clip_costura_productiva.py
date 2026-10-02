@@ -1,6 +1,6 @@
-"""Costura productiva del worker de video (T6): DB real migrada a 124.
+"""Costura productiva del worker de video (T6): DB real migrada a 127.
 
-Reproduce el FORMATO real de la base (lote 124 `clips_fotogramas`, `UNIQUE`,
+Reproduce el FORMATO real de la base (lote 127 `clips_fotogramas`, `UNIQUE`,
 CHECKs, FK, RLS) con conexiones como produccion (`RepositorioClips` sobre el
 MISMO Postgres local, dentro de una transaccion que termina en ROLLBACK), medios
 reales (mp4 + jpg generados con ffmpeg 9.0.2) y el pipeline de anonimizacion real
@@ -15,7 +15,7 @@ de NeuralMask (PIL). Verifica:
   filas invalidas;
 - el reintento reutiliza sin duplicar.
 
-Si la base local no responde o la migracion 124 no esta aplicada, el test se
+Si la base local no responde o la migracion 127 no esta aplicada, el test se
 salta: es una costura opt-in de entorno con Supabase local.
 
 El detector EgoBlur se inyecta como doble (sin pesos/manifiesto en este
@@ -96,7 +96,7 @@ def db_conexion():
         cur.execute("select to_regclass('public.clips_fotogramas')")
         if cur.fetchone()[0] is None:
             conn.close()
-            pytest.skip("migracion 124 clips_fotogramas no aplicada en la base local")
+            pytest.skip("migracion 127 clips_fotogramas no aplicada en la base local")
     yield conn
     conn.rollback()
     conn.close()

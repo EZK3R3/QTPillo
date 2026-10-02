@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
 import { ACCIONES_VISIBLES } from './linea-tiempo';
-import { ErrorLectura, ReportesService, elegirDerivada, type FilaMisReportes } from './reportes.service';
+import { ErrorLectura, ReportesService, TAMANO_LOTE_MIS_REPORTES, elegirDerivada, type FilaMisReportes } from './reportes.service';
 
 /**
  * N-02 / E11.1 — la web ciudadana solo lee lo suyo y nunca el score: `v_mis_reportes` (10 columnas sobre
@@ -49,7 +49,7 @@ function clienteRegistrador(respuestas: Record<string, { data: unknown; error: u
       maybeSingle: async () => respuesta,
       then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(respuesta).then(ok, ko),
     };
-    for (const metodo of ['eq', 'in', 'order', 'ilike', 'or']) {
+    for (const metodo of ['eq', 'in', 'order', 'ilike', 'or', 'limit']) {
       builder[metodo] = (...args: unknown[]) => (consulta.filtros.push({ metodo, args }), builder);
     }
     return builder;
@@ -83,11 +83,24 @@ describe('ReportesService — lecturas del ciudadano (N-02)', () => {
     for (const columna of COLUMNAS_V_MIS_REPORTES) expect(columna).not.toMatch(/score|senal|señal|payload|custodia|autor|fingerprint|ubicacion/i);
   });
 
-  it('listar solo consulta v_mis_reportes, ordenada por analisis_creado_en', async () => {
+  it('listar solo consulta v_mis_reportes, ordenada por analisis_creado_en y limitada al lote (más una fila)', async () => {
     const f = servicio({ v_mis_reportes: { data: [fila], error: null } });
-    expect(await f.servicio.listar()).toEqual([fila]);
+    expect(await f.servicio.listar()).toEqual({ filas: [fila], hayMas: false });
     expect(f.consultas.map((c) => c.tabla)).toEqual(['v_mis_reportes']);
-    expect(f.consultas[0]).toMatchObject({ select: '*', filtros: [{ metodo: 'order', args: ['analisis_creado_en', { ascending: false, nullsFirst: false }] }] });
+    expect(f.consultas[0]).toMatchObject({
+      select: '*',
+      filtros: [
+        { metodo: 'order', args: ['analisis_creado_en', { ascending: false, nullsFirst: false }] },
+        { metodo: 'limit', args: [TAMANO_LOTE_MIS_REPORTES + 1] },
+      ],
+    });
+  });
+
+  it('listar devuelve como mucho el lote pedido y avisa si hay más filas después', async () => {
+    const filas = Array.from({ length: 4 }, (_, i) => ({ ...fila, reporte_id: `${REPORTE.slice(0, -1)}${i}` }));
+    const f = servicio({ v_mis_reportes: { data: filas, error: null } });
+    expect(await f.servicio.listar('', 3)).toEqual({ filas: filas.slice(0, 3), hayMas: true });
+    expect(f.consultas[0]?.filtros.at(-1)).toEqual({ metodo: 'limit', args: [4] });
   });
 
   it('listar(busqueda) filtra por número en el servidor: completo → eq, últimos dígitos → ilike de sufijo, saneado', async () => {

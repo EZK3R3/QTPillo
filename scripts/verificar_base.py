@@ -131,7 +131,6 @@ def main() -> int:
         return 1
     print(
         f"Base: {len(docs)} documents, {len(migrations)} migrations; TOML, links and package boundaries OK; "
-        f"legacy Pillow baseline={baseline['worker_legacy_pillow_failures']} failures (outside CA6 gate); "
         "DB harness status=NOT RUN unless an environment provides it"
     )
     return 0

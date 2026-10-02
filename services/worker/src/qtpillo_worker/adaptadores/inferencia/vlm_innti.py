@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import uuid
 from typing import Any, Callable
 
@@ -30,6 +31,7 @@ from neuralmask.vlm_innti import _mapear_fallo_vlm
 
 from ...config import HOSTS_APROBADOS_INNTI_DEV
 from .innti_http import destino_https_aprobado, post_json_acotado
+from .resiliencia import Circuito, circuito_del_adaptador, timeout_acotado_s
 
 VLM_TIMEOUT_MS = 60000
 VLM_MAX_INTENTOS = 2
@@ -201,8 +203,40 @@ def _error_sentinel(exc: BaseException) -> dict:
     return {"_error": {"codigo": codigo, "reintentable": reintentable}}
 
 
-def _extraer_contenido(respuesta: Any) -> Any:
-    """Extrae y parsea el JSON del mensaje de una respuesta OpenAI-compatible."""
+#: Mención de texto escrito en la escena dentro del razonamiento (el esquema
+#: estricto de ``clasificacion.v1`` no tiene un campo propio para ese texto).
+_MENCION_TEXTO = re.compile(
+    r"\b(?:texto|letrero|cartel|leyenda|inscripci[oó]n|escrito|rotulad[oa])\b", re.IGNORECASE)
+_FINISH_REASON = re.compile(r"^[a-z_]{1,20}$")
+
+
+def guardrails_clasificacion(propuesta: Any, *, finish_reason: str | None = None) -> dict[str, bool]:
+    """Guardrails de una clasificación entregada (``clasificaciones.guardrails``).
+
+    - ``inyeccion_sospechosa``: el razonamiento o el texto observado traen una
+      instrucción embebida (mismos patrones que la evaluación NeuroCNT);
+    - ``texto_en_imagen``: el modelo reporta o menciona texto escrito en la escena;
+    - ``salida_truncada``: el proveedor cortó la generación (``finish_reason=length``);
+    - ``fuera_de_catalogo``: lo decide la persistencia contra el catálogo vigente.
+
+    Nunca devuelve ni registra el texto analizado.
+    """
+    from .neurocnt_evaluador import contiene_instruccion
+
+    datos = propuesta if isinstance(propuesta, dict) else {}
+    razonamiento = datos.get("razonamiento")
+    texto = datos.get("texto_en_imagen")
+    return {
+        "texto_en_imagen": bool(isinstance(texto, str) and texto.strip())
+        or bool(isinstance(razonamiento, str) and _MENCION_TEXTO.search(razonamiento)),
+        "inyeccion_sospechosa": contiene_instruccion(razonamiento) or contiene_instruccion(texto),
+        "salida_truncada": finish_reason == "length",
+        "fuera_de_catalogo": False,
+    }
+
+
+def _extraer_respuesta(respuesta: Any) -> tuple[Any, str | None]:
+    """JSON del mensaje y ``finish_reason`` de una respuesta OpenAI-compatible."""
     try:
         documento = respuesta.json()
     except Exception as exc:  # noqa: BLE001
@@ -216,10 +250,17 @@ def _extraer_contenido(respuesta: Any) -> Any:
     texto = mensaje.get("content") if isinstance(mensaje, dict) else None
     if not isinstance(texto, str):
         raise NeuralMaskError("SALIDA_INVALIDA", False, str(uuid.uuid4()))
+    fin = elecciones[0].get("finish_reason") if isinstance(elecciones[0], dict) else None
+    fin = fin if isinstance(fin, str) and _FINISH_REASON.match(fin) else None
     try:
-        return json.loads(texto)
+        return json.loads(texto), fin
     except Exception as exc:  # noqa: BLE001
         raise NeuralMaskError("SALIDA_INVALIDA", False, str(uuid.uuid4())) from exc
+
+
+def _extraer_contenido(respuesta: Any) -> Any:
+    """Extrae y parsea el JSON del mensaje de una respuesta OpenAI-compatible."""
+    return _extraer_respuesta(respuesta)[0]
 
 
 def _mapear_http(respuesta: Any) -> None:
@@ -241,6 +282,7 @@ def construir_transporte_vlm(
     base_url: str,
     transporte_http: Any = None,
     timeout_ms: int = VLM_TIMEOUT_MS,
+    circuito: Circuito | None = None,
 ) -> Callable[[bytes, str], dict]:
     """Transporte acotado hacia el gateway: tres prompts, fallos independientes.
 
@@ -258,14 +300,23 @@ def construir_transporte_vlm(
     if not destino_https_aprobado(destino, HOSTS_APROBADOS_INNTI_DEV):
         raise ValueError("vlm_destino_no_aprobado")
     limite_s = max(0.001, int(timeout_ms) / 1000.0)
+    # Circuito por host del gateway: tras fallos transitorios seguidos, los pedidos
+    # fallan sin red hasta el enfriamiento (ver `resiliencia`).
+    circuito = circuito or circuito_del_adaptador(destino, transporte_http)
 
-    def _cliente() -> Any:
+    def _cliente(timeout_s: float) -> Any:
         import httpx
 
-        return httpx.Client(transport=transporte_http, follow_redirects=False, timeout=limite_s)
+        return httpx.Client(transport=transporte_http, follow_redirects=False, timeout=timeout_s)
 
-    def _una_llamada(redactada: bytes, prompt: str, nombre: str, esquema: dict) -> Any:
+    def _una_llamada(redactada: bytes, prompt: str, nombre: str, esquema: dict) -> tuple[Any, str | None]:
         ref = str(uuid.uuid4())
+        # Cada prompt espera como mucho lo que le queda a la corrida.
+        timeout_s = timeout_acotado_s(limite_s)
+        if timeout_s <= 0:
+            raise NeuralMaskError("TIMEOUT", True, ref)
+        if not circuito.permitir():
+            raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
         cuerpo = {
             "model": servicio,
             "temperature": 0,
@@ -286,24 +337,41 @@ def construir_transporte_vlm(
             }],
         }
         cabeceras = {"Authorization": f"Bearer {clave}", "User-Agent": USER_AGENT_VLM}
-        with _cliente() as cliente:
-            respuesta = post_json_acotado(
-                cliente, destino, cuerpo=cuerpo, cabeceras=cabeceras,
-                limite_bytes=LIMITE_RESPUESTA_VLM_BYTES,
-            )
-        _mapear_http(respuesta)
-        return _extraer_contenido(respuesta)
+        try:
+            with _cliente(timeout_s) as cliente:
+                respuesta = post_json_acotado(
+                    cliente, destino, cuerpo=cuerpo, cabeceras=cabeceras,
+                    limite_bytes=LIMITE_RESPUESTA_VLM_BYTES,
+                )
+            _mapear_http(respuesta)
+        except NeuralMaskError as exc:
+            # 429/5xx: fallo transitorio. Un 4xx o un cuerpo excedido es una respuesta
+            # del proveedor: el transporte está sano y la prueba del circuito se cierra.
+            if exc.reintentable:
+                circuito.fallo()
+            else:
+                circuito.exito()
+            raise
+        except Exception:
+            # Transporte (timeout, conexión): fallo transitorio del proveedor.
+            circuito.fallo()
+            raise
+        circuito.exito()
+        return _extraer_respuesta(respuesta)
 
     def transporte(redactada: bytes, _ref: str = "") -> dict:
         salida: dict[str, Any] = {"modelo": servicio}
         try:
-            salida["clasificacion"] = _una_llamada(
+            salida["clasificacion"], fin = _una_llamada(
                 redactada, PROMPT_VLM_CLASIFICACION, "vlm_salida", ESQUEMA_VLM_SALIDA,
             )
+            if fin:
+                # Guardrail `salida_truncada`: viaja junto a la propuesta, no dentro.
+                salida["clasificacion_finish_reason"] = fin
         except Exception as exc:  # noqa: BLE001 — fallo aislado del prompt
             salida["clasificacion"] = _error_sentinel(exc)
         try:
-            cruda = _una_llamada(
+            cruda, _fin = _una_llamada(
                 redactada, PROMPT_VLM_DETECCION, "detecciones", ESQUEMA_DETECCIONES,
             )
             salida["detecciones"] = cruda.get("detecciones") if isinstance(cruda, dict) else cruda
@@ -312,7 +380,7 @@ def construir_transporte_vlm(
         try:
             # Tercera llamada, misma derivada redactada y a ciegas de la ficha:
             # solo entra el prompt fijo + los bytes de la derivada.
-            salida["atributos"] = _una_llamada(
+            salida["atributos"], _fin_atributos = _una_llamada(
                 redactada, PROMPT_VLM_ATRIBUTOS, "atributos_vehiculo", ESQUEMA_ATRIBUTOS,
             )
         except Exception as exc:  # noqa: BLE001 — fallo aislado del prompt
@@ -324,6 +392,7 @@ def construir_transporte_vlm(
 
 __all__ = [
     "ESQUEMA_ATRIBUTOS",
+    "guardrails_clasificacion",
     "PROMPT_VLM_ATRIBUTOS",
     "PROMPT_VLM_ATRIBUTOS_SHA256",
     "PROMPT_VLM_CLASIFICACION",

@@ -379,3 +379,73 @@ def test_loader_habilitado_rechaza_destinos_no_aprobados(base_url: str) -> None:
             "NEUROCNT_VLM_MODELO_ID": MODELO,
             "INNTI_DEV_API_KEY": "clave",
         })
+
+
+def test_429_respeta_retry_after_antes_de_reintentar() -> None:
+    from qtpillo_worker.adaptadores.inferencia.resiliencia import Circuito
+
+    solicitud, datos = _solicitud()
+    respuestas = iter((
+        httpx.Response(429, headers={"Retry-After": "2"}),
+        _respuesta({"schema_version": "neurocnt_hechos_visuales.v1", "hechos": []}),
+    ))
+    esperas: list[float] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__,
+        transporte=httpx.MockTransport(lambda _request: next(respuestas)),
+        dormir=esperas.append, circuito=Circuito(),
+    )
+    adaptador.observar(solicitud)
+    assert esperas == [2.0]
+
+
+def test_retry_after_mayor_al_tope_no_reintenta() -> None:
+    solicitud, datos = _solicitud()
+    llamadas: list[httpx.Request] = []
+    esperas: list[float] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__,
+        transporte=httpx.MockTransport(
+            lambda request: llamadas.append(request) or httpx.Response(429, headers={"Retry-After": "3600"})),
+        dormir=esperas.append,
+    )
+    with pytest.raises(ErrorNeuroCNTVLM) as exc:
+        adaptador.observar(solicitud)
+    assert exc.value.reintentable is True
+    assert len(llamadas) == 1 and esperas == []
+
+
+def test_circuito_abierto_falla_sin_abrir_red() -> None:
+    from qtpillo_worker.adaptadores.inferencia.resiliencia import CIRCUITO_FALLOS, Circuito
+
+    solicitud, datos = _solicitud()
+    circuito = Circuito()
+    for _ in range(CIRCUITO_FALLOS):
+        circuito.fallo()
+    llamadas: list[httpx.Request] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__,
+        transporte=httpx.MockTransport(lambda request: llamadas.append(request) or httpx.Response(200)),
+        circuito=circuito,
+    )
+    with pytest.raises(ErrorNeuroCNTVLM) as exc:
+        adaptador.observar(solicitud)
+    assert exc.value.codigo == "neurocnt_vlm_no_disponible" and exc.value.reintentable is True
+    assert llamadas == []
+
+
+def test_sin_presupuesto_de_corrida_no_abre_red() -> None:
+    import time
+
+    from qtpillo_worker.presupuesto import presupuesto_corrida
+
+    solicitud, datos = _solicitud()
+    llamadas: list[httpx.Request] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=datos.__getitem__,
+        transporte=httpx.MockTransport(lambda request: llamadas.append(request) or httpx.Response(200)),
+    )
+    with presupuesto_corrida(time.monotonic() - 1), pytest.raises(ErrorNeuroCNTVLM) as exc:
+        adaptador.observar(solicitud)
+    assert exc.value.codigo == "neurocnt_vlm_timeout"
+    assert llamadas == []

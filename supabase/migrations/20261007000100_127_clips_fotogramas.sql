@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 124 · tabla clips_fotogramas (CA-worker-video-clip)
+-- QTPillo · lote 127 · tabla clips_fotogramas (CA-worker-video-clip)
 -- Fuente: Engram #7765 (CA enmendado) · #7769 (plan rev 2, D1/D7 v2)
 -- Depende de: tablas reportes (FK), lote 03_roles_helpers (app_es_validador)
 -- Idempotente: sí (create table/index if not exists + drop policy if exists)
@@ -9,10 +9,11 @@
 -- las 1-3 fotos originales de CA-2 con sus constraints intactas (limite de 3 no-mapa, enum de
 -- tipo, UNIQUE(derivada_de,tipo,modelo_id), regex de ruta) y NO se toca aqui.
 --
--- El lote 124 (`20261005100600`) es el UNICO autorizado por el CA enmendado; los lotes 125-131
--- siguen reservados. Antes de crear se aplico la heuristica `colision de version de migracion`:
--- se verifico que ningun objeto clips_fotogramas existe en el remoto, de modo que no hay
--- intencion ya aplicada que reutilizar.
+-- El lote 127 (`20261007000100`) es el UNICO autorizado por el CA enmendado; era el lote 124
+-- antes de la renumeracion del merge de `development` (los 124/125 locales colisionaban con los
+-- lotes 124-126 ya aplicados en el remoto); los lotes 129-131 siguen reservados. Antes de crear
+-- se aplico la heuristica `colision de version de migracion`: se verifico que ningun objeto
+-- clips_fotogramas existe en el remoto, de modo que no hay intencion ya aplicada que reutilizar.
 --
 -- Forma de ruta (contrato del worker): <uid>/<reporte_id>/<uuid>_(clave_<i>|recibida_<i>).jpg,
 -- en el bucket existente evidencias-derivadas. El sufijo distingue clave/recibida del tipo+indice

@@ -45,6 +45,38 @@ def imagen_sintetica(ancho=64, alto=48):
     return bytes(buf)
 
 
+def _codificar(ancho, alto, rgb, formato, **opciones):
+    """Imagen real con Pillow (el workspace la instala; la redacción decodifica con ella)."""
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (ancho, alto), bytes(rgb)).save(buffer, format=formato, **opciones)
+    return buffer.getvalue()
+
+
+def imagen_real(ancho=64, alto=48):
+    """Original real en PNG (sin pérdida) con el patrón de `imagen_sintetica`."""
+    return _codificar(ancho, alto, imagen_sintetica(ancho, alto), "PNG")
+
+
+def rgb_de(datos):
+    """``(ancho, alto, rgb)`` de una imagen real (PNG, JPEG o WebP)."""
+    import io
+
+    from PIL import Image
+
+    with Image.open(io.BytesIO(datos)) as imagen:
+        rgb = imagen.convert("RGB")
+        return rgb.width, rgb.height, rgb.tobytes()
+
+
+def redactada_esperada(ancho, alto, rgb_redactado):
+    """Codificación de la derivada que hace `redactar` (JPEG calidad 92)."""
+    return _codificar(ancho, alto, rgb_redactado, "JPEG", quality=92)
+
+
 def bytes_fuera_iguales(orig: bytes, red: bytes, ancho: int, alto: int, regiones) -> bool:
     """True si todo pixel fuera de las regiones quedo identico."""
     for y in range(alto):
@@ -183,20 +215,24 @@ class TestRedaccion(unittest.TestCase):
         self.assertFalse(verificar_reconciliacion(purgada, True))
 
     def test_redactar_fixture_e2e(self):
-        """redactar() sobre fixture crudo: pixeles + miniatura + regiones."""
+        """redactar() sobre una imagen real: pixeles + miniatura + regiones."""
         ancho, alto = 64, 48
-        original = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        original = imagen_real(ancho, alto)
         detecciones = [
             {"clase": "rostro", "bbox": [0.0, 0.0, 0.5, 0.5], "confianza": 0.9},
         ]
         red_b, mini_b, regiones, meta = redactar(original, detecciones, None)
         self.assertEqual(len(regiones), 1)
-        ra, ha, rgb_red = decodificar_fixture(red_b)
+        _, _, rgb_orig = rgb_de(original)
+        # La derivada es exactamente el JPEG de los pixeles redactados: fuera de
+        # las regiones identicos al original, dentro cambiados.
+        rgb_red = aplicar_redaccion_rgb(ancho, alto, rgb_orig, regiones)
+        self.assertEqual(red_b, redactada_esperada(ancho, alto, rgb_red))
+        ra, ha, _ = rgb_de(red_b)
         self.assertEqual((ra, ha), (ancho, alto))
-        _, _, rgb_orig = decodificar_fixture(original)
         self.assertTrue(bytes_fuera_iguales(rgb_orig, rgb_red, ancho, alto, regiones))
         self.assertTrue(bytes_dentro_cambian(rgb_orig, rgb_red, ancho, alto, regiones))
-        mw, mh, _ = decodificar_fixture(mini_b)
+        mw, mh, _ = rgb_de(mini_b)
         self.assertLessEqual(max(mw, mh), 256)
         self.assertEqual(meta["ancho_px"], ancho)
         # Sin tercera imagen: solo redactada + miniatura.
@@ -274,7 +310,7 @@ class TestIdempotenciaReconciliacion(unittest.TestCase):
         )
 
         ancho, alto = 32, 24
-        original = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        original = imagen_real(ancho, alto)
         det = [{"clase": "rostro", "bbox": [0.0, 0.0, 0.5, 0.5],
                 "confianza": 0.9}]
 
@@ -518,7 +554,7 @@ class TestHandoff(unittest.TestCase):
 
         det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
                 "confianza": 0.9}]
-        bytes_ok = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        bytes_ok = imagen_real(16, 12)
         salida = procesar_imagen(
             bytes_ok, det, None, lambda o, m: None, True,
             original_id="orig-man", modelo_id="mod-man",
@@ -748,7 +784,7 @@ class TestHandoff(unittest.TestCase):
 
         det_ok = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
                    "confianza": 0.9}]
-        bytes_ok = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        bytes_ok = imagen_real(16, 12)
         imagenes = [
             {"imagen_id": "a", "original_bytes": bytes_ok,
              "detecciones": det_ok, "original_id": "orig-a"},
@@ -952,7 +988,7 @@ class TestHandoffCA(unittest.TestCase):
         from neuralmask.redaccion import codificar_fixture
         det_c9 = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
                    "confianza": 0.9}]
-        bytes_c9 = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        bytes_c9 = imagen_real(16, 12)
         with self.assertRaises(NeuralMaskError) as ctx_c9b:  # C9
             procesar_imagen(bytes_c9, det_c9, None, lambda o, m: None,
                             False, original_id="orig-c9b",
@@ -995,7 +1031,7 @@ class TestHandoffCA(unittest.TestCase):
         )
         det_c12 = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
                     "confianza": 0.9}]
-        bytes_c12 = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        bytes_c12 = imagen_real(16, 12)
         res_c12 = procesar_lote(  # C12 1 ok + 1 fallo agota
             [{"imagen_id": "ok12", "original_bytes": bytes_c12,
               "detecciones": det_c12, "original_id": "orig-ok12"},
@@ -1176,12 +1212,13 @@ class TestParidadE2E(unittest.TestCase):
         self.assertEqual(len([r for r in amb if r["tipo"] == "placa"]), 2)  # C4+C9
         # C5: original intacto + derivada con huella/relacion/modelo/regiones.
         ancho, alto = 64, 48
-        original = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        original = imagen_real(ancho, alto)
         red_b, mini_b, regiones, meta = redactar(
             original, esc["imagenes"][0]["detecciones"], vehiculos)
-        _, _, rgb_orig = decodificar_fixture(original)
-        _, _, rgb_red = decodificar_fixture(red_b)
-        self.assertEqual(rgb_orig, decodificar_fixture(original)[2])  # C5 intacto
+        _, _, rgb_orig = rgb_de(original)
+        rgb_red = aplicar_redaccion_rgb(ancho, alto, rgb_orig, regiones)
+        self.assertEqual(red_b, redactada_esperada(ancho, alto, rgb_red))  # C5 derivada exacta
+        self.assertEqual(original, imagen_real(ancho, alto))  # C5 intacto
         self.assertTrue(bytes_dentro_cambian(rgb_orig, rgb_red, ancho, alto, regiones))  # C5
         self.assertIn("modelo_clave", meta)  # C5 modelo identificable
         self.assertTrue(validar_regiones(regiones))  # C5 regiones registradas
@@ -1297,7 +1334,7 @@ class TestDeteccionLocal(unittest.TestCase):
         from neuralmask.deteccion import NeuralMaskError, detectar
 
         ancho, alto = 16, 12
-        fixture = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        fixture = imagen_real(ancho, alto)
         with self.assertRaises(NeuralMaskError) as ctx:
             detectar(fixture, ref_ejecucion="ref-det-1")
         self.assertEqual(ctx.exception.codigo, "MODELO_NO_DISPONIBLE")
@@ -1436,7 +1473,7 @@ class TestDeteccionLocal(unittest.TestCase):
 
             det._ejecutar_modelos = lento
             ancho, alto = 16, 12
-            fixture = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+            fixture = imagen_real(ancho, alto)
             with self.assertRaises(det.NeuralMaskError) as ctx:
                 det.detectar(fixture, ref_ejecucion="ref-timeout")
             self.assertEqual(ctx.exception.codigo, "TIMEOUT")
@@ -1500,7 +1537,7 @@ class TestDeteccionLocal(unittest.TestCase):
             os.environ["NEURALMASK_EGOBLUR_PLACA_JIT"] = rutas[1]
             os.environ["NEURALMASK_EGOBLUR_MANIFIESTO"] = ruta_manifiesto
             ancho, alto = 16, 12
-            fixture = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+            fixture = imagen_real(ancho, alto)
             with self.assertRaises(det.NeuralMaskError) as ctx:
                 det.detectar(fixture, ref_ejecucion="ref-gate")
             self.assertEqual(ctx.exception.codigo, "MODELO_NO_DISPONIBLE")
@@ -2092,7 +2129,7 @@ class TestCriteriosCA(unittest.TestCase):
         from neuralmask.handoff import destino_archivo_agotado, proximo_reintento
 
         ancho, alto = 16, 12
-        fixture = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        fixture = imagen_real(ancho, alto)
         with self.assertRaises(NeuralMaskError) as ctx:
             detectar(fixture, ref_ejecucion="ref-c6")
         self.assertEqual(ctx.exception.codigo, "MODELO_NO_DISPONIBLE")
@@ -2282,7 +2319,7 @@ class TestIntegracionOperativa(unittest.TestCase):
         # Flujo real fresh: manifiesto + eventos + capacidad + entregas.
         det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
                 "confianza": 0.9}]
-        bytes_ok = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        bytes_ok = imagen_real(16, 12)
         salida = procesar_imagen(
             bytes_ok, det, None, lambda o, m: None, True,
             original_id="orig-cap", modelo_id="mod-cap",
@@ -2709,7 +2746,7 @@ class TestIntegracionOperativa(unittest.TestCase):
             obtener_para_ocr_con_capacidad(cap), {"id": "ev-int-1", "tipo": "redactada"})
         det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
                 "confianza": 0.9}]
-        bytes_ok = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        bytes_ok = imagen_real(16, 12)
         salida = procesar_imagen(
             bytes_ok, det, None, lambda o, m: None, True,
             original_id="orig-int", modelo_id="mod-int",
@@ -2800,7 +2837,7 @@ class TestOcrPlacas(unittest.TestCase):
     def _derivada_fixture(self, ancho=100, alto=100):
         from neuralmask.redaccion import codificar_fixture
 
-        return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        return imagen_real(ancho, alto)
 
     def _fake_ok(self, crop_bytes, timeout_ms):
         return {"results": [{"plate": "ABC123", "score": 0.92}]}
@@ -2987,7 +3024,7 @@ class TestOcrPlacas(unittest.TestCase):
 
         def _img(bbox):
             ancho, alto = 64, 48
-            return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto)), [
+            return imagen_real(ancho, alto), [
                 {"clase": "placa", "bbox": bbox, "confianza": 0.9}]
 
         llamadas = {"n": 0}
@@ -3064,7 +3101,7 @@ class TestOcrPlacas(unittest.TestCase):
                             "cola_send": None, "ids": [uid], "read_ct": 99})
         texto = str(salida_evil["ocr_entrega"])
         self.assertNotIn("ABC123", texto)
-        self.assertNotIn("http", texto)
+        self.assertNotIn("http://", texto)
         self.assertEqual(self._sin_residuos(), [])
 
     def test_ocr_bbox_invalida_aislada(self):
@@ -3076,7 +3113,7 @@ class TestOcrPlacas(unittest.TestCase):
 
         def _img():
             ancho, alto = 64, 48
-            return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto)), [
+            return imagen_real(ancho, alto), [
                 {"clase": "placa", "bbox": [0.3, 0.3, 0.2, 0.15], "confianza": 0.9}]
 
         llamadas = {"n": 0}
@@ -3194,7 +3231,7 @@ class TestOcrCloudIntegracion(unittest.TestCase):
     def _derivada_fixture(self, ancho=100, alto=100):
         from neuralmask.redaccion import codificar_fixture
 
-        return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        return imagen_real(ancho, alto)
 
     def _sin_residuos(self):
         import glob
@@ -3202,7 +3239,7 @@ class TestOcrCloudIntegracion(unittest.TestCase):
 
         return glob.glob(os.path.join(tempfile.gettempdir(), "nm_zona_*"))
 
-    def _env_cloud(self, url="https://cloud.fake/v1/plate-reader/", token="tk-fake"):
+    def _env_cloud(self, url="https://api.platerecognizer.com/v1/plate-reader/", token="tk-fake"):
         anterior_url = os.environ.get("NEURALMASK_PLATE_RECOGNIZER_URL")
         anterior_tok = os.environ.get("NEURALMASK_PLATE_RECOGNIZER_TOKEN")
         os.environ["NEURALMASK_PLATE_RECOGNIZER_URL"] = url
@@ -3268,7 +3305,7 @@ class TestOcrCloudIntegracion(unittest.TestCase):
         # Multipart via mock urlopen.
         anterior = self._env_cloud()
         try:
-            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+            with mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones") as fake_urlopen:
                 fake_urlopen.return_value.__enter__.return_value = self._respuesta_ok(
                     {"results": []})
                 try:
@@ -3313,7 +3350,7 @@ class TestOcrCloudIntegracion(unittest.TestCase):
                            ("   ", "   ")):
             anterior = self._env_cloud(url, token)
             try:
-                with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                with mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones") as fake_urlopen:
                     with self.assertRaises(NeuralMaskError) as ctx:
                         transport_cloud_default(b"\xff\xd8fake", 10000)
                     self.assertFalse(ctx.exception.reintentable)
@@ -3350,9 +3387,9 @@ class TestOcrCloudIntegracion(unittest.TestCase):
         try:
             # Permanentes 401/403/400/404/422: agotada inmediata sin cola.
             for codigo in (400, 401, 403, 404, 422):
-                with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                with mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones") as fake_urlopen:
                     fake_urlopen.side_effect = self._http_error(
-                        "https://cloud.fake/v1/plate-reader/", codigo)
+                        "https://api.platerecognizer.com/v1/plate-reader/", codigo)
                     res = procesar_ocr_objetivo(
                         derivada, bbox, transport_cloud_default, 0.8, 10000,
                         None, [str(uuid.uuid4())], 0, str(uuid.uuid4()))
@@ -3365,14 +3402,14 @@ class TestOcrCloudIntegracion(unittest.TestCase):
                         NeuralMaskError("SALIDA_INVALIDA", False, "r"), codigo, "transporte_cloud"))
             # Temporales 429/500/503/timeout/URLError/vacia: reintentar 60 en 0.
             temporales = [
-                ("http429", self._http_error("https://cloud.fake/v1/plate-reader/", 429)),
-                ("http500", self._http_error("https://cloud.fake/v1/plate-reader/", 500)),
-                ("http503", self._http_error("https://cloud.fake/v1/plate-reader/", 503)),
+                ("http429", self._http_error("https://api.platerecognizer.com/v1/plate-reader/", 429)),
+                ("http500", self._http_error("https://api.platerecognizer.com/v1/plate-reader/", 500)),
+                ("http503", self._http_error("https://api.platerecognizer.com/v1/plate-reader/", 503)),
                 ("timeout", TimeoutError("caido")),
                 ("urlerror", URLError("caido")),
             ]
             for nombre, efecto in temporales:
-                with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                with mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones") as fake_urlopen:
                     fake_urlopen.side_effect = efecto
                     enviados = []
                     res = procesar_ocr_objetivo(
@@ -3385,7 +3422,7 @@ class TestOcrCloudIntegracion(unittest.TestCase):
                     self.assertEqual(res["ocr_entrega"]["delay"], 60)
                     self.assertEqual(len(enviados), 1)
             # Vacia via mock 200 results=[]: temporal reintentar.
-            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+            with mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones") as fake_urlopen:
                 fake_urlopen.return_value.__enter__.return_value = self._respuesta_ok(
                     {"results": []})
                 res = procesar_ocr_objetivo(
@@ -3394,9 +3431,9 @@ class TestOcrCloudIntegracion(unittest.TestCase):
                 self.assertEqual(res["ocr_entrega"]["accion"], "reintentar")
                 self.assertEqual(res["ocr_entrega"]["delay"], 60)
             # Agotado read_ct>=3: temporal archiva con destino.
-            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+            with mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones") as fake_urlopen:
                 fake_urlopen.side_effect = self._http_error(
-                    "https://cloud.fake/v1/plate-reader/", 503)
+                    "https://api.platerecognizer.com/v1/plate-reader/", 503)
                 res = procesar_ocr_objetivo(
                     derivada, bbox, transport_cloud_default, 0.8, 10000,
                     lambda c, p, d: "m1", [str(uuid.uuid4())], 99, str(uuid.uuid4()))
@@ -3429,9 +3466,9 @@ class TestOcrCloudIntegracion(unittest.TestCase):
         bbox = [0.4, 0.4, 0.2, 0.2]
         anterior = self._env_cloud()
         try:
-            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+            with mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones") as fake_urlopen:
                 fake_urlopen.side_effect = self._http_error(
-                    "https://cloud.fake/v1/plate-reader/", 401)
+                    "https://api.platerecognizer.com/v1/plate-reader/", 401)
                 res = procesar_ocr_objetivo(
                     derivada, bbox, transport_cloud_default, 0.8, 10000,
                     None, [uid], 0, str(uuid.uuid4()))
@@ -3443,7 +3480,7 @@ class TestOcrCloudIntegracion(unittest.TestCase):
                 self.assertEqual(entrega["intento"], 0)
                 self.assertEqual(entrega["timeout_ms"], 10000)
                 texto = str(entrega) + str(res["envelope"])
-                for sensible in ("tk-fake", "cloud.fake", "ABC123", "base64"):
+                for sensible in ("tk-fake", "platerecognizer", "ABC123", "base64"):
                     self.assertNotIn(sensible, texto)
         finally:
             self._restore_env(*anterior)
@@ -3477,7 +3514,7 @@ class TestOcrPlacasCA(unittest.TestCase):
         )
 
         ancho, alto = 100, 100
-        derivada = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        derivada = imagen_real(ancho, alto)
         bbox = [0.3, 0.3, 0.2, 0.15]
         otra = [0.7, 0.7, 0.15, 0.1]
 

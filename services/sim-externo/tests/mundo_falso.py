@@ -351,6 +351,8 @@ def app_mcp(base: BaseFalsa, verificador: VerificadorFalso, *, rafaga: int = 25)
         "QTPILLO_MCP_TRANSPORTE": "http",
         "QTPILLO_MCP_RPS": "0.1",
         "QTPILLO_MCP_BURST": str(rafaga),
+        # El MCP solo atiende los Host declarados (protección contra DNS rebinding).
+        "QTPILLO_MCP_HOSTS_PERMITIDOS": HOST_MCP,
     })
     adaptadores = Adaptadores(servicio=base, verificador_jwt=verificador, reloj=RelojFijo(), huella=Huella())
     return crear_app_http(crear_servidor(config, adaptadores), config, base)

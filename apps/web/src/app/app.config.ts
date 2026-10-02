@@ -17,7 +17,11 @@ import { TraspasoSesionService } from './compartido/clientes/traspaso-sesion.ser
 import { proveedoresMedicion } from './compartido/medicion/proveedores-medicion';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service';
+import type { Superficie } from './compartido/superficie/superficie';
 import { purgarColaDiferida } from './funcionalidades/captura/servicios/purga-diferida';
+
+/** Superficie fijada en compilación (como en `app.routes.ts`); sin ella (`todo`, `ng test`) no existe. */
+declare const QX_SUPERFICIE: Superficie | undefined;
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -50,6 +54,14 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       inject(InstalacionPwaService).iniciar();
       inject(ActualizacionPwaService).iniciar();
+    }),
+    // Cierre por inactividad de la sesión del personal (30 min, aviso 1 min antes): fuera del portal ciudadano. Con el
+    // `define` de la superficie, esbuild descarta el import() en el build del portal; el servicio y su aviso llegan en
+    // un chunk diferido y deciden con la sesión (`aplicaCierrePorInactividad`).
+    provideAppInitializer(() => {
+      if (typeof QX_SUPERFICIE !== 'undefined' && QX_SUPERFICIE === 'portal') return;
+      const injector = inject(Injector);
+      void import('./compartido/inactividad/cierre-inactividad.service').then((m) => injector.get(m.CierreInactividadService).iniciar());
     }),
     // Preferencias de accesibilidad de la persona (contrato I3), aplicadas en <html> antes del primer render de rutas.
     ...proveedoresAccesibilidad(),
