@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -14,11 +15,13 @@ import {
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCameraOff, lucideRefreshCw, lucideVideo } from '@ng-icons/lucide';
 
+import { AyudaInfoComponent } from '../../../compartido/ui/ayuda-info.component';
 import { SeleccionVehiculoComponent } from '../../../compartido/ui/seleccion-vehiculo.component';
 import { seguirObjetivo, type Caja, type Deteccion, type ResultadoSeleccion } from '../deteccion/deteccion';
 import { DetectorVehiculosService } from '../deteccion/detector-vehiculos.service';
 import { CamaraService, instruccionesPermisoCamara } from '../servicios/camara.service';
 import type { Tamano } from '../servicios/tap';
+import { TEXTO_AYUDA_VIGILANCIA } from './ayuda-vigilancia';
 import type { ContextoEnvioClip } from './envio-clip.component';
 import { MENSAJE_NO_REPRODUCIBLE, MENSAJE_SIN_MIME, esFalloClip, GrabadorClipService, type ClipLocal } from './grabador-clip.service';
 import { MAX_CLIPS_SESION } from './limites-vigilancia';
@@ -26,15 +29,16 @@ import { RevisionClipsComponent } from './revision-clips.component';
 import { SesionVigilanciaService } from './sesion-vigilancia.service';
 
 /**
- * Vigilancia local (CA-captura-local-clip): cámara en vivo, vehículo objetivo tocado en pantalla y agenda
- * de sesión de 15 min en primer plano. Cada toque válido dispara una captura con pre-roll; al llegar a 3
- * clips la sesión termina y presenta la revisión local. Sin GPS, sin backend y sin envío: los clips viven
- * como Object URLs en el dispositivo hasta que se descartan o se sale de la pantalla.
+ * Vigilancia local (CA-vigilancia-captura-directa): al abrir el modo la cámara y la detección ya están vivas
+ * (preview sin grabación). «Iniciar vigilancia» abre la sesión de hasta 15 min con anillo de pre-roll; cada
+ * toque confirmado sobre un vehículo inicia un clip (pre-roll + seguimiento hasta pérdida o 20 s post-roll).
+ * «Cortar clip» cierra el clip actual sin detener la sesión; «Terminar vigilancia» cierra la sesión sin
+ * confirmación, consume el cupo y lleva a la revisión local. Sin GPS, sin backend y sin envío automático.
  */
 @Component({
   selector: 'qx-vigilancia',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgIcon, SeleccionVehiculoComponent, RevisionClipsComponent],
+  imports: [AyudaInfoComponent, NgIcon, SeleccionVehiculoComponent, RevisionClipsComponent],
   providers: [CamaraService, DetectorVehiculosService, GrabadorClipService, SesionVigilanciaService],
   viewProviders: [provideIcons({ lucideCameraOff, lucideRefreshCw, lucideVideo })],
   template: `
@@ -50,7 +54,7 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
               [fotograma]="fotograma()"
               [estadoDetector]="detector.estado()"
               [fuente]="video"
-              (seleccion)="seleccion.set($event)"
+              (seleccion)="onSeleccion($event)"
             />
           } @else if (camara.estado() !== 'inactiva' && camara.estado() !== 'solicitando') {
             <div class="aviso" role="alert" data-testid="camara-no-disponible">
@@ -74,8 +78,12 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
 
         <div class="fila">
           <span class="tiempo" data-testid="tiempo-restante"><ng-icon name="lucideVideo" size="16" strokeWidth="1.5" aria-hidden="true" />{{ tiempo() }}</span>
+          @if (sesion.estado() === 'vigilando') {
+            <span class="grabando" data-testid="indicador-grabando" role="status"><span class="punto" aria-hidden="true"></span>Grabando</span>
+          }
           <span class="contador" data-testid="contador-clips" aria-live="polite">{{ clips().length }} de {{ limite }}</span>
         </div>
+        <p class="ayuda-fila"><qx-ayuda-info testid="ayuda-vigilancia" [texto]="textoAyuda" /> Ayuda de vigilancia</p>
 
         @if (sesion.limiteDiario()) {
           <p class="limite" role="alert" data-testid="limite-diario">{{ sesion.mensajeLimite() }}</p>
@@ -87,17 +95,12 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
           <p class="fallo" role="alert" data-testid="fallo-clip">{{ fallo() }}</p>
         }
 
-        <button
-          type="button"
-          class="disparador"
-          data-testid="btn-disparar-clip"
-          aria-label="Capturar clip del vehículo marcado"
-          [disabled]="!puedeCapturar()"
-          [attr.aria-busy]="capturando() ? 'true' : null"
-          (click)="disparar()"
-        >
-          <span aria-hidden="true"></span>
-        </button>
+        @if (clipActivo()) {
+          <button type="button" class="cortar" data-testid="btn-cortar-clip" (click)="cortar()">Cortar clip</button>
+        }
+        @if (sesion.estado() === 'vigilando' || sesion.estado() === 'pausada') {
+          <button type="button" class="terminar" data-testid="btn-terminar-vigilancia" (click)="terminar()">Terminar vigilancia</button>
+        }
         <p class="instruccion" data-testid="instruccion-vigilancia" aria-live="polite">{{ instruccion() }}</p>
       }
     </div>
@@ -112,18 +115,20 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
     .aviso .titulo { font-weight: var(--qx-weight-bold); }
     .reintentar { display: inline-flex; align-items: center; gap: var(--qx-space-2); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-4); border: 1px solid var(--qx-white); border-radius: var(--qx-radius); background: transparent; color: var(--qx-white); font-weight: var(--qx-weight-bold); cursor: pointer; }
     .iniciar { display: inline-flex; align-items: center; justify-content: center; gap: var(--qx-space-2); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-4); border: 0; border-radius: var(--qx-radius); background: var(--qx-text-link); color: var(--qx-white); font-weight: var(--qx-weight-bold); cursor: pointer; }
-    .fila { display: flex; justify-content: space-between; gap: var(--qx-space-2); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .fila { display: flex; align-items: center; justify-content: space-between; gap: var(--qx-space-2); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .fila span { display: inline-flex; align-items: center; gap: var(--qx-space-1); }
+    .grabando { color: var(--qx-danger); font-weight: var(--qx-weight-bold); }
+    .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--qx-danger); animation: latido 1200ms ease-in-out infinite; }
+    @keyframes latido { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
     .contador { font-weight: var(--qx-weight-bold); color: var(--qx-text); }
+    .ayuda-fila { display: inline-flex; align-items: center; gap: var(--qx-space-1); margin: 0; color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
     .limite, .aviso-pausa, .fallo { margin: 0; text-align: center; }
     .limite, .aviso-pausa { color: var(--qx-danger); }
     .fallo { color: var(--qx-danger); }
-    .disparador { align-self: center; width: 72px; height: 72px; display: grid; place-items: center; border: 4px solid var(--qx-bg); border-radius: 50%; background: var(--qx-dark); box-shadow: 0 0 0 2px var(--qx-border); cursor: pointer; transition: transform 120ms ease-out; }
-    .disparador span { width: 54px; height: 54px; border: 2px solid var(--qx-white); border-radius: 50%; }
-    .disparador:active:not(:disabled) { transform: scale(0.94); }
-    .disparador:disabled { opacity: 0.45; cursor: not-allowed; }
-    .disparador:focus-visible { border-radius: 50%; box-shadow: 0 0 0 2px var(--qx-border), var(--qx-focus-ring); }
+    .cortar { align-self: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border: 0; border-radius: var(--qx-radius); background: var(--qx-danger); color: var(--qx-white); font-weight: var(--qx-weight-bold); cursor: pointer; }
+    .terminar { align-self: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-4); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: transparent; color: var(--qx-text); font-weight: var(--qx-weight-bold); cursor: pointer; }
     .instruccion { margin: 0; text-align: center; color: var(--qx-text); }
+    @media (prefers-reduced-motion: reduce) { .punto { animation: none; } }
   `,
 })
 export class VigilanciaComponent {
@@ -143,24 +148,18 @@ export class VigilanciaComponent {
 
   protected readonly limite = MAX_CLIPS_SESION;
   protected readonly ayudaPermiso = instruccionesPermisoCamara(navigator.userAgent);
+  protected readonly textoAyuda = TEXTO_AYUDA_VIGILANCIA;
   protected readonly seleccion = signal<ResultadoSeleccion | null>(null);
   protected readonly objetivo = signal<Deteccion | null>(null);
   protected readonly fotograma = signal<Tamano>({ ancho: 0, alto: 0 });
   protected readonly clips = signal<readonly ClipLocal[]>([]);
-  protected readonly capturando = signal(false);
+  /** Hay un clip grabándose: se ignora cualquier toque nuevo hasta que cierre. */
+  protected readonly clipActivo = signal(false);
   protected readonly fallo = signal('');
+  /** «Terminar vigilancia» descarta el clip en curso (no suma parcial) antes de cerrar la sesión. */
+  private readonly abandonando = signal(false);
 
   protected readonly mostrarRevision = computed(() => this.sesion.estado() === 'finalizada' || this.clips().length >= MAX_CLIPS_SESION);
-
-  protected readonly puedeCapturar = computed(
-    () =>
-      this.camara.estado() === 'activa' &&
-      this.sesion.estado() === 'vigilando' &&
-      this.seleccion() !== null &&
-      this.clips().length < MAX_CLIPS_SESION &&
-      !this.capturando() &&
-      !this.sesion.limiteDiario(),
-  );
 
   protected readonly tiempo = computed(() => {
     const total = Math.ceil(this.sesion.restanteMs() / 1000);
@@ -177,8 +176,8 @@ export class VigilanciaComponent {
     if (this.sesion.estado() === 'pausada') return 'La captura está en pausa. Volvé a la app para continuar';
     if (this.sesion.estado() === 'finalizada') return 'La sesión terminó';
     if (this.sesion.estado() === 'inactiva') return 'Iniciá la vigilancia para empezar';
-    if (!this.seleccion()) return 'Toca el vehículo antes de capturar';
-    return 'Listo. Toca el disparador para capturar el clip';
+    if (this.clipActivo()) return 'Grabando clip… si tocas otro vehículo, queda en espera';
+    return 'Toca el vehículo para iniciar un clip';
   });
 
   protected readonly tituloCamara = computed(() => {
@@ -193,10 +192,14 @@ export class VigilanciaComponent {
   });
 
   constructor() {
-    // El detector corre solo durante la vigilancia activa; con la sesión pausada o terminada queda en pausa.
+    // La cámara se enciende al abrir el modo (preview viva); el anillo de grabación recién arranca al iniciar la sesión.
+    afterNextRender(() => {
+      void this.encender();
+    });
+    // El detector corre con la cámara activa, incluso antes de iniciar la sesión; se pausa sin cámara o con la sesión terminada.
     effect(() => {
       const video = this.video();
-      if (this.sesion.estado() === 'vigilando' && this.camara.estado() === 'activa' && video) {
+      if (this.camara.estado() === 'activa' && this.sesion.estado() !== 'finalizada' && video) {
         void this.detector.iniciar(video.nativeElement);
       } else {
         this.detector.pausar();
@@ -214,17 +217,26 @@ export class VigilanciaComponent {
     this.revocarClips();
     this.clips.set([]);
     this.fallo.set('');
+    this.abandonando.set(false);
+    // Sin cámara disponible no se abre la sesión: no se consume cupo ni se arranca el anillo.
+    if (this.camara.estado() !== 'activa') {
+      this.fallo.set(this.tituloCamara());
+      return;
+    }
     this.sesion.iniciar();
     if (this.sesion.limiteDiario()) return;
-    await this.encender();
+    const stream = this.video()?.nativeElement.srcObject as MediaStream | null;
+    if (stream && !this.grabador.iniciarAnillo(stream)) {
+      this.fallo.set(MENSAJE_SIN_MIME);
+      this.sesion.finalizar('abandono');
+    }
   }
 
+  /** Enciende la cámara (al abrir el modo o al reintentar tras un permiso denegado). No arranca el anillo. */
   protected async encender(): Promise<void> {
     const video = this.video()?.nativeElement;
     if (!video) return;
     await this.camara.iniciar(video);
-    const stream = video.srcObject as MediaStream | null;
-    if (stream && !this.grabador.iniciarAnillo(stream)) this.fallo.set(MENSAJE_SIN_MIME);
   }
 
   protected medirVideo(): void {
@@ -233,8 +245,19 @@ export class VigilanciaComponent {
     this.fotograma.set({ ancho: video.videoWidth, alto: video.videoHeight });
   }
 
+  /**
+   * Toque confirmado (tap en caja, marca manual o Intro) o movimiento del objetivo fijado. Antes de la sesión
+   * solo guarda la selección; durante la vigilancia dispara un clip, salvo que ya haya uno abierto o falte cupo.
+   */
+  protected onSeleccion(r: ResultadoSeleccion | null): void {
+    this.seleccion.set(r);
+    if (!r) return;
+    if (this.sesion.estado() !== 'vigilando' || this.camara.estado() !== 'activa') return;
+    if (this.clipActivo() || this.clips().length >= MAX_CLIPS_SESION || this.sesion.limiteDiario()) return;
+    void this.disparar();
+  }
+
   protected async disparar(): Promise<void> {
-    if (!this.puedeCapturar()) return;
     const seleccion = this.selector()?.resultado() ?? this.seleccion();
     if (!seleccion) return;
     this.objetivo.set(
@@ -242,11 +265,13 @@ export class VigilanciaComponent {
         ? { bbox: [...seleccion.objetivo.bbox] as unknown as Caja, clase: seleccion.objetivo.clase, confianza: seleccion.objetivo.confianza }
         : null,
     );
-    this.capturando.set(true);
+    this.clipActivo.set(true);
     this.fallo.set('');
     this.detector.pausar();
     try {
       const resultado = await this.grabador.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => this.objetivoVisible() });
+      // La sesión se cerró (Terminar vigilancia): el clip en curso se descarta y no se suma a la lista.
+      if (this.abandonando()) return;
       if (esFalloClip(resultado)) {
         this.fallo.set(resultado.mensaje);
         return;
@@ -260,9 +285,22 @@ export class VigilanciaComponent {
     } catch {
       this.fallo.set(MENSAJE_NO_REPRODUCIBLE);
     } finally {
-      this.capturando.set(false);
+      this.clipActivo.set(false);
       if (this.sesion.estado() === 'vigilando') this.detector.reanudar();
     }
+  }
+
+  /** Corta el clip actual sin detener la sesión; el resultado reproducible se suma en `disparar()`. */
+  protected cortar(): void {
+    this.grabador.cortarClip();
+  }
+
+  /** Cierra la sesión sin confirmación: descarta el clip en curso, consume el cupo ya registrado y abre la revisión. */
+  protected terminar(): void {
+    this.abandonando.set(true);
+    this.grabador.detenerAnillo();
+    this.sesion.finalizar('manual');
+    this.clipActivo.set(false);
   }
 
   protected descartar(id: string): void {

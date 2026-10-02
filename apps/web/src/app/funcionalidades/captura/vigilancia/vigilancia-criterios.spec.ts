@@ -10,11 +10,12 @@ import { CREAR_MEDIARECORDER, GrabadorClipService, MEDIR_REPRODUCIBLE, MENSAJE_N
 import { MAX_CLIPS_DIA, MAX_SESIONES_DIA, type AlmacenVigilancia, claveSesiones, puedeIniciarSesion, registrarClips } from './limites-vigilancia';
 import { RevisionClipsComponent } from './revision-clips.component';
 import { ALMACEN_VIGILANCIA_KEY, DURACION_SESION_MS, SesionVigilanciaService, type EstadoVigilancia } from './sesion-vigilancia.service';
-import type { ClipLocal } from './grabador-clip.service';
+import type { ClipLocal, ResultadoClip } from './grabador-clip.service';
 import { VigilanciaComponent } from './vigilancia.component';
 
 /**
- * Checklist de los 11 criterios de aceptación del CA (#7739): un `it` por criterio, nombrado con su número.
+ * Checklist de criterios de aceptación del CA-vigilancia-captura-directa (extiende los 11 del CA-captura-local-clip
+ * que siguen vigentes). El disparo ahora es por toque confirmado, sin botón disparador.
  */
 
 const DIRECTORIO = 'src/app/funcionalidades/captura/vigilancia';
@@ -61,11 +62,12 @@ interface DoblesComponente {
     aviso: WritableSignal<string | null>;
     limiteDiario: WritableSignal<boolean>;
     restanteMs: WritableSignal<number>;
+    mensajeLimite: WritableSignal<string>;
     iniciar: Mock;
     registrarClip: Mock;
     finalizar: Mock;
   };
-  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock };
+  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock };
 }
 
 function doblesComponente(): DoblesComponente {
@@ -88,14 +90,16 @@ function doblesComponente(): DoblesComponente {
       aviso: signal<string | null>(null),
       limiteDiario: signal(false),
       restanteMs: signal(15 * 60 * 1000),
+      mensajeLimite: signal('Ya hiciste 3 sesiones hoy. Volvé mañana.'),
       iniciar: vi.fn(() => sesionEstado.set('vigilando')),
       registrarClip: vi.fn(),
-      finalizar: vi.fn(),
+      finalizar: vi.fn(() => sesionEstado.set('finalizada')),
     },
     grabador: {
       iniciarAnillo: vi.fn(() => true),
       dispararClip: vi.fn(async () => clipFalso()),
       detenerAnillo: vi.fn(),
+      cortarClip: vi.fn(),
     },
   };
 }
@@ -135,6 +139,11 @@ async function montarComponente(): Promise<DoblesComponente> {
   return d;
 }
 
+async function iniciarSesion(): Promise<void> {
+  q<HTMLButtonElement>('btn-iniciar-vigilancia')!.click();
+  await fixture.whenStable();
+}
+
 async function tocar(): Promise<void> {
   q('zona-tap')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 100, clientY: 165 }));
   await fixture.whenStable();
@@ -152,14 +161,14 @@ describe('vigilancia — criterios de aceptación del CA', () => {
     visibilidad('visible');
   });
 
-  it('criterio 1 — un toque en el vehículo dispara una captura', async () => {
+  it('criterio 1 — un toque en el vehículo inicia un clip durante la vigilancia', async () => {
     const d = await montarComponente();
-    q<HTMLButtonElement>('btn-iniciar-vigilancia')!.click();
-    await fixture.whenStable();
+    await iniciarSesion();
     await tocar();
-    q<HTMLButtonElement>('btn-disparar-clip')!.click();
     await fixture.whenStable();
     expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
+    expect(d.sesion.registrarClip).toHaveBeenCalledTimes(1);
+    expect(q('contador-clips')!.textContent).toContain('1 de 3');
   });
 
   it('criterio 2 — el clip incluye hasta 3 s previos y topa a 20 s posteriores', async () => {
@@ -314,5 +323,114 @@ describe('vigilancia — criterios de aceptación del CA', () => {
     expect(fuente).toContain('P1 buffer');
     expect(fuente).toContain('Veredicto');
     expect(fuente).toContain('Chrome Android 14');
+  });
+
+  it('criterio 12 — la cámara y la detección están vivas antes de iniciar y el toque no captura', async () => {
+    const d = await montarComponente();
+    expect(d.camara.iniciar).toHaveBeenCalled();
+    expect(d.detector.iniciar).toHaveBeenCalled();
+    expect(q('indicador-grabando')).toBeNull();
+    await tocar();
+    await fixture.whenStable();
+    expect(d.grabador.dispararClip).not.toHaveBeenCalled();
+    expect(d.sesion.registrarClip).not.toHaveBeenCalled();
+  });
+
+  it('criterio 13 — sin botón disparador y sin botón de corte cuando no hay clip', async () => {
+    await montarComponente();
+    await iniciarSesion();
+    expect(q('btn-disparar-clip')).toBeNull();
+    expect(q('btn-cortar-clip')).toBeNull();
+  });
+
+  it('criterio 14 — con un clip en curso se ignora un nuevo toque', async () => {
+    const d = await montarComponente();
+    let resolver: (r: ResultadoClip) => void = () => undefined;
+    d.grabador.dispararClip.mockImplementation(() => new Promise<ResultadoClip>((res) => (resolver = res)));
+    await iniciarSesion();
+    await tocar();
+    expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
+    await tocar();
+    expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
+    resolver(clipFalso());
+    await fixture.whenStable();
+    expect(d.sesion.registrarClip).toHaveBeenCalledTimes(1);
+  });
+
+  it('criterio 15 — cortar clip cierra el clip sin terminar la sesión', async () => {
+    const d = await montarComponente();
+    let resolver: (r: ResultadoClip) => void = () => undefined;
+    d.grabador.dispararClip.mockImplementation(() => new Promise<ResultadoClip>((res) => (resolver = res)));
+    await iniciarSesion();
+    await tocar();
+    expect(q('btn-cortar-clip')).not.toBeNull();
+    q<HTMLButtonElement>('btn-cortar-clip')!.click();
+    expect(d.grabador.cortarClip).toHaveBeenCalledTimes(1);
+    resolver(clipFalso());
+    await fixture.whenStable();
+    expect(d.sesion.estado()).toBe('vigilando');
+    expect(d.sesion.registrarClip).toHaveBeenCalledTimes(1);
+  });
+
+  it('criterio 16 — terminar vigilancia cierra la sesión con motivo manual y abre la revisión', async () => {
+    const d = await montarComponente();
+    await iniciarSesion();
+    q<HTMLButtonElement>('btn-terminar-vigilancia')!.click();
+    await fixture.whenStable();
+    expect(d.sesion.finalizar).toHaveBeenCalledWith('manual');
+    expect(q('revision-clips')).not.toBeNull();
+    expect(q('sin-clips')?.textContent).toContain('Todavía no capturaste clips');
+  });
+
+  it('criterio 17 — el indicador Grabando aparece solo con la sesión vigilando', async () => {
+    const d = await montarComponente();
+    expect(q('indicador-grabando')).toBeNull();
+    await iniciarSesion();
+    expect(q('indicador-grabando')?.textContent).toContain('Grabando');
+    d.sesion.estado.set('pausada');
+    d.sesion.aviso.set('La captura se pausó porque saliste de la app. Volvé para continuar.');
+    await fixture.whenStable();
+    expect(q('indicador-grabando')).toBeNull();
+    expect(q('aviso-pausa')).not.toBeNull();
+  });
+
+  it('criterio 18 — sin cámara activa no se inicia la sesión ni se finge captura', async () => {
+    const d = await montarComponente();
+    d.camara.estado.set('denegada');
+    await fixture.whenStable();
+    await iniciarSesion();
+    expect(d.sesion.iniciar).not.toHaveBeenCalled();
+    expect(q('fallo-clip')?.textContent).toContain('bloqueada');
+  });
+
+  it('criterio 19 — la ayuda informativa expone los 6 pasos en un tooltip accesible', async () => {
+    await montarComponente();
+    await fixture.whenStable();
+    const ayuda = q('ayuda-vigilancia');
+    expect(ayuda).not.toBeNull();
+    const globo = ayuda!.querySelector('[role="tooltip"]');
+    expect(globo?.textContent).toContain('Toca un vehículo para iniciar un clip');
+    expect(globo?.textContent).toContain('Terminar vigilancia termina la sesión');
+    expect(globo?.textContent).toContain('envío es manual');
+  });
+
+  it('criterio 20 — la ruta legacy `/reportar/vigilancia` ya no existe', () => {
+    const fuente = readFileSync('src/app/funcionalidades/captura/captura.routes.ts', 'utf8');
+    expect(/path:\s*['"]vigilancia['"]/.test(fuente)).toBe(false);
+  });
+
+  it('criterio 21 — terminar con un clip en curso descarta el parcial sin contarlo', async () => {
+    const d = await montarComponente();
+    let resolver: (r: ResultadoClip) => void = () => undefined;
+    d.grabador.dispararClip.mockImplementation(() => new Promise<ResultadoClip>((res) => (resolver = res)));
+    await iniciarSesion();
+    await tocar();
+    q<HTMLButtonElement>('btn-terminar-vigilancia')!.click();
+    await fixture.whenStable();
+    resolver(clipFalso());
+    await fixture.whenStable();
+    expect(d.sesion.registrarClip).not.toHaveBeenCalled();
+    expect(q('revision-clips')).not.toBeNull();
+    expect(q('sin-clips')).not.toBeNull();
   });
 });

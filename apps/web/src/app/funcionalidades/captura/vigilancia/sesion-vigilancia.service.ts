@@ -21,7 +21,7 @@ export const ALMACEN_VIGILANCIA_KEY = new InjectionToken<AlmacenVigilancia>('ALM
 /** Estados de la sesión de vigilancia. */
 export type EstadoVigilancia = 'inactiva' | 'vigilando' | 'pausada' | 'finalizada';
 /** Por qué terminó la sesión. */
-export type MotivoFinVigilancia = 'tiempo' | 'tres_clips' | 'abandono';
+export type MotivoFinVigilancia = 'tiempo' | 'tres_clips' | 'abandono' | 'manual';
 /** Motivo por el que se pausa. */
 export type MotivoPausa = 'background' | 'abandono';
 

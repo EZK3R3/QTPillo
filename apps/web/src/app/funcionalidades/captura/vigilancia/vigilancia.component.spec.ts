@@ -36,9 +36,12 @@ interface Dobles {
     estado: WritableSignal<EstadoVigilancia>;
     aviso: WritableSignal<string | null>;
     limiteDiario: WritableSignal<boolean>;
+    mensajeLimite: WritableSignal<string>;
+    iniciar: Mock;
     registrarClip: Mock;
+    finalizar: Mock;
   };
-  readonly grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock };
+  readonly grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock };
 }
 
 function dobles(): Dobles {
@@ -75,13 +78,14 @@ function dobles(): Dobles {
     iniciar: vi.fn(() => sesionEstado.set('vigilando')),
     pausar: vi.fn(),
     reanudar: vi.fn(),
-    finalizar: vi.fn(),
+    finalizar: vi.fn(() => sesionEstado.set('finalizada')),
     registrarClip: vi.fn(() => clipsSesion.update((n) => n + 1)),
   };
   const grabador = {
     iniciarAnillo: vi.fn(() => true),
     dispararClip: vi.fn(async () => clipFalso()),
     detenerAnillo: vi.fn(),
+    cortarClip: vi.fn(),
     mimeElegido: vi.fn(() => 'video/webm'),
   };
   return { camara, detector, sesion, grabador };
@@ -116,8 +120,8 @@ async function iniciarSesion(): Promise<void> {
   await fixture.whenStable();
 }
 
-async function tocar(x = 0.25, y = 0.55): Promise<void> {
-  q('zona-tap')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: x * 400, clientY: y * 300 }));
+async function tocar(x = 100, y = 165): Promise<void> {
+  q('zona-tap')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: x, clientY: y }));
   await fixture.whenStable();
 }
 
@@ -131,29 +135,24 @@ describe('qx-vigilancia', () => {
     TestBed.resetTestingModule();
   });
 
-  it('sin objetivo el disparo queda bloqueado con la instrucción', async () => {
+  it('antes de iniciar, el toque solo selecciona: no dispara y la instrucción pide iniciar', async () => {
     const d = await montar();
-    await iniciarSesion();
-    const boton = q<HTMLButtonElement>('btn-disparar-clip')!;
-    expect(boton.disabled).toBe(true);
-    expect(q('instruccion-vigilancia')!.textContent).toContain('Toca el vehículo antes de capturar');
-    boton.click();
+    await tocar();
     expect(d.grabador.dispararClip).not.toHaveBeenCalled();
+    expect(q('instruccion-vigilancia')!.textContent).toContain('Iniciá la vigilancia');
   });
 
-  it('al tocar el vehículo y disparar emite un clip y suma el contador', async () => {
+  it('al tocar el vehículo durante la vigilancia emite un clip y suma el contador', async () => {
     const d = await montar();
     await iniciarSesion();
-    await tocar();
-    expect(q('instruccion-vigilancia')!.textContent).toContain('Listo. Toca el disparador');
     const clips: ClipLocal[] = [];
     fixture.componentInstance.clipListo.subscribe((c) => clips.push(c));
-    q<HTMLButtonElement>('btn-disparar-clip')!.click();
-    await fixture.whenStable();
+    await tocar();
     expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
     expect(d.sesion.registrarClip).toHaveBeenCalledTimes(1);
     expect(clips).toHaveLength(1);
     expect(q('contador-clips')!.textContent).toContain('1 de 3');
+    expect(q('instruccion-vigilancia')!.textContent).toContain('Toca el vehículo para iniciar un clip');
   });
 
   it('un fallo no reproducible no cuenta como captura y se informa', async () => {
@@ -164,8 +163,6 @@ describe('qx-vigilancia', () => {
     } as ResultadoClip);
     await iniciarSesion();
     await tocar();
-    q<HTMLButtonElement>('btn-disparar-clip')!.click();
-    await fixture.whenStable();
     expect(q('fallo-clip')!.textContent).toContain('No pudimos completar la captura');
     expect(d.sesion.registrarClip).not.toHaveBeenCalled();
     expect(q('contador-clips')!.textContent).toContain('0 de 3');
@@ -178,32 +175,41 @@ describe('qx-vigilancia', () => {
     fixture.componentInstance.sesionCompleta.subscribe(() => (completas += 1));
     for (let i = 0; i < 3; i += 1) {
       await tocar();
-      q<HTMLButtonElement>('btn-disparar-clip')!.click();
-      await fixture.whenStable();
     }
     expect(completas).toBe(1);
     expect(d.sesion.registrarClip).toHaveBeenCalledTimes(3);
     expect(q('revision-clips')).not.toBeNull();
-    expect(q('btn-disparar-clip')).toBeNull();
   });
 
-  it('con la sesión pausada muestra el aviso y bloquea el disparo', async () => {
+  it('con la sesión pausada muestra el aviso, apaga Grabando y no dispara', async () => {
     const d = await montar();
     await iniciarSesion();
     d.sesion.estado.set('pausada');
     d.sesion.aviso.set('La captura se pausó porque saliste de la app. Volvé para continuar.');
     await fixture.whenStable();
     expect(q('aviso-pausa')!.textContent).toContain('saliste de la app');
-    expect(q<HTMLButtonElement>('btn-disparar-clip')!.disabled).toBe(true);
+    expect(q('indicador-grabando')).toBeNull();
+    await tocar();
+    expect(d.grabador.dispararClip).not.toHaveBeenCalled();
   });
 
-  it('con la cámara denegada muestra la ayuda de permiso y el disparo queda bloqueado', async () => {
+  it('Terminar vigilancia cierra la sesión con motivo manual y abre la revisión', async () => {
     const d = await montar();
     await iniciarSesion();
+    expect(q('btn-terminar-vigilancia')).not.toBeNull();
+    q<HTMLButtonElement>('btn-terminar-vigilancia')!.click();
+    await fixture.whenStable();
+    expect(d.sesion.finalizar).toHaveBeenCalledWith('manual');
+    expect(q('revision-clips')).not.toBeNull();
+  });
+
+  it('sin cámara disponible no inicia la sesión y avisa el motivo', async () => {
+    const d = await montar();
     d.camara.estado.set('denegada');
     await fixture.whenStable();
-    expect(q('camara-no-disponible')).not.toBeNull();
-    expect(q<HTMLButtonElement>('btn-disparar-clip')!.disabled).toBe(true);
+    await iniciarSesion();
+    expect(d.sesion.iniciar).not.toHaveBeenCalled();
+    expect(q('fallo-clip')!.textContent).toContain('bloqueada');
   });
 
   it('con el límite diario alcanzado no habilita capturas y avisa', async () => {
@@ -212,6 +218,7 @@ describe('qx-vigilancia', () => {
     await iniciarSesion();
     expect(q('limite-diario')).not.toBeNull();
     expect(q('limite-diario')!.textContent).toContain('3 sesiones');
-    expect(q<HTMLButtonElement>('btn-disparar-clip')!.disabled).toBe(true);
+    await tocar();
+    expect(d.grabador.dispararClip).not.toHaveBeenCalled();
   });
 });

@@ -99,6 +99,17 @@ describe('SesionVigilanciaService', () => {
     expect(sesion.mensajeLimite()).toContain('3 sesiones');
   });
 
+  it('finalizar("manual") cierra la sesión y es idempotente', () => {
+    const sesion = crear();
+    sesion.iniciar();
+    sesion.finalizar('manual');
+    expect(sesion.estado()).toBe('finalizada');
+    expect(sesion.motivoFin()).toBe('manual');
+    // Un segundo cierre no pisa el motivo original.
+    sesion.finalizar('tiempo');
+    expect(sesion.motivoFin()).toBe('manual');
+  });
+
   it('funciona sin Screen Wake Lock y libera la señal al terminar', async () => {
     const liberar = vi.fn(async () => undefined);
     const request = vi.fn(async () => ({ liberar }));

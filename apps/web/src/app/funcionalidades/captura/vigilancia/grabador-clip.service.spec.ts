@@ -275,4 +275,54 @@ describe('GrabadorClipService', () => {
     servicio.detenerAnillo();
     expect(grabador.state).toBe('inactive');
   });
+
+  it('cortarClip cierra antes del tope de 20 s y conserva el clip reproducible', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    for (let i = 0; i < 8; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    grabador.emitir(trozo(mime, 'post-0'));
+    vi.advanceTimersByTime(1000);
+    servicio.cortarClip();
+    vi.advanceTimersByTime(200);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    // Parcial corto: pre-roll (3 s) + 1 trozo posterior; muy por debajo del tope de 20 s.
+    expect(resultado.duracionS).toBeLessThan(6);
+  });
+
+  it('cortarClip sin clip en curso no corta el clip siguiente', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    servicio.cortarClip();
+    for (let i = 0; i < 8; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    for (let i = 0; i < 40; i += 1) grabador.emitir(trozo(mime, `post-${i}`));
+    vi.advanceTimersByTime(20_500);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    expect(resultado.duracionS).toBeGreaterThan(20);
+  });
+
+  it('detenerAnillo durante el clip descarta el parcial sin agregarlo', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    for (let i = 0; i < 8; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    vi.advanceTimersByTime(1000);
+    servicio.detenerAnillo();
+    vi.advanceTimersByTime(200);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(true);
+    if (!esFalloClip(resultado)) return;
+    expect(resultado.codigo).toBe('sin_stream');
+  });
 });

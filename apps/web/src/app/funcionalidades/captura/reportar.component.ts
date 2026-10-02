@@ -4,6 +4,7 @@ import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captc
 import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { PUERTO_MEDICION } from '../../compartido/medicion/puerto-medicion';
+import { AyudaInfoComponent } from '../../compartido/ui/ayuda-info.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
@@ -17,6 +18,7 @@ import { construirPayload, type DatosRevision, type DisparoVisor, type FotoCaptu
 import { ReciboReporteComponent } from './recibo-reporte.component';
 import { RevisionReporteComponent } from './revision-reporte.component';
 import { SelectorModoCapturaComponent, type ModoCaptura } from './selector-modo-captura.component';
+import { TEXTO_AYUDA_VIGILANCIA } from './vigilancia/ayuda-vigilancia';
 import { ColaClipsService } from './vigilancia/cola-clips.service';
 import type { ContextoEnvioClip } from './vigilancia/envio-clip.component';
 import { VigilanciaComponent } from './vigilancia/vigilancia.component';
@@ -54,6 +56,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
   selector: 'qx-reportar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    AyudaInfoComponent,
     BotonComponent,
     BotonGaleriaComponent,
     CaptchaComponent,
@@ -112,10 +115,10 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
               </qx-boton>
             }
           } @else {
-            <p class="aviso-primer-plano" data-testid="aviso-primer-plano" role="status">
-              La cámara solo trabaja con la app abierta en primer plano.
-            </p>
-            <p class="limites-vigilancia" data-testid="limites-vigilancia-resumen">15 min por sesión · 3 clips por sesión · 3 sesiones por día</p>
+            <div class="ayuda-vigilancia">
+              <span class="resumen-vigilancia">Vigilancia · 15 min · 3 clips</span>
+              <qx-ayuda-info testid="ayuda-vigilancia" [texto]="textoAyudaVigilancia" />
+            </div>
             <qx-vigilancia [contexto]="contextoEnvioClips()" />
           }
         }
@@ -155,9 +158,8 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
     .accion-error { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
     .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     qx-selector-modo-captura { display: block; margin-bottom: var(--qx-space-3); }
-    .aviso-primer-plano, .limites-vigilancia { margin: 0 0 var(--qx-space-2); text-align: center; }
-    .aviso-primer-plano { color: var(--qx-text-body); }
-    .limites-vigilancia { color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
+    .ayuda-vigilancia { display: flex; align-items: center; justify-content: center; gap: var(--qx-space-2); margin: 0 0 var(--qx-space-2); }
+    .resumen-vigilancia { color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
   `,
 })
 export class ReportarComponent {
@@ -197,6 +199,8 @@ export class ReportarComponent {
 
   protected readonly limite = computed(() => this.imagen.limites().max_fotos);
   protected readonly numeroPaso = computed(() => NUMERO_PASO[this.paso()] ?? 1);
+  /** Ayuda informativa del modo Vigilancia (texto fijo es-CO), en ícono para no dejar avisos permanentes. */
+  protected readonly textoAyudaVigilancia = TEXTO_AYUDA_VIGILANCIA;
   /** Galería solo en modo demo, con cupo y sin fotos de la cámara en el reporte (la vía la fija la foto principal). */
   protected readonly galeriaDisponible = computed(() => {
     const fotos = this.fotos();

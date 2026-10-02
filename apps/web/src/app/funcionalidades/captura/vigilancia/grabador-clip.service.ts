@@ -131,6 +131,8 @@ export class GrabadorClipService {
   private mime: string | null = null;
   private anillo: Blob[] = [];
   private post: Blob[] | null = null;
+  /** El ciudadano pidió cortar antes de tiempo (o la sesión terminó): `esperarFin` cierra en el próximo chequeo. */
+  private corteSolicitado = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.detenerAnillo());
@@ -151,6 +153,7 @@ export class GrabadorClipService {
     }
     this.mime = mime;
     this.anillo = [];
+    this.corteSolicitado = false;
     try {
       const grabador = this.crear(stream, { mimeType: mime });
       grabador.ondataavailable = (evento: BlobEvent) => {
@@ -172,11 +175,15 @@ export class GrabadorClipService {
    */
   async dispararClip(opciones: OpcionesClip = {}): Promise<ResultadoClip> {
     if (!this.grabador || !this.mime) return { codigo: 'sin_stream', mensaje: MENSAJE_SIN_STREAM };
+    this.corteSolicitado = false;
     const pre = this.anillo.slice();
     this.post = [];
     const maxPostMs = (opciones.maxPostS ?? MAX_POST_S) * 1000;
     const seguirVisible = opciones.seguirVisible ?? (() => true);
     await this.esperarFin(maxPostMs, seguirVisible);
+    this.corteSolicitado = false;
+    // El anillo se detuvo mientras grababa (p. ej. «Terminar vigilancia»): se abandona sin ensamblar parcial.
+    if (!this.grabador) return { codigo: 'sin_stream', mensaje: MENSAJE_SIN_STREAM };
     const post = this.post ?? [];
     this.post = null;
     const chunksPre = Math.max(0, Math.round((opciones.preS ?? 3) / (TROZO_MS / 1000)));
@@ -198,12 +205,21 @@ export class GrabadorClipService {
     };
   }
 
+  /**
+   * Pide cortar el clip en curso de forma anticipada: `esperarFin` cierra en el próximo chequeo y el ensamblado
+   * sigue su curso (pre-roll + lo posterior). Sin clip en curso no hace nada.
+   */
+  cortarClip(): void {
+    if (this.grabador) this.corteSolicitado = true;
+  }
+
   /** Detiene el grabador del anillo sin tocar el `MediaStream`. */
   detenerAnillo(): void {
     const grabador = this.grabador;
     this.grabador = null;
     this.post = null;
     this.anillo = [];
+    this.corteSolicitado = false;
     try {
       if (grabador && grabador.state !== 'inactive') grabador.stop();
     } catch {
@@ -226,6 +242,10 @@ export class GrabadorClipService {
         resolve();
       };
       const intervalo = setInterval(() => {
+        if (this.corteSolicitado || !this.grabador) {
+          terminar();
+          return;
+        }
         if (Date.now() - inicio >= maxPostMs) {
           terminar();
           return;
