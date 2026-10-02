@@ -26,8 +26,8 @@ import type { RangoFechas } from '../periodo.logica';
 /**
  * Lógica pura del bloque territorial de «Infracciones y ciudadanía» (IM-09): el ranking de las comunas y corregimientos
  * de Medellín (nivel 2 del mapa territorial) con `mapa_territorial_reportes` para un solo origen, el elegido en la vista.
- * A diferencia del resto de la vista, esa función SÍ aplica la supresión por k: lo oculto se dice con su k y nunca se
- * presenta como 0. Los nombres y la atribución de las fuentes (GeoMedellín CC BY-SA 4.0, DANE CC BY 4.0) salen de
+ * Si la base aplica un umbral de publicación mayor que 1 (`meta.k_minimo`), lo no publicado se dice con su umbral y nunca
+ * se presenta como 0; con k = 1 no hay nota. Los nombres y la atribución de las fuentes (GeoMedellín CC BY-SA 4.0, DANE CC BY 4.0) salen de
  * `territorios_geojson`; de ese GeoJSON no se muestra ninguna coordenada.
  */
 
@@ -69,14 +69,14 @@ export function nombresDesdeGeojson(geo: TerritoriosGeojsonV1): ReadonlyMap<stri
 
 export interface TerritorioImpacto {
   readonly ranking: readonly FilaRanking[];
-  /** Todas las comunas y corregimientos: publicados de mayor a menor, luego los que tienen 0 y al final lo oculto. */
+  /** Todas las comunas y corregimientos: publicados de mayor a menor, luego los que tienen 0 y al final lo no publicado. */
   readonly filas: readonly FilaTabla[];
   readonly k: number;
   readonly total: number;
   readonly conReportes: number;
   readonly sinReportes: number;
   readonly ocultos: number;
-  /** Reportes del origen en Medellín en el periodo («Oculto por privacidad» si la cifra se suprime). */
+  /** Reportes del origen en Medellín en el periodo («No publicado» si la base no publica la cifra). */
   readonly alcance: string;
   readonly fuentes: readonly Fuente[];
   readonly licencia: string;
@@ -110,30 +110,34 @@ export const COLUMNAS_TERRITORIO: readonly ColumnaTabla[] = [
   { clave: 'reportes', etiqueta: 'Reportes', formato: 'entero' },
 ];
 
-/** Qué oculta la privacidad y por qué: la cifra de k tal como la devuelve la base. */
-export function textoPrivacidad(t: TerritorioImpacto): string {
-  const ocultos = t.ocultos === 1 ? '1 comuna o corregimiento oculto' : `${formatearNumero(t.ocultos, 0)} comunas o corregimientos ocultos`;
-  return `Aquí sí se aplica la supresión del mapa: con 1 a ${formatearNumero(t.k - 1, 0)} reportes (k = ${formatearNumero(t.k, 0)}) la cifra de una comuna se oculta, y a veces otra para que no se deduzca. En este periodo: ${ocultos}.`;
+/**
+ * Nota del umbral de publicación de la base, solo si es mayor que 1 (`meta.k_minimo`): qué cifras no se publican y
+ * cuántas comunas quedaron así. Con k = 1 ninguna cifra queda sin publicar y no hay nota (`null`).
+ */
+export function textoPrivacidad(t: TerritorioImpacto): string | null {
+  if (t.k <= 1) return null;
+  const ocultos = t.ocultos === 1 ? '1 comuna o corregimiento sin cifra publicada' : `${formatearNumero(t.ocultos, 0)} comunas o corregimientos sin cifra publicada`;
+  return `La base no publica las cifras de 1 a ${formatearNumero(t.k - 1, 0)} reportes (k = ${formatearNumero(t.k, 0)}), ni la que permitiría deducirlas. En este periodo: ${ocultos}.`;
 }
 
 /** Cuentas del bloque en una línea. */
 export function textoCuentasTerritorio(t: TerritorioImpacto): string {
-  return `${NOMBRE_CIUDAD_TERRITORIAL}: ${t.alcance} reportes en el periodo · ${formatearNumero(t.conReportes, 0)} de ${formatearNumero(t.total, 0)} comunas y corregimientos con reportes publicados · ${formatearNumero(t.sinReportes, 0)} sin reportes.`;
+  return `${NOMBRE_CIUDAD_TERRITORIAL}: ${t.alcance} reportes en el periodo · ${formatearNumero(t.conReportes, 0)} de ${formatearNumero(t.total, 0)} comunas y corregimientos con reportes · ${formatearNumero(t.sinReportes, 0)} sin reportes.`;
 }
 
 /** Resumen en texto del ranking (etiqueta accesible de la lista). */
 export function resumenRanking(ranking: readonly FilaRanking[]): string {
-  if (!ranking.length) return 'Ninguna comuna o corregimiento tiene reportes publicados en el periodo.';
+  if (!ranking.length) return 'Ninguna comuna o corregimiento tiene reportes en el periodo.';
   return `Comunas y corregimientos con más reportes: ${ranking.map((f) => `${f.nombre} ${f.texto}`).join(', ')}.`;
 }
 
-/** Metadatos del CSV del bloque: origen, periodo, privacidad y la atribución que exigen las licencias de las fuentes. */
+/** Metadatos del CSV del bloque: origen, periodo, umbral de publicación (si es mayor que 1) y la atribución de las fuentes. */
 export function metadatosTerritorio(t: TerritorioImpacto, origen: OrigenDato, rango: RangoFechas): string[] {
   const licencia = (l: string) => (URL_LICENCIA[l] ? `${l} (${URL_LICENCIA[l]})` : l);
   return [
     `Origen: ${ETIQUETA_ORIGEN[origen]}`,
     `Periodo: ${rango.desde} a ${rango.hasta} (días de Bogotá, ambos incluidos)`,
-    `Privacidad: k = ${t.k}; toda cifra entre 1 y ${t.k - 1}, y la que la revelaría, sale como «${TEXTO_OCULTO}»`,
+    ...(t.k > 1 ? [`Umbral de publicación: k = ${t.k}; toda cifra entre 1 y ${t.k - 1}, y la que la revelaría, sale como «${TEXTO_OCULTO}»`] : []),
     ...t.fuentes.map((f) => `Fuente: ${f.atribucion} · ${f.conjunto}. Licencia ${licencia(f.licencia)}. ${f.url} (consultado el ${f.consultado_en})`),
     NOTA_MODIFICACIONES,
     `Licencia del conjunto derivado: ${licencia(t.licencia)}`,

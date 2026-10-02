@@ -1,22 +1,34 @@
 import detalleEjemplo from '@contratos/examples/detalle_territorial.v1.valido.json';
 import mapaEjemplo from '@contratos/examples/mapa_territorial.v1.valido.json';
+import resumenEjemplo from '@contratos/examples/resumen_territorial.v1.valido.json';
 import geojsonEjemplo from '@contratos/examples/territorios_geojson.v1.valido.json';
 import type { DetallePublicado, DetalleSuprimido, DetalleTerritorialV1 } from '@contratos/generated/ts/detalle_territorial.v1';
 import type { Cifra, FilaTerritorio, MapaTerritorialV1 } from '@contratos/generated/ts/mapa_territorial.v1';
+import type { ResumenTerritorialV1 } from '@contratos/generated/ts/resumen_territorial.v1';
 import type { Feature, TerritoriosGeojsonV1 } from '@contratos/generated/ts/territorios_geojson.v1';
 
 import type { OrigenTerritorial } from './mapa-territorial.logica';
 
 /**
- * Datos SINTÉTICOS del mapa territorial para Vitest (y e2e): los tres ejemplos válidos de `packages/contracts/examples`
- * tal cual (barrios de la comuna 14, k = 5; `DETALLE_EJEMPLO` es el detalle publicado del ejemplo) y un alcance mayor con
- * comunas y municipios en cuadrículas de 0,01°, cifras inventadas que respetan k (0 o ≥ 5) y la supresión complementaria.
- * Ningún dato real.
+ * Datos SINTÉTICOS del mapa territorial para Vitest (y e2e): los cuatro ejemplos válidos de `packages/contracts/examples`
+ * tal cual (barrios de la comuna 14; `DETALLE_EJEMPLO` es el detalle publicado del ejemplo y `RESUMEN_EJEMPLO` el
+ * resumen del mismo alcance), un alcance mayor con comunas y municipios en cuadrículas de 0,01° y resúmenes coherentes
+ * con cada agregado (`resumenDeMapa`). Las cifras del agregado incluyen casos sin publicar (`suprimido`, que el contrato
+ * admite) para probar que nunca se presentan como 0. Ningún dato real.
  */
 
 export const GEOJSON_BARRIOS_C14 = geojsonEjemplo.value as TerritoriosGeojsonV1;
 export const MAPA_BARRIOS_C14 = mapaEjemplo.value as MapaTerritorialV1;
 export const DETALLE_EJEMPLO = detalleEjemplo.value as DetallePublicado;
+export const RESUMEN_EJEMPLO = resumenEjemplo.value as ResumenTerritorialV1;
+
+/** Catálogo SINTÉTICO de códigos vigentes con descripción (lo que devuelve `infracciones` en las pruebas). */
+export const CATALOGO_SINTETICO = [
+  { codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos (sintético)' },
+  { codigo: 'C.03', descripcion: 'Bloquear una calzada o intersección (sintético)' },
+  { codigo: 'C.14', descripcion: 'Transitar en pico y placa (sintético)' },
+  { codigo: 'C.24', descripcion: 'Conducir motocicleta sin casco (sintético)' },
+] as const;
 
 const FUENTES = GEOJSON_BARRIOS_C14.meta.fuentes;
 
@@ -133,7 +145,7 @@ export function mapaComunas(origenes: readonly OrigenTerritorial[] = ['real']): 
   };
 }
 
-/** Con pocos reportes reales casi todo queda oculto: 6 de 8 comunas suprimidas y el total oculto. */
+/** Caso defensivo: 6 de 8 comunas y el total sin publicar. */
 export function mapaComunasPocosReales(): MapaTerritorialV1 {
   const base = mapaComunas(['real']);
   const territorios = base.territorios.map((t, i) => (i === 1 || i === 2 ? fila(t.id, i === 1 ? 5 : 0, 0) : fila(t.id, null, null)));
@@ -255,3 +267,62 @@ export const DETALLE_SUPRIMIDO: DetalleSuprimido = {
 
 /** Todos los fixtures de detalle para validar su forma en un solo sitio. */
 export const DETALLES: readonly DetalleTerritorialV1[] = [DETALLE_EJEMPLO, DETALLE_SUPRIMIDO];
+
+// ── Resúmenes del alcance (resumen_territorial.v1) ──────────────────────────────────────
+
+/** Reparte `n` entre las claves según sus pesos (enteros que suman `n`; el resto, por mayor fracción). */
+export function repartirEntero(n: number, pesos: readonly number[]): number[] {
+  const total = pesos.reduce((s, p) => s + p, 0);
+  const exactos = pesos.map((p) => (n * p) / total);
+  const enteros = exactos.map(Math.floor);
+  const orden = exactos.map((v, i) => [v - Math.floor(v), i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let falta = n - enteros.reduce((s, v) => s + v, 0), j = 0; falta > 0; falta--, j++) enteros[orden[j % orden.length]![1]]!++;
+  return enteros;
+}
+
+const CODIGOS_RESUMEN = ['C.02', 'C.14', 'C.24', 'C.03', 'sin_clasificar'] as const;
+const ESTADOS_RESUMEN = ['recibido', 'en_analisis', 'error_analisis', 'descartado', 'en_revision', 'aprobado', 'rechazado', 'devuelto', 'duplicado'] as const;
+const VEHICULOS_RESUMEN = ['carro', 'moto', 'taxi', 'bus', 'camion', 'bicicleta', 'otro', 'no_declarado'] as const;
+/** Horas de Bogotá en que caen los reportes sintéticos, en orden (la de las 18 se repite: es la hora pico). */
+const HORAS_RESUMEN = [7, 8, 12, 13, 17, 18, 18, 19] as const;
+
+/**
+ * Resumen coherente con un alcance: `n` y `n_anterior`, códigos ordenados por n, nueve estados, ocho vehículos y 168
+ * celdas día × hora que suman `n`, y la decisión de los aprobados, rechazados y duplicados.
+ */
+export function resumenSintetico(meta: ResumenTerritorialV1['meta'], n: number, nAnterior: number): ResumenTerritorialV1 {
+  const actuales = repartirEntero(n, [40, 15, 25, 10, 10]);
+  const anteriores = repartirEntero(nAnterior, [45, 20, 15, 10, 10]);
+  const por_codigo = CODIGOS_RESUMEN.map((codigo, i) => ({ codigo, n: actuales[i]!, n_anterior: anteriores[i]! }))
+    .filter((f) => f.n > 0 || f.n_anterior > 0)
+    .sort((a, b) => b.n - a.n || b.n_anterior - a.n_anterior || a.codigo.localeCompare(b.codigo));
+  const estados = repartirEntero(n, [5, 3, 1, 10, 15, 40, 15, 6, 5]);
+  const vehiculos = repartirEntero(n, [35, 40, 8, 4, 3, 2, 3, 5]);
+  const celdas = Array.from({ length: 168 }, (_, i) => ({ dia: Math.floor(i / 24) + 1, hora: i % 24, n: 0 }));
+  for (let i = 0; i < n; i++) celdas[(i % 7) * 24 + HORAS_RESUMEN[i % HORAS_RESUMEN.length]!]!.n++;
+  const aprobados = estados[5]!;
+  const rechazados = estados[6]!;
+  const decididos = aprobados + rechazados + estados[8]!;
+  return {
+    version: 1,
+    meta,
+    n,
+    n_anterior: nAnterior,
+    por_codigo,
+    por_estado: ESTADOS_RESUMEN.map((estado, i) => ({ estado, n: estados[i]! })),
+    por_tipo_vehiculo: VEHICULOS_RESUMEN.map((tipo, i) => ({ tipo, n: vehiculos[i]! })),
+    por_dia_hora: celdas,
+    decision: { decididos, aprobados, rechazados, mediana_horas: decididos ? 9.5 : null, p90_horas: decididos ? 30.2 : null },
+  };
+}
+
+/** Meta del resumen con el mismo corte que un agregado (ciudad, nivel, padre, periodo, orígenes y filtros). */
+export function metaResumenDe(meta: MapaTerritorialV1['meta']): ResumenTerritorialV1['meta'] {
+  const { ciudad_id, nivel, padre_id, alcance_id, desde, hasta, anterior_desde, anterior_hasta, origenes, filtros } = meta;
+  return { ciudad_id, nivel, padre_id, alcance_id, desde, hasta, anterior_desde, anterior_hasta, origenes: [...origenes], filtros };
+}
+
+/** Resumen coherente con un agregado: su corte y su total del alcance (0 si no está publicado). */
+export function resumenDeMapa(mapa: MapaTerritorialV1): ResumenTerritorialV1 {
+  return resumenSintetico(metaResumenDe(mapa.meta), mapa.meta.reportes_alcance.n ?? 0, mapa.meta.reportes_alcance_anterior.n ?? 0);
+}

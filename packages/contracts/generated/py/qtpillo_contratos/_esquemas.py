@@ -8730,9 +8730,9 @@ _TEXTOS = {
       "type": "object"
     },
     "k_minimo": {
-      "description": "k aplicado: greatest(5, k_minimo) con k_minimo de la configuración vigente mapa_calor (mapa_calor.v1), sin redondeo.",
+      "description": "k aplicado por la función: 1, cifras exactas (DA-97); el mapa territorial es una vista interna del personal de validación y administración. Con k = 1 ninguna cifra sale suprimida; las reglas de supresión del contrato valen para cualquier k.",
       "maximum": 100,
-      "minimum": 5,
+      "minimum": 1,
       "type": "integer"
     },
     "origen": {
@@ -8785,7 +8785,7 @@ _TEXTOS = {
   "$id": "https://qtpillo.quipux.com/schemas/mapa_territorial.v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Reportes agregados por división territorial para el mapa territorial del backoffice: salida de public.mapa_territorial_reportes(p_ciudad_id, p_desde, p_hasta, p_nivel, p_padre_id, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador). Cada reporte cuenta a lo sumo en una hoja (la que cubre su ubicación; empate por el menor id) y un territorio suma sus hojas. Trae una fila por territorio del alcance, también los de cero, ordenadas por id, y las cifras del periodo pedido y del inmediatamente anterior de igual número de días (días de America/Bogota sobre recibido_en; purgado nunca cuenta). Privacidad por k-anonimato, para que ninguna cifra suprimida se despeje sumando o restando las que publican las tres funciones con los mismos periodo, filtros y orígenes: toda cuenta entre 1 y k-1 sale como {n: null, suprimido: true}, así que una cifra publicada es 0 o al menos k. La partición raíz (municipios de la ciudad y reportes fuera del área mapeada) solo lleva esa supresión primaria y, si suprime alguna celda, oculta los totales que la incluyen (reportes_dentro y reportes_filtrados). Toda otra partición (hijos de un territorio, orígenes) lleva además supresión complementaria en un orden fijo, nunca por valor (hermanos por id; orígenes real, simulado, sin_origen; DA-66, DA-73): se suprime una a una la primera celda positiva que siga publicada hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria, y si no se alcanza se suprimen todas, también los ceros. Un territorio con algún ancestro suprimido sale suprimido, y con reportes_alcance suprimido por_origen sale suprimido entero. Las métricas derivadas se calculan solo con cifras y celdas publicadas (tasas, código principal y participación, además, con la cifra del territorio mayor que 0) y son null en otro caso o con denominador 0. El origen de un reporte es el origen_dato del análisis de su score vigente, o sin_origen si no lo tiene; mezclar orígenes es una excepción acotada al mapa territorial del backoffice, que la web señala con una insignia. Sin identificadores, ubicaciones ni textos de reportes.",
+  "description": "Reportes agregados por división territorial para el mapa territorial del backoffice: salida de public.mapa_territorial_reportes(p_ciudad_id, p_desde, p_hasta, p_nivel, p_padre_id, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador). Cada reporte cuenta a lo sumo en una hoja (la que cubre su ubicación; empate por el menor id) y un territorio suma sus hojas. Trae una fila por territorio del alcance, también los de cero, ordenadas por id, y las cifras del periodo pedido y del inmediatamente anterior de igual número de días (días de America/Bogota sobre recibido_en; purgado nunca cuenta). Las cifras son exactas: la función aplica k = 1 (meta.k_minimo, DA-97), así que ninguna sale suprimida. El formato admite supresión por k-anonimato con cualquier k, para que ninguna cifra suprimida se despeje sumando o restando las que publican las tres funciones con los mismos periodo, filtros y orígenes: toda cuenta entre 1 y k-1 sale como {n: null, suprimido: true}, así que una cifra publicada es 0 o al menos k. La partición raíz (municipios de la ciudad y reportes fuera del área mapeada) solo lleva esa supresión primaria y, si suprime alguna celda, oculta los totales que la incluyen (reportes_dentro y reportes_filtrados). Toda otra partición (hijos de un territorio, orígenes) lleva además supresión complementaria en un orden fijo, nunca por valor (hermanos por id; orígenes real, simulado, sin_origen; DA-66, DA-73): se suprime una a una la primera celda positiva que siga publicada hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria, y si no se alcanza se suprimen todas, también los ceros. Un territorio con algún ancestro suprimido sale suprimido, y con reportes_alcance suprimido por_origen sale suprimido entero. Las métricas derivadas se calculan solo con cifras y celdas publicadas (tasas, código principal y participación, además, con la cifra del territorio mayor que 0) y son null en otro caso o con denominador 0. El origen de un reporte es el origen_dato del análisis de su score vigente, o sin_origen si no lo tiene; mezclar orígenes es una excepción acotada al mapa territorial del backoffice, que la web señala con una insignia. Sin identificadores, ubicaciones ni textos de reportes.",
   "properties": {
     "meta": {
       "additionalProperties": false,
@@ -9532,9 +9532,9 @@ _TEXTOS = {
           "$ref": "#/$defs/fecha"
         },
         "k_minimo": {
-          "description": "k aplicado: greatest(5, k_minimo) con k_minimo de la configuración vigente mapa_calor (mapa_calor.v1), sin redondeo.",
+          "description": "k aplicado por la función: 1, cifras exactas (DA-97); el mapa territorial es una vista interna del personal de validación y administración. Con k = 1 ninguna cifra sale suprimida; las reglas de supresión del contrato valen para cualquier k.",
           "maximum": 100,
-          "minimum": 5,
+          "minimum": 1,
           "type": "integer"
         },
         "origenes": {
@@ -9742,7 +9742,7 @@ _TEXTOS = {
   },
   "$id": "https://qtpillo.quipux.com/schemas/detalle_territorial.v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Detalle de un territorio para el panel del mapa territorial del backoffice: salida de public.detalle_territorial_reportes(p_territorio_id, p_desde, p_hasta, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador), con los mismos filtros, orígenes y k que mapa_territorial.v1. Si la cifra del territorio está suprimida (en su partición o porque lo está un ancestro), la respuesta es solo {version, territorio, suprimido: true, meta}: ninguna partición, para que no se pueda reconstruir lo que el agregado oculta. Si no, trae n y sus particiones, cada una con las categorías en un orden fijo: por origen (real, simulado, sin_origen), por código (C.02, C.03, C.14, C.24, B.03, otros, sin_clasificar), por estado (el orden del enum, sin purgado), por tipo de vehículo declarado (no_declarado al final), por día ISO × franja de seis horas de America/Bogota sobre recibido_en y por semana ISO; y las cifras de la ciudad para comparar (reportes_dentro y su reparto por código). Cada celda es {n, suprimido}: suprimida con n null. Cada partición de n lleva supresión primaria (1 a k-1) y complementaria en el orden fijo de sus categorías, nunca por valor (DA-66, DA-73): una a una, la primera celda positiva que siga publicada, hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria; si no se alcanza, todas, también los ceros. Sin identificadores, ubicaciones ni textos de reportes.",
+  "description": "Detalle de un territorio para el panel del mapa territorial del backoffice: salida de public.detalle_territorial_reportes(p_territorio_id, p_desde, p_hasta, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador), con los mismos filtros, orígenes y k que mapa_territorial.v1. Si la cifra del territorio está suprimida (en su partición o porque lo está un ancestro), la respuesta es solo {version, territorio, suprimido: true, meta}: ninguna partición, para que no se pueda reconstruir lo que el agregado oculta. Si no, trae n y sus particiones, cada una con las categorías en un orden fijo: por origen (real, simulado, sin_origen), por código (C.02, C.03, C.14, C.24, B.03, otros, sin_clasificar), por estado (el orden del enum, sin purgado), por tipo de vehículo declarado (no_declarado al final), por día ISO × franja de seis horas de America/Bogota sobre recibido_en y por semana ISO; y las cifras de la ciudad para comparar (reportes_dentro y su reparto por código). Cada celda es {n, suprimido}: suprimida con n null. Las cifras son exactas: la función aplica k = 1 (meta.k_minimo, DA-97), así que ninguna sale suprimida. Con cualquier k, cada partición de n lleva supresión primaria (1 a k-1) y complementaria en el orden fijo de sus categorías, nunca por valor (DA-66, DA-73): una a una, la primera celda positiva que siga publicada, hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria; si no se alcanza, todas, también los ceros. Sin identificadores, ubicaciones ni textos de reportes.",
   "oneOf": [
     {
       "$ref": "#/$defs/detalle_publicado"
@@ -9758,6 +9758,429 @@ _TEXTOS = {
     "meta"
   ],
   "title": "detalle_territorial.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.resumen_territorial_v1.ResumenTerritorialV1': r"""{
+  "$defs": {
+    "ciudad_id": {
+      "description": "Código DANE de la ciudad (public.ciudades.codigo_dane).",
+      "maxLength": 5,
+      "minLength": 5,
+      "pattern": "^[0-9]{5}$",
+      "type": "string"
+    },
+    "fecha": {
+      "description": "Día calendario de America/Bogota (AAAA-MM-DD).",
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
+    "fila_codigo": {
+      "additionalProperties": false,
+      "properties": {
+        "codigo": {
+          "maxLength": 14,
+          "minLength": 4,
+          "pattern": "^([A-Z][.][0-9]{2}|sin_clasificar)$",
+          "type": "string"
+        },
+        "n": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_anterior": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "codigo",
+        "n",
+        "n_anterior"
+      ],
+      "type": "object"
+    },
+    "fila_dia_hora": {
+      "additionalProperties": false,
+      "properties": {
+        "dia": {
+          "maximum": 7,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "hora": {
+          "maximum": 23,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dia",
+        "hora",
+        "n"
+      ],
+      "type": "object"
+    },
+    "fila_estado": {
+      "additionalProperties": false,
+      "properties": {
+        "estado": {
+          "enum": [
+            "recibido",
+            "en_analisis",
+            "error_analisis",
+            "descartado",
+            "en_revision",
+            "aprobado",
+            "rechazado",
+            "devuelto",
+            "duplicado"
+          ],
+          "type": "string"
+        },
+        "n": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "estado",
+        "n"
+      ],
+      "type": "object"
+    },
+    "fila_vehiculo": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tipo": {
+          "enum": [
+            "carro",
+            "moto",
+            "taxi",
+            "bus",
+            "camion",
+            "bicicleta",
+            "otro",
+            "no_declarado"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "tipo",
+        "n"
+      ],
+      "type": "object"
+    },
+    "filtros": {
+      "additionalProperties": false,
+      "description": "Eco normalizado de los filtros aplicados; null significa sin filtro. sin_clasificar selecciona los reportes sin clasificación vigente.",
+      "properties": {
+        "codigos": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 14,
+                "minLength": 4,
+                "pattern": "^([A-Z][.][0-9]{2}|sin_clasificar)$",
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estados": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "recibido",
+                  "en_analisis",
+                  "error_analisis",
+                  "descartado",
+                  "en_revision",
+                  "aprobado",
+                  "rechazado",
+                  "devuelto",
+                  "duplicado",
+                  "purgado"
+                ],
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tipos_vehiculo": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "carro",
+                  "moto",
+                  "taxi",
+                  "bus",
+                  "camion",
+                  "bicicleta",
+                  "otro"
+                ],
+                "type": "string"
+              },
+              "maxItems": 7,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "estados",
+        "codigos",
+        "tipos_vehiculo"
+      ],
+      "type": "object"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado",
+        "sin_origen"
+      ],
+      "type": "string"
+    },
+    "origenes": {
+      "description": "Orígenes seleccionados (p_origenes), sin repetir y en el orden real, simulado, sin_origen (la función lo garantiza; el esquema no puede exigir el orden).",
+      "items": {
+        "$ref": "#/$defs/origen"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "territorio_id": {
+      "description": "Identificador jerárquico de public.territorios (territorios_geojson.v1).",
+      "maxLength": 22,
+      "minLength": 6,
+      "pattern": "^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$",
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/resumen_territorial.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Lectura estratégica del alcance del mapa territorial del backoffice: salida de public.resumen_territorial_reportes(p_ciudad_id, p_desde, p_hasta, p_nivel, p_padre_id, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador), con los mismos argumentos, errores, periodo anterior y reglas de conteo que mapa_territorial.v1: cada reporte cuenta a lo sumo en una hoja (la que cubre su ubicación; empate por el menor id), días de America/Bogota sobre recibido_en, purgado nunca cuenta y el origen es el origen_dato del análisis de su score vigente o sin_origen. El alcance son los reportes de las hojas bajo alcance_id (todas las hojas de la ciudad si alcance_id es null), así que n es reportes_alcance de mapa_territorial.v1 con los mismos argumentos. Cifras exactas, sin supresión: es una vista interna del personal de validación y administración (DA-97). Sin identificadores, ubicaciones, placas ni textos de reportes.",
+  "properties": {
+    "decision": {
+      "additionalProperties": false,
+      "description": "Reportes del alcance en el periodo con decision_final_en: cuántos, cuántos aprobados y rechazados, y la mediana y el percentil 90 (continuo) de horas entre recibido_en y decision_final_en, con un decimal; null sin decididos.",
+      "properties": {
+        "aprobados": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decididos": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mediana_horas": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p90_horas": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rechazados": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "decididos",
+        "aprobados",
+        "rechazados",
+        "mediana_horas",
+        "p90_horas"
+      ],
+      "type": "object"
+    },
+    "meta": {
+      "additionalProperties": false,
+      "properties": {
+        "alcance_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/territorio_id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Territorio que forma el alcance: padre_id si se pidió; el municipio de la ciudad (M<DANE>) en los niveles 2 y 3 sin padre; null en el nivel 1 sin padre, donde el alcance es todo lo mapeado."
+        },
+        "anterior_desde": {
+          "$ref": "#/$defs/fecha"
+        },
+        "anterior_hasta": {
+          "$ref": "#/$defs/fecha"
+        },
+        "ciudad_id": {
+          "$ref": "#/$defs/ciudad_id"
+        },
+        "desde": {
+          "$ref": "#/$defs/fecha"
+        },
+        "filtros": {
+          "$ref": "#/$defs/filtros"
+        },
+        "hasta": {
+          "$ref": "#/$defs/fecha"
+        },
+        "nivel": {
+          "description": "Nivel de los territorios de la respuesta (1 municipio, 2 comuna o corregimiento, 3 barrio o vereda).",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "origenes": {
+          "$ref": "#/$defs/origenes"
+        },
+        "padre_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/territorio_id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Territorio cuyos descendientes del nivel pedido forman el alcance; null, el nivel completo de la ciudad."
+        }
+      },
+      "required": [
+        "ciudad_id",
+        "nivel",
+        "padre_id",
+        "alcance_id",
+        "desde",
+        "hasta",
+        "anterior_desde",
+        "anterior_hasta",
+        "origenes",
+        "filtros"
+      ],
+      "type": "object"
+    },
+    "n": {
+      "description": "Reportes del alcance en el periodo con los filtros y orígenes.",
+      "maximum": 2147483647,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_anterior": {
+      "description": "Reportes del alcance en el periodo anterior de igual número de días.",
+      "maximum": 2147483647,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "por_codigo": {
+      "description": "Una fila por código de infracción de la clasificación vigente con reportes en el periodo o en el anterior (sin_clasificar para los reportes sin clasificación), ordenadas por n descendente, luego n_anterior descendente y luego código. Las n suman n y las n_anterior suman n_anterior.",
+      "items": {
+        "$ref": "#/$defs/fila_codigo"
+      },
+      "maxItems": 201,
+      "type": "array"
+    },
+    "por_dia_hora": {
+      "description": "Ciento sesenta y ocho filas (día ISO 1 lunes a 7 domingo × hora 0 a 23 de America/Bogota sobre recibido_en), en orden de día y hora; sus n suman n.",
+      "items": {
+        "$ref": "#/$defs/fila_dia_hora"
+      },
+      "maxItems": 168,
+      "minItems": 168,
+      "type": "array"
+    },
+    "por_estado": {
+      "description": "Nueve filas en el orden del enum estado_reporte sin purgado; sus n suman n.",
+      "items": {
+        "$ref": "#/$defs/fila_estado"
+      },
+      "maxItems": 9,
+      "minItems": 9,
+      "type": "array"
+    },
+    "por_tipo_vehiculo": {
+      "description": "Ocho filas: los tipos del enum tipo_vehiculo en su orden y no_declarado al final; sus n suman n.",
+      "items": {
+        "$ref": "#/$defs/fila_vehiculo"
+      },
+      "maxItems": 8,
+      "minItems": 8,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "meta",
+    "n",
+    "n_anterior",
+    "por_codigo",
+    "por_estado",
+    "por_tipo_vehiculo",
+    "por_dia_hora",
+    "decision"
+  ],
+  "title": "resumen_territorial.v1",
   "type": "object"
 }""",
     'qtpillo_contratos.metricas_evaluacion_continua_v1.MetricasEvaluacionContinuaV1': r"""{

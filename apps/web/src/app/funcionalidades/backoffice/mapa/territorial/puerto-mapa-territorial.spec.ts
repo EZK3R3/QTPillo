@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { SupabaseService } from '../../../../compartido/clientes/supabase.service';
-import { DETALLE_EJEMPLO, GEOJSON_BARRIOS_C14, MAPA_BARRIOS_C14 } from './mapa-territorial.fixtures';
+import { DETALLE_EJEMPLO, GEOJSON_BARRIOS_C14, MAPA_BARRIOS_C14, RESUMEN_EJEMPLO } from './mapa-territorial.fixtures';
 import { ErrorFormaTerritorial, traducirErrorTerritorial, type ArgumentosAgregados, type ArgumentosDetalle, type ArgumentosGeojson } from './mapa-territorial.logica';
 import { DESCARGAR_ARCHIVO, PUERTO_MAPA_TERRITORIAL, RETARDO_FILTROS_MS, adaptadorRpc, type LlamadasRpc } from './puerto-mapa-territorial';
 
@@ -23,6 +23,7 @@ function llamadas(respuestas: Partial<Record<keyof LlamadasRpc, { data: unknown;
   return {
     territorios_geojson: vi.fn((_: ArgumentosGeojson) => (respuestas.territorios_geojson ? Promise.resolve(respuestas.territorios_geojson) : ok(GEOJSON_BARRIOS_C14))),
     mapa_territorial_reportes: vi.fn((_: ArgumentosAgregados) => (respuestas.mapa_territorial_reportes ? Promise.resolve(respuestas.mapa_territorial_reportes) : ok(MAPA_BARRIOS_C14))),
+    resumen_territorial_reportes: vi.fn((_: ArgumentosAgregados) => (respuestas.resumen_territorial_reportes ? Promise.resolve(respuestas.resumen_territorial_reportes) : ok(RESUMEN_EJEMPLO))),
     detalle_territorial_reportes: vi.fn((_: ArgumentosDetalle) => (respuestas.detalle_territorial_reportes ? Promise.resolve(respuestas.detalle_territorial_reportes) : ok(DETALLE_EJEMPLO))),
   };
 }
@@ -33,9 +34,11 @@ describe('adaptador PostgREST del mapa territorial', () => {
     const puerto = adaptadorRpc(dobles, async () => []);
     await expect(puerto.geojson(GEOJSON_ARGS)).resolves.toBe(GEOJSON_BARRIOS_C14);
     await expect(puerto.agregados(AGREGADOS_ARGS)).resolves.toBe(MAPA_BARRIOS_C14);
+    await expect(puerto.resumen(AGREGADOS_ARGS)).resolves.toBe(RESUMEN_EJEMPLO);
     await expect(puerto.detalle(DETALLE_ARGS)).resolves.toBe(DETALLE_EJEMPLO);
     expect(dobles.territorios_geojson).toHaveBeenCalledWith(GEOJSON_ARGS);
     expect(dobles.mapa_territorial_reportes).toHaveBeenCalledWith(AGREGADOS_ARGS);
+    expect(dobles.resumen_territorial_reportes).toHaveBeenCalledWith(AGREGADOS_ARGS);
     expect(dobles.detalle_territorial_reportes).toHaveBeenCalledWith(DETALLE_ARGS);
     await expect(puerto.codigos()).resolves.toEqual([]);
   });
@@ -63,6 +66,16 @@ describe('adaptador PostgREST del mapa territorial', () => {
     expect(traducirErrorTerritorial(filtro)).toMatchObject({ codigo: 'MAPT-FILTRO' });
   });
 
+  it('un resumen que no cumple el contrato o no cuadra con su total es MAPT-FORMA; su error de la base sale con su código', async () => {
+    const descuadrado = { ...RESUMEN_EJEMPLO, n: RESUMEN_EJEMPLO.n + 1 };
+    const puerto = adaptadorRpc(llamadas({ resumen_territorial_reportes: { data: descuadrado, error: null } }), async () => []);
+    expect(traducirErrorTerritorial(await puerto.resumen(AGREGADOS_ARGS).catch((e: unknown) => e)).codigo).toBe('MAPT-FORMA');
+    const sinEsquema = adaptadorRpc(llamadas({ resumen_territorial_reportes: { data: { version: 1 }, error: null } }), async () => []);
+    expect(await sinEsquema.resumen(AGREGADOS_ARGS).catch((e: unknown) => e)).toBeInstanceOf(ErrorFormaTerritorial);
+    const rol = adaptadorRpc(llamadas({ resumen_territorial_reportes: { data: null, error: { code: '42501', message: 'mapa_territorial_no_autorizado' } } }), async () => []);
+    expect(traducirErrorTerritorial(await rol.resumen(AGREGADOS_ARGS).catch((e: unknown) => e)).codigo).toBe('MAPT-AUT');
+  });
+
   it('una llamada que lanza en el acto se convierte en una promesa rechazada (y no queda en la caché)', async () => {
     const dobles = llamadas();
     dobles.territorios_geojson.mockImplementationOnce(() => {
@@ -76,12 +89,19 @@ describe('adaptador PostgREST del mapa territorial', () => {
 });
 
 describe('tokens del mapa territorial', () => {
-  it('el puerto por defecto usa el cliente de Supabase: rpc tipada para las tres RPC y PostgREST para el catálogo vigente', async () => {
+  it('el puerto por defecto usa el cliente de Supabase: rpc tipada para las cuatro RPC y PostgREST para el catálogo vigente', async () => {
     const orden = vi.fn(async () => ({ data: [{ codigo: 'C.02', descripcion: 'x' }], error: null }));
     const eq = vi.fn(() => ({ order: orden }));
     const cliente = {
       rpc: vi.fn(async (funcion: string) => ({
-        data: funcion === 'territorios_geojson' ? GEOJSON_BARRIOS_C14 : funcion === 'mapa_territorial_reportes' ? MAPA_BARRIOS_C14 : DETALLE_EJEMPLO,
+        data:
+          funcion === 'territorios_geojson'
+            ? GEOJSON_BARRIOS_C14
+            : funcion === 'mapa_territorial_reportes'
+              ? MAPA_BARRIOS_C14
+              : funcion === 'resumen_territorial_reportes'
+                ? RESUMEN_EJEMPLO
+                : DETALLE_EJEMPLO,
         error: null,
       })),
       from: vi.fn(() => ({ select: vi.fn(() => ({ eq })) })),
@@ -90,10 +110,12 @@ describe('tokens del mapa territorial', () => {
     const puerto = TestBed.inject(PUERTO_MAPA_TERRITORIAL);
     await puerto.geojson(GEOJSON_ARGS);
     await puerto.agregados(AGREGADOS_ARGS);
+    await puerto.resumen(AGREGADOS_ARGS);
     await puerto.detalle(DETALLE_ARGS);
     expect(cliente.rpc.mock.calls).toEqual([
       ['territorios_geojson', GEOJSON_ARGS],
       ['mapa_territorial_reportes', AGREGADOS_ARGS],
+      ['resumen_territorial_reportes', AGREGADOS_ARGS],
       ['detalle_territorial_reportes', DETALLE_ARGS],
     ]);
     await expect(puerto.codigos()).resolves.toEqual([{ codigo: 'C.02', descripcion: 'x' }]);

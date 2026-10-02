@@ -5,11 +5,12 @@ import { Router, provideRouter, withInMemoryScrolling } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { DetalleTerritorialV1 } from '@contratos/generated/ts/detalle_territorial.v1';
 import type { MapaTerritorialV1 } from '@contratos/generated/ts/mapa_territorial.v1';
+import type { ResumenTerritorialV1 } from '@contratos/generated/ts/resumen_territorial.v1';
 import type { TerritoriosGeojsonV1 } from '@contratos/generated/ts/territorios_geojson.v1';
 import { provideEchartsCore } from 'ngx-echarts';
 import { vi } from 'vitest';
 
-import { hoyEnBogota, sumarDias } from '../mapa-calor.logica';
+import { hoyEnBogota, sumarDias } from '../fechas-mapa.logica';
 import { REGISTRAR_MAPA } from '../registro-mapas';
 import { MapaTerritorialComponent } from './mapa-territorial.component';
 import {
@@ -25,6 +26,7 @@ import {
   mapaBarriosPadreOculto,
   mapaMunicipios,
   mapaMunicipiosRaizOculta,
+  resumenDeMapa,
 } from './mapa-territorial.fixtures';
 import {
   AVISO_MEZCLA,
@@ -120,6 +122,7 @@ function viewportFalso() {
 interface Dobles {
   geojson?: (a: ArgumentosGeojson) => Promise<TerritoriosGeojsonV1>;
   agregados?: (a: ArgumentosAgregados) => Promise<MapaTerritorialV1>;
+  resumen?: (a: ArgumentosAgregados) => Promise<ResumenTerritorialV1>;
   detalle?: (a: ArgumentosDetalle) => Promise<DetalleTerritorialV1>;
   codigos?: () => Promise<readonly { codigo: string; descripcion: string }[]>;
 }
@@ -141,9 +144,13 @@ async function montar(url = '/mapa', dobles: Dobles = {}, opciones: OpcionesMont
       /* nada */
     }
   };
+  const agregadosPorDefecto = (a: ArgumentosAgregados): MapaTerritorialV1 => (a.p_nivel === 1 ? mapaMunicipios() : a.p_nivel === 3 ? MAPA_BARRIOS_C14 : mapaComunas(origenesDe(a)));
   const puerto = {
     geojson: vi.fn(dobles.geojson ?? (async (a: ArgumentosGeojson) => (a.p_nivel === 1 ? GEOJSON_MUNICIPIOS : a.p_nivel === 3 ? GEOJSON_BARRIOS_C14 : GEOJSON_COMUNAS))),
-    agregados: vi.fn(dobles.agregados ?? (async (a: ArgumentosAgregados) => (a.p_nivel === 1 ? mapaMunicipios() : a.p_nivel === 3 ? MAPA_BARRIOS_C14 : mapaComunas(origenesDe(a))))),
+    agregados: vi.fn(dobles.agregados ?? (async (a: ArgumentosAgregados) => agregadosPorDefecto(a))),
+    // Por defecto, el resumen coherente con el agregado por defecto; con un agregado propio, uno que no llega (sus
+    // tarjetas esperan) salvo que la prueba pase el suyo.
+    resumen: vi.fn(dobles.resumen ?? (dobles.agregados ? () => new Promise<ResumenTerritorialV1>(() => undefined) : async (a: ArgumentosAgregados) => resumenDeMapa(agregadosPorDefecto(a)))),
     detalle: vi.fn(dobles.detalle ?? (async (a: ArgumentosDetalle) => (a.p_territorio_id === 'M05001-C04' ? DETALLE_SUPRIMIDO : detalleComuna1(origenesDe(a))))),
     codigos: vi.fn(dobles.codigos ?? (async () => [{ codigo: 'C.02', descripcion: 'Estacionar en sitio prohibido (sintético)' }])),
   };
@@ -231,7 +238,9 @@ describe('MapaTerritorialComponent', () => {
     // La tendencia se lee en palabras junto a su flecha, no solo con un glifo.
     expect(por('kpi-total-tendencia')?.textContent?.trim()).toBe('Sube');
     expect(por('miga-actual')?.textContent?.trim()).toBe('Medellín');
-    expect(por('leyenda-suprimido')?.textContent).toContain('Oculto por privacidad (n < 5)');
+    expect(por('leyenda-suprimido')?.textContent).toContain('No publicado');
+    // Ningún texto de la pantalla habla de privacidad ni del umbral k (DA-97).
+    expect(raiz().textContent).not.toMatch(/privacidad|k = |n < /i);
     // «Sin reportes» va aparte en la leyenda (con su cuenta y la línea que lo separa del calor) y nunca en el ranking.
     expect(por('leyenda-sin-reportes')?.querySelector('.etiqueta')?.textContent?.trim()).toBe('Sin reportes');
     expect(por('leyenda-sin-reportes')?.querySelector('.cuenta')?.textContent?.trim()).toBe('1 territorio');
@@ -308,7 +317,7 @@ describe('MapaTerritorialComponent', () => {
     expect(por('detalle-n')?.textContent?.trim()).toBe('45');
     expect(por('detalle-codigo-lq-C.02')?.textContent?.trim()).toBe('×1,3 vs ciudad');
     expect(por('rejilla-dia-franja')).not.toBeNull();
-    expect(por('celda-1-3')?.textContent?.trim()).toBe('Oculto');
+    expect(por('celda-1-3')?.textContent?.trim()).toBe('Sin cifra');
     expect(por('ranking-M05001-C01')?.getAttribute('aria-pressed')).toBe('true');
     // Detalle y agregado del mismo corte: el peso en el alcance sí se calcula (45 de 163).
     expect(por('detalle-territorio')?.textContent).toContain('27,6 % del alcance');
@@ -322,18 +331,19 @@ describe('MapaTerritorialComponent', () => {
     expect(router.url).not.toContain('sel=');
   });
 
-  it('un territorio oculto por privacidad muestra solo su identidad y la explicación, nunca un 0', { timeout: 15_000 }, async () => {
+  it('un territorio sin cifras publicadas muestra solo su identidad y que no hay desglose, nunca un 0', { timeout: 15_000 }, async () => {
     const { por, hasta } = await montar('/mapa?sel=M05001-C04');
     await hasta(() => por('detalle-oculto') !== null);
     expect(por('detalle-territorio')?.getAttribute('data-suprimido')).toBe('true');
-    expect(por('detalle-oculto')?.textContent).toContain('menos de 5 reportes');
+    expect(por('detalle-oculto')?.textContent).toContain('La base no publicó las cifras de este territorio');
+    expect(por('detalle-oculto')?.textContent).not.toMatch(/privacidad|menos de/i);
     expect(por('detalle-n')).toBeNull();
-    // En el ranking no aparece y en la tabla dice «Oculto por privacidad».
+    // En el ranking no aparece y en la tabla dice «No publicado».
     expect(por('ranking-M05001-C04')).toBeNull();
     por('tabla-territorios-alternar')!.click();
     await hasta(() => por('tabla-territorios')?.querySelector('table') !== null);
     const fila = Array.from(por('tabla-territorios')!.querySelectorAll('tr')).find((tr) => tr.textContent?.includes('Comuna sintética 4'))!;
-    expect(fila.textContent).toContain('Oculto por privacidad');
+    expect(fila.textContent).toContain('No publicado');
     expect(fila.querySelectorAll('td')[1]?.textContent?.trim()).not.toBe('0');
   });
 
@@ -428,7 +438,7 @@ describe('MapaTerritorialComponent', () => {
     expect(tipo).toBe('text/csv;charset=utf-8');
     expect(contenido).toContain(`# AVISO: ${AVISO_MEZCLA}`);
     expect(contenido).toContain('# Alcance: Las comunas y corregimientos de Medellín');
-    expect(contenido).toContain('M05001-C04,Comuna sintética 4,oculto por privacidad');
+    expect(contenido).toContain('M05001-C04,Comuna sintética 4,no publicado');
     expect(por('aviso-mezcla-mapa')).not.toBeNull();
   });
 
@@ -510,21 +520,24 @@ describe('MapaTerritorialComponent', () => {
     await hasta(() => por('aviso-url-corregida') === null);
   });
 
-  it('todo oculto por privacidad: aviso honesto, total oculto y ranking vacío', { timeout: 15_000 }, async () => {
-    const { por } = await montar('/mapa', { agregados: async () => ({ ...mapaComunasPocosReales(), meta: { ...mapaComunasPocosReales().meta, territorios_suprimidos: 8 }, territorios: mapaComunasPocosReales().territorios.map((t) => ({ ...t, n: null, suprimido: true, densidad_km2: null, variacion: null, tasa_descarte: null })) }) });
-    expect(por('aviso-todo-oculto')?.textContent).toContain('Todas las cifras quedan ocultas por privacidad con estos filtros');
-    expect(por('aviso-todo-oculto')?.textContent).not.toContain('Ningún territorio alcanza');
-    expect(por('kpi-total')?.textContent).toContain('Oculto por privacidad');
-    expect(por('ranking-vacio')?.textContent?.trim()).toBe('Ningún territorio tiene reportes publicados con estos filtros: los demás tienen 0 o la cifra oculta por privacidad.');
+  it('caso defensivo, nada publicado: sin avisos de privacidad, total «No publicado», ranking y tarjetas vacíos con su razón', { timeout: 15_000 }, async () => {
+    const { por, raiz } = await montar('/mapa', { agregados: async () => ({ ...mapaComunasPocosReales(), meta: { ...mapaComunasPocosReales().meta, territorios_suprimidos: 8 }, territorios: mapaComunasPocosReales().territorios.map((t) => ({ ...t, n: null, suprimido: true, densidad_km2: null, variacion: null, tasa_descarte: null })) }) });
+    expect(por('aviso-todo-oculto')).toBeNull();
+    expect(por('aviso-sin-reportes')).toBeNull();
+    expect(por('kpi-total')?.textContent).toContain('No publicado');
+    expect(por('ranking-vacio')?.textContent?.trim()).toBe('Ningún territorio tiene reportes con estos filtros.');
+    expect(por('vacio-focos')?.textContent).toContain('Ningún territorio tiene más reportes');
+    expect(por('vacio-concentracion')).not.toBeNull();
+    expect(raiz().textContent).not.toMatch(/privacidad/i);
   });
 
-  it('detalle del ejemplo del contrato: la partición por vehículo suprimida entera se lee «Oculto por privacidad», nunca 0', { timeout: 15_000 }, async () => {
+  it('detalle del ejemplo del contrato: la partición por vehículo sin publicar se lee «No publicado», nunca 0', { timeout: 15_000 }, async () => {
     const { por, hasta } = await montar('/mapa?nivel=3&padre=M05001-C14&sel=M05001-C14-B1403&origenes=real,sin_origen', { detalle: async () => DETALLE_EJEMPLO });
     await hasta(() => por('detalle-n') !== null);
     expect(por('detalle-n')?.textContent?.trim()).toBe('7');
     const filas = Array.from(por('detalle-vehiculo')!.querySelectorAll('tbody tr'));
     expect(filas).toHaveLength(8);
-    for (const fila of filas) expect(fila.querySelector('td')?.textContent?.trim()).toBe('Oculto por privacidad');
+    for (const fila of filas) expect(fila.querySelector('td')?.textContent?.trim()).toBe('No publicado');
     expect(por('detalle-codigo-lq-C.02')?.textContent?.trim()).toBe('×2,3 vs ciudad');
     expect(por('celda-2-1')?.textContent?.trim()).toBe('7');
   });
@@ -539,29 +552,28 @@ describe('MapaTerritorialComponent', () => {
     expect(por('detalle-territorio')?.textContent).not.toContain('del alcance');
   });
 
-  it('municipios con la raíz oculta: KPIs dicen «Oculto por privacidad» y el ranking solo trae lo publicado', { timeout: 15_000 }, async () => {
+  it('municipios con la raíz sin publicar: KPIs dicen «No publicado» y el ranking solo trae lo publicado', { timeout: 15_000 }, async () => {
     const { por } = await montar('/mapa?nivel=1&origenes=real,simulado', { agregados: async () => mapaMunicipiosRaizOculta() });
     for (const id of ['kpi-total', 'kpi-concentracion', 'kpi-origenes']) {
-      expect(por(id)?.querySelector('.valor')?.textContent?.trim(), id).toBe('Oculto por privacidad');
+      expect(por(id)?.querySelector('.valor')?.textContent?.trim(), id).toBe('No publicado');
     }
     expect(por('kpi-fuera')?.querySelector('.valor')?.textContent?.trim()).toBe('6');
     expect(por('kpi-fuera')?.textContent).not.toContain('%');
     expect(por('kpi-total-tendencia')).toBeNull();
-    expect(por('cifra-origen-real')?.textContent?.trim()).toBe('oculto');
+    expect(por('cifra-origen-real')?.textContent?.trim()).toBe('no publicado');
     expect(por('ranking-M05088')).toBeNull();
     expect(por('ranking-M05001')).not.toBeNull();
-    expect(por('leyenda-suprimido')?.textContent).toContain('Oculto por privacidad (n < 5)');
+    expect(por('leyenda-suprimido')?.textContent).toContain('No publicado');
   });
 
-  it('un barrio de una comuna oculta: todo el alcance oculto y su detalle explica que el territorio que lo contiene está oculto', { timeout: 15_000 }, async () => {
+  it('un barrio de una comuna sin publicar: todo el alcance sin cifras y su detalle dice que no hay desglose', { timeout: 15_000 }, async () => {
     const { por, hasta } = await montar('/mapa?nivel=3&padre=M05001-C14&sel=M05001-C14-B1403&origenes=real,sin_origen', {
       agregados: async () => mapaBarriosPadreOculto(),
       detalle: async () => ({ version: 1, territorio: DETALLE_EJEMPLO.territorio, suprimido: true, meta: DETALLE_EJEMPLO.meta }),
     });
-    expect(por('aviso-todo-oculto')).not.toBeNull();
     expect(por('ranking-vacio')).not.toBeNull();
     await hasta(() => por('detalle-oculto') !== null);
-    expect(por('detalle-oculto')?.textContent).toContain('el territorio que lo contiene está oculto');
+    expect(por('detalle-oculto')?.textContent).toContain('no hay desglose');
     expect(por('detalle-n')).toBeNull();
     expect(por('insignia-origen-detalle')).not.toBeNull();
   });
@@ -604,6 +616,86 @@ describe('MapaTerritorialComponent', () => {
     expect(por('filtro-t-codigo-C.02')).toBeNull();
     expect(por('error-detalle')?.textContent).toContain('MAPT-FILTRO');
   });
+  it('lectura estratégica: diez tarjetas del alcance; el resumen se pide con los argumentos exactos del agregado', { timeout: 15_000 }, async () => {
+    const { por, hasta, puerto, raiz } = await montar();
+    await hasta(() => por('cifra-infracciones') !== null);
+    expect(puerto.resumen).toHaveBeenCalledTimes(1);
+    expect(puerto.resumen.mock.calls[0]![0]).toEqual(puerto.agregados.mock.calls[0]![0]);
+    const tarjetas = Array.from(por('lectura-estrategica')!.querySelectorAll('.tarjetas > li')).map((li) => li.getAttribute('data-testid'));
+    expect(tarjetas).toEqual([
+      'tarjeta-focos',
+      'tarjeta-mejoran',
+      'tarjeta-concentracion',
+      'tarjeta-infracciones',
+      'tarjeta-cuando',
+      'tarjeta-gestion',
+      'tarjeta-predominante',
+      'tarjeta-vehiculos',
+      'tarjeta-sin-reportes',
+      'tarjeta-calidad',
+    ]);
+    // Comunas sintéticas: suben la 1 (30 → 45) y la 8 (50 → 60); baja la 6; 3 de 8 reúnen el 80 %.
+    expect(por('cifra-focos')?.textContent?.trim()).toBe('2');
+    expect(por('tarjeta-focos-M05001-C01')?.textContent).toContain('+15');
+    expect(por('cifra-mejoran')?.textContent?.trim()).toBe('1');
+    expect(por('cifra-concentracion')?.textContent?.trim()).toBe('3 de 8');
+    expect(por('cifra-infracciones')?.textContent?.trim()).toBe('C.02');
+    expect(por('tarjeta-infracciones-C.02')?.textContent).toContain('Estacionar en sitio prohibido (sintético)');
+    expect(por('cifra-cuando')?.textContent?.trim()).toBe('18–19 h');
+    expect(por('tabla-horas-cuando')?.querySelectorAll('tbody tr')).toHaveLength(24);
+    expect(por('cifra-sin-reportes')?.textContent?.trim()).toBe('1 de 8');
+    expect(por('cifra-predominante')?.textContent?.trim()).toBe('C.02');
+    expect(por('lectura-estrategica')?.textContent).toContain('Por qué importa:');
+    expect(raiz().querySelector('[data-testid="insignia-origen-estrategia"]')).toBeNull();
+  });
+
+  it('un territorio de una tarjeta se selecciona en el mapa y se enfatiza al pasar por él', { timeout: 15_000 }, async () => {
+    const { por, hasta, pulsar, router, falso, refrescar } = await montar();
+    await hasta(() => por('tarjeta-focos-M05001-C08') !== null);
+    por('tarjeta-focos-M05001-C08')!.dispatchEvent(new Event('mouseenter'));
+    await refrescar();
+    await hasta(() => falso.instancia.dispatchAction.mock.calls.some(([a]) => a.type === 'highlight' && a.name === 'M05001-C08'));
+    await pulsar('tarjeta-focos-M05001-C08');
+    await hasta(() => router.url.includes('sel=M05001-C08'));
+    expect(por('tarjeta-focos-M05001-C08')?.getAttribute('aria-pressed')).toBe('true');
+    // Los códigos no son territorios: no son botones.
+    expect(por('tarjeta-infracciones-C.02')?.tagName).toBe('DIV');
+  });
+
+  it('el error del resumen solo afecta a sus tarjetas, con su código; el mapa y las demás tarjetas siguen', { timeout: 15_000 }, async () => {
+    const { por, hasta } = await montar('/mapa', { resumen: async () => Promise.reject({ code: '42501', message: 'mapa_territorial_no_autorizado' }) });
+    await hasta(() => por('error-tarjeta-infracciones') !== null);
+    for (const id of ['infracciones', 'cuando', 'gestion', 'vehiculos']) expect(por(`error-tarjeta-${id}`)?.textContent, id).toContain('MAPT-AUT');
+    expect(por('error-tarjeta-focos')).toBeNull();
+    expect(por('cifra-focos')).not.toBeNull();
+    expect(por('error-mapa-territorial')).toBeNull();
+    expect(por('mapa-territorial')).not.toBeNull();
+  });
+
+  it('un resumen de otro corte no se mezcla con el mapa: sus tarjetas esperan', { timeout: 15_000 }, async () => {
+    const { por, hasta } = await montar('/mapa', { resumen: async () => ({ ...resumenDeMapa(mapaComunas()), meta: { ...resumenDeMapa(mapaComunas()).meta, desde: '2020-01-01' } }) });
+    await hasta(() => por('cargando-tarjeta-infracciones') !== null);
+    expect(por('cifra-infracciones')).toBeNull();
+    expect(por('cifra-focos')).not.toBeNull();
+  });
+
+  it('un enlace viejo con ?vista=celdas abre el mapa y el parámetro desaparece de la URL sin aviso', { timeout: 15_000 }, async () => {
+    const { por, hasta, router } = await montar('/mapa?vista=celdas&origenes=real,simulado');
+    await hasta(() => !router.url.includes('vista='));
+    expect(router.url).toContain('origenes=real,simulado');
+    expect(por('aviso-url-corregida')).toBeNull();
+    expect(por('pantalla-mapa-territorial')).not.toBeNull();
+  });
+
+  it('el mapa rotula todos los territorios con hideOverlap y el anuncio no habla de privacidad', { timeout: 15_000 }, async () => {
+    const { por, hasta, falso } = await montar();
+    await hasta(() => falso.instancia.setOption.mock.calls.length > 0);
+    const opcion = falso.instancia.setOption.mock.calls.at(-1)![0] as { series: { label: { show: boolean; fontSize: number }; labelLayout: unknown; data: { label: { show?: boolean } }[] }[] };
+    expect(opcion.series[0]!.label).toMatchObject({ show: true, fontSize: 10 });
+    expect(opcion.series[0]!.labelLayout).toEqual({ hideOverlap: true });
+    expect(opcion.series[0]!.data.every((d) => d.label.show !== false)).toBe(true);
+    expect(por('anuncio-mapa')?.textContent?.trim()).toBe('Mapa actualizado: 5 de 8 territorios con reportes.');
+  });
 });
 
 /** Monta con un doble que falla y devuelve el aviso de error del mapa cuando aparece. */
@@ -628,6 +720,7 @@ async function montarConError(dobles: Dobles): Promise<HTMLElement> {
         useValue: {
           geojson: dobles.geojson ?? (async () => GEOJSON_COMUNAS),
           agregados: dobles.agregados ?? (async () => mapaComunas()),
+          resumen: async () => resumenDeMapa(mapaComunas()),
           detalle: async () => detalleComuna1(),
           codigos: async () => [],
         },

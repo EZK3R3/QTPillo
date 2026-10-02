@@ -1,9 +1,11 @@
 import { InjectionToken, inject } from '@angular/core';
 import type { DetalleTerritorialV1 } from '@contratos/generated/ts/detalle_territorial.v1';
 import type { MapaTerritorialV1 } from '@contratos/generated/ts/mapa_territorial.v1';
+import type { ResumenTerritorialV1 } from '@contratos/generated/ts/resumen_territorial.v1';
 import type { TerritoriosGeojsonV1 } from '@contratos/generated/ts/territorios_geojson.v1';
 
 import { SupabaseService } from '../../../../compartido/clientes/supabase.service';
+import { verificarResumen } from './estrategia-territorial.logica';
 import {
   verificarDetalle,
   verificarGeojson,
@@ -11,6 +13,7 @@ import {
   type ArgumentosAgregados,
   type ArgumentosDetalle,
   type ArgumentosGeojson,
+  type ArgumentosResumen,
 } from './mapa-territorial.logica';
 
 export interface CodigoCatalogo {
@@ -19,14 +22,16 @@ export interface CodigoCatalogo {
 }
 
 /**
- * Lo que la pantalla del mapa territorial necesita de la base: las tres RPC (validador o administrador; la base
- * comprueba el rol y la RLS es la barrera) y el catálogo de códigos para el filtro. Toda respuesta llega ya verificada
- * contra su JSON Schema y la coherencia de privacidad (fallo cerrado, `ErrorFormaTerritorial`). Los specs lo sustituyen
+ * Lo que la pantalla del mapa territorial necesita de la base: las cuatro RPC (validador o administrador; la base
+ * comprueba el rol y la RLS es la barrera) y el catálogo de códigos para el filtro y las tarjetas. Toda respuesta llega
+ * ya verificada contra su JSON Schema y su coherencia (fallo cerrado, `ErrorFormaTerritorial`). Los specs lo sustituyen
  * por un doble.
  */
 export interface PuertoMapaTerritorial {
   geojson(argumentos: ArgumentosGeojson): Promise<TerritoriosGeojsonV1>;
   agregados(argumentos: ArgumentosAgregados): Promise<MapaTerritorialV1>;
+  /** Lectura estratégica del alcance: mismos argumentos que `agregados`. */
+  resumen(argumentos: ArgumentosResumen): Promise<ResumenTerritorialV1>;
   detalle(argumentos: ArgumentosDetalle): Promise<DetalleTerritorialV1>;
   codigos(): Promise<readonly CodigoCatalogo[]>;
 }
@@ -37,10 +42,11 @@ interface RespuestaRpc {
   readonly error: unknown;
 }
 
-/** Las tres RPC con sus argumentos tipados por `Database`; en producción, `SupabaseService.cliente.rpc`. */
+/** Las cuatro RPC con sus argumentos tipados por `Database`; en producción, `SupabaseService.cliente.rpc`. */
 export interface LlamadasRpc {
   territorios_geojson(argumentos: ArgumentosGeojson): PromiseLike<RespuestaRpc>;
   mapa_territorial_reportes(argumentos: ArgumentosAgregados): PromiseLike<RespuestaRpc>;
+  resumen_territorial_reportes(argumentos: ArgumentosResumen): PromiseLike<RespuestaRpc>;
   detalle_territorial_reportes(argumentos: ArgumentosDetalle): PromiseLike<RespuestaRpc>;
 }
 
@@ -70,6 +76,7 @@ export function adaptadorRpc(llamadas: LlamadasRpc, catalogo: () => Promise<read
       return pendiente;
     },
     agregados: (argumentos) => rpc(() => llamadas.mapa_territorial_reportes(argumentos), verificarMapa),
+    resumen: (argumentos) => rpc(() => llamadas.resumen_territorial_reportes(argumentos), verificarResumen),
     detalle: (argumentos) => rpc(() => llamadas.detalle_territorial_reportes(argumentos), verificarDetalle),
     codigos: catalogo,
   };
@@ -83,6 +90,7 @@ export const PUERTO_MAPA_TERRITORIAL = new InjectionToken<PuertoMapaTerritorial>
       {
         territorios_geojson: (argumentos) => supabase.cliente.rpc('territorios_geojson', argumentos),
         mapa_territorial_reportes: (argumentos) => supabase.cliente.rpc('mapa_territorial_reportes', argumentos),
+        resumen_territorial_reportes: (argumentos) => supabase.cliente.rpc('resumen_territorial_reportes', argumentos),
         detalle_territorial_reportes: (argumentos) => supabase.cliente.rpc('detalle_territorial_reportes', argumentos),
       },
       async () => {

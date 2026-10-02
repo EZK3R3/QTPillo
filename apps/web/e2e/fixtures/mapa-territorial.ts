@@ -4,6 +4,7 @@ import type { Cifra, MapaTerritorialV1 } from '@contratos/generated/ts/mapa_terr
 import type { Feature, TerritoriosGeojsonV1 } from '@contratos/generated/ts/territorios_geojson.v1';
 
 import {
+  CATALOGO_SINTETICO,
   DETALLE_SUPRIMIDO,
   GEOJSON_BARRIOS_C14,
   GEOJSON_COMUNAS,
@@ -13,18 +14,20 @@ import {
   mapaComunas,
   mapaMunicipios,
   mapaMunicipiosRaizOculta,
+  resumenDeMapa,
 } from '../../src/app/funcionalidades/backoffice/mapa/territorial/mapa-territorial.fixtures';
 import type { OrigenTerritorial } from '../../src/app/funcionalidades/backoffice/mapa/territorial/mapa-territorial.logica';
-import { CIUDAD_SINTETICA, INFRACCIONES_SINTETICAS, LIMITE_CON_CRS, claveSesion, registrarNoPrevistas, sesionSintetica } from './mapa-calor';
+import { claveSesion, registrarNoPrevistas, sesionSintetica } from './sesion-backoffice';
 
-export { CIUDAD_SINTETICA, GEOJSON_COMUNAS, claveSesion, sesionSintetica };
+export { GEOJSON_COMUNAS, claveSesion, sesionSintetica };
 
 /**
- * Fixtures e2e del mapa territorial (`/backoffice/mapa`, pestaña «Territorios»): la sesión sintética del validador de
- * `mapa-calor.ts` y PostgREST interceptado con los datos SINTÉTICOS de `mapa-territorial.fixtures.ts` (los mismos que
- * usan los specs de Vitest). Las respuestas se arman para los argumentos de cada llamada: el nivel y el padre pedidos,
- * el periodo, los orígenes (siempre coherentes con `por_origen`) y el eco de los filtros; los barrios de ejemplo (comuna
- * 14) se reasignan a la comuna pedida. Registra cada llamada a las tres RPC para que el spec compruebe argumentos.
+ * Fixtures e2e del mapa territorial (`/backoffice/mapa`): la sesión sintética del validador de `sesion-backoffice.ts` y
+ * PostgREST interceptado con los datos SINTÉTICOS de `mapa-territorial.fixtures.ts` (los mismos que usan los specs de
+ * Vitest). Las respuestas se arman para los argumentos de cada llamada: el nivel y el padre pedidos, el periodo, los
+ * orígenes (siempre coherentes con `por_origen`) y el eco de los filtros; los barrios de ejemplo (comuna 14) se
+ * reasignan a la comuna pedida y el resumen del alcance es coherente con el agregado de los mismos argumentos. Registra
+ * cada llamada a las cuatro RPC para que el spec compruebe argumentos.
  */
 
 export type Args = Record<string, unknown>;
@@ -34,6 +37,8 @@ export interface RegistroTerritorial {
   readonly geojson: Args[];
   /** Argumentos de cada POST a `rpc/mapa_territorial_reportes`, en orden. */
   readonly mapa: Args[];
+  /** Argumentos de cada POST a `rpc/resumen_territorial_reportes`, en orden. */
+  readonly resumen: Args[];
   /** Argumentos de cada POST a `rpc/detalle_territorial_reportes`, en orden. */
   readonly detalle: Args[];
   readonly escrituras: string[];
@@ -55,8 +60,12 @@ export interface ContextoDetalle {
 }
 
 export interface EscenarioTerritorial {
+  /** Sustituye la respuesta de `territorios_geojson` (por defecto, `geojsonSintetico`). */
+  readonly geojson?: (args: Args) => TerritoriosGeojsonV1;
   /** Sustituye la respuesta de `mapa_territorial_reportes` (por defecto, `agregadosSinteticos`). */
   readonly mapa?: (args: Args) => RespuestaRpc;
+  /** Sustituye la respuesta de `resumen_territorial_reportes` (por defecto, la coherente con el agregado de los mismos argumentos). */
+  readonly resumen?: (args: Args) => RespuestaRpc;
   /**
    * Sustituye la respuesta de `detalle_territorial_reportes` (por defecto, `detalleSintetico`); puede devolver una
    * promesa para retener la respuesta hasta que el spec la libere.
@@ -70,7 +79,7 @@ const PADRE_EJEMPLO = 'M05001-C14';
 
 export const origenesDe = (args: Args): OrigenTerritorial[] => ((args['p_origenes'] as OrigenTerritorial[] | undefined) ?? ['real']);
 
-/** Reparte una cifra entre los orígenes marcados respetando k = 5 (0 o al menos 5); oculta, todos ocultos. */
+/** Reparte una cifra entre los orígenes marcados con piezas de 0 o al menos 5 (válidas con el k de los fixtures); sin publicar, todas sin publicar. */
 export function repartir(total: Cifra, origenes: readonly OrigenTerritorial[]): MapaTerritorialV1['meta']['por_origen'] {
   const reparto: MapaTerritorialV1['meta']['por_origen'] = { real: null, simulado: null, sin_origen: null };
   if (total.suprimido) {
@@ -172,7 +181,7 @@ export function agregadosSinteticos(args: Args): MapaTerritorialV1 {
 }
 
 /**
- * Nivel 1 con la partición raíz protegida: un municipio oculto y, por eso, ocultos el total del alcance (= dentro), su
+ * Caso defensivo del nivel 1: un municipio sin publicar y, por eso, sin publicar el total del alcance (= dentro), su
  * reparto por origen y los reportes filtrados; los de fuera del área siguen publicados (6) pero sin porcentaje.
  */
 export function agregadosRaizOculta(args: Args): MapaTerritorialV1 {
@@ -201,9 +210,7 @@ export function detalleSintetico(args: Args, propiedades: ReadonlyMap<string, Fe
 function respuestasTablas(): Readonly<Record<string, unknown[]>> {
   return {
     perfiles: [{ rol: 'validador' }],
-    infracciones: INFRACCIONES_SINTETICAS.map((i) => ({ codigo: i.codigo, descripcion: i.descripcion })),
-    // La pestaña «Celdas» (mapa de calor incrustado) lee las ciudades con límite.
-    ciudades: [{ codigo_dane: CIUDAD_SINTETICA.codigo_dane, nombre: CIUDAD_SINTETICA.nombre, limite: LIMITE_CON_CRS }],
+    infracciones: CATALOGO_SINTETICO.map((i) => ({ codigo: i.codigo, descripcion: i.descripcion })),
   };
 }
 
@@ -211,13 +218,14 @@ const esError = (r: RespuestaRpc): r is { readonly error: { readonly status: num
   typeof r === 'object' && r !== null && 'error' in r && typeof (r as { error: unknown }).error === 'object';
 
 /**
- * Intercepta Auth (se bloquea y se registra), PostgREST (tablas y las tres RPC con los fixtures) y Storage (bloqueado).
+ * Intercepta Auth (se bloquea y se registra), PostgREST (tablas y las cuatro RPC con los fixtures) y Storage (bloqueado).
  * Registra además todo host externo para que el spec exija que solo se hable con `self` y `*.supabase.co`.
  */
 export async function interceptarTerritorial(page: Page, escenario: EscenarioTerritorial = {}): Promise<RegistroTerritorial> {
   const registro: RegistroTerritorial = {
     geojson: [],
     mapa: [],
+    resumen: [],
     detalle: [],
     escrituras: [],
     authRed: [],
@@ -259,7 +267,7 @@ export async function interceptarTerritorial(page: Page, escenario: EscenarioTer
     if (metodo === 'POST' && recurso === 'rpc/territorios_geojson') {
       const a = args();
       registro.geojson.push(a);
-      const geo = geojsonSintetico(a);
+      const geo = escenario.geojson ? escenario.geojson(a) : geojsonSintetico(a);
       for (const f of geo.features) propiedades.set(f.id, f.properties);
       await responder(geo);
       return;
@@ -270,6 +278,17 @@ export async function interceptarTerritorial(page: Page, escenario: EscenarioTer
       const respuesta = escenario.mapa ? escenario.mapa(a) : agregadosSinteticos(a);
       if (!esError(respuesta)) ultimoMapa = respuesta as MapaTerritorialV1;
       await responder(respuesta);
+      return;
+    }
+    if (metodo === 'POST' && recurso === 'rpc/resumen_territorial_reportes') {
+      const a = args();
+      registro.resumen.push(a);
+      if (escenario.resumen) {
+        await responder(escenario.resumen(a));
+        return;
+      }
+      const agregado = escenario.mapa ? escenario.mapa(a) : agregadosSinteticos(a);
+      await responder(esError(agregado) ? agregado : resumenDeMapa(agregado as MapaTerritorialV1));
       return;
     }
     if (metodo === 'POST' && recurso === 'rpc/detalle_territorial_reportes') {
@@ -296,4 +315,83 @@ export async function interceptarTerritorial(page: Page, escenario: EscenarioTer
   });
 
   return registro;
+}
+
+const NOMBRES_DENSOS = ['Los Almendros', 'San Javier', 'La Floresta', 'Belén Rincón', 'Villa Hermosa', 'Santa Cruz', 'La Candelaria', 'Robledo', 'Castilla', 'Aranjuez', 'Manrique', 'Buenos Aires', 'Laureles', 'La América', 'Guayabal', 'El Salado'];
+
+/**
+ * Escenario denso del nivel 3 (rótulos): `columnas` × `filas` barrios sintéticos de 0,006° (≈ 660 m) con nombres de
+ * largo realista, como hijos de la comuna pedida, y cifras con k = 1 (DA-97): sirve para comprobar en un navegador que
+ * todos los nombres se rotulan sin solaparse y que al acercar aparecen los que no cabían.
+ */
+export function escenarioBarriosDensos(columnas = 12, filas = 9): EscenarioTerritorial {
+  const lado = 0.006;
+  const ids = (padre: string) =>
+    Array.from({ length: columnas * filas }, (_, i) => ({ i, id: `${padre}-B${String(i + 1).padStart(3, '0')}`, columna: i % columnas, fila: Math.floor(i / columnas) }));
+  const padreDe = (a: Args) => comunaPadre(a) ?? PADRE_EJEMPLO;
+  const n = (i: number) => (i % 5 === 0 ? 0 : 1 + ((i * 7) % 23));
+  const anterior = (i: number) => (i % 3 === 0 ? 0 : 1 + ((i * 5) % 19));
+  return {
+    geojson: (a) => ({
+      ...GEOJSON_BARRIOS_C14,
+      meta: { ...GEOJSON_BARRIOS_C14.meta, padre_id: padreDe(a) },
+      features: ids(padreDe(a)).map(({ i, id, columna, fila }) => {
+        const x = -75.6 + columna * lado;
+        const y = 6.2 + fila * lado;
+        return {
+          type: 'Feature' as const,
+          id,
+          geometry: { type: 'MultiPolygon' as const, coordinates: [[[[x, y], [x + lado, y], [x + lado, y + lado], [x, y + lado], [x, y]]]] },
+          properties: {
+            id,
+            nombre: `${NOMBRES_DENSOS[i % NOMBRES_DENSOS.length]} ${Math.floor(i / NOMBRES_DENSOS.length) + 1}`,
+            tipo: 'barrio' as const,
+            nivel: 3,
+            padre_id: padreDe(a),
+            area_km2: 0.44,
+            cp: [x + lado / 2, y + lado / 2],
+            tiene_hijos: false,
+          },
+        };
+      }),
+    }),
+    mapa: (a) => {
+      const territorios = ids(padreDe(a)).map(({ i, id }) => ({
+        id,
+        n: n(i),
+        suprimido: false,
+        n_anterior: anterior(i),
+        suprimido_anterior: false,
+        densidad_km2: Math.round((n(i) / 0.44) * 10000) / 10000,
+        variacion: anterior(i) > 0 ? Math.round(((n(i) - anterior(i)) / anterior(i)) * 10000) / 10000 : null,
+        tasa_aprobacion: null,
+        tasa_descarte: n(i) > 0 ? 0 : null,
+        codigo_principal: n(i) > 0 ? (['C.02', 'C.14', 'C.24'] as const)[i % 3]! : null,
+        participacion_principal: n(i) > 0 ? 0.5 : null,
+      }));
+      const total = territorios.reduce((s, t) => s + t.n, 0);
+      const totalAnterior = territorios.reduce((s, t) => s + t.n_anterior, 0);
+      const base = MAPA_BARRIOS_C14;
+      const mapa: MapaTerritorialV1 = {
+        ...base,
+        meta: {
+          ...base.meta,
+          padre_id: padreDe(a),
+          alcance_id: padreDe(a),
+          k_minimo: 1,
+          reportes_filtrados: publicada(total + 6),
+          reportes_dentro: publicada(total),
+          reportes_fuera: publicada(6),
+          reportes_alcance: publicada(total),
+          reportes_filtrados_anterior: publicada(totalAnterior),
+          reportes_alcance_anterior: publicada(totalAnterior),
+          territorios_total: territorios.length,
+          territorios_con_reportes: territorios.filter((t) => t.n > 0).length,
+          territorios_suprimidos: 0,
+        },
+        territorios,
+      };
+      return conPeticion(mapa, a);
+    },
+  };
 }

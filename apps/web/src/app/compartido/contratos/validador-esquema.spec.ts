@@ -51,6 +51,8 @@ import detalleTerritorialInvalido from '@contratos/examples/detalle_territorial.
 import detalleTerritorialValido from '@contratos/examples/detalle_territorial.v1.valido.json';
 import mapaTerritorialInvalido from '@contratos/examples/mapa_territorial.v1.invalido.json';
 import mapaTerritorialValido from '@contratos/examples/mapa_territorial.v1.valido.json';
+import resumenTerritorialInvalido from '@contratos/examples/resumen_territorial.v1.invalido.json';
+import resumenTerritorialValido from '@contratos/examples/resumen_territorial.v1.valido.json';
 import territoriosGeojsonInvalido from '@contratos/examples/territorios_geojson.v1.invalido.json';
 import territoriosGeojsonValido from '@contratos/examples/territorios_geojson.v1.valido.json';
 import recapturaSombraInvalida from '@contratos/examples/evaluacion_corrida_recaptura_shadow.v1.invalido.json';
@@ -89,7 +91,7 @@ describe('validarContraEsquema', () => {
     }
   });
 
-  it('conoce exactamente los 33 esquemas que la web valida en el navegador', () => {
+  it('conoce exactamente los 34 esquemas que la web valida en el navegador', () => {
     expect([...NOMBRES_ESQUEMA].sort()).toEqual(
       [
         'decision_integracion.v1',
@@ -118,6 +120,7 @@ describe('validarContraEsquema', () => {
         'territorios_geojson.v1',
         'mapa_territorial.v1',
         'detalle_territorial.v1',
+        'resumen_territorial.v1',
         'retroalimentacion_solicitud.v1',
         'retroalimentacion_expediente.v1',
         'metricas_retroalimentacion.v1',
@@ -152,11 +155,12 @@ describe('validarContraEsquema', () => {
     expect(publicas).toEqual(expect.arrayContaining(['/k', '/score_promedio']));
   });
 
-  it('valida los tres contratos del mapa territorial con sus ejemplos válidos e inválidos', async () => {
+  it('valida los cuatro contratos del mapa territorial con sus ejemplos válidos e inválidos', async () => {
     const casos: readonly [NombreEsquema, unknown, unknown][] = [
       ['territorios_geojson.v1', territoriosGeojsonValido.value, territoriosGeojsonInvalido.value],
       ['mapa_territorial.v1', mapaTerritorialValido.value, mapaTerritorialInvalido.value],
       ['detalle_territorial.v1', detalleTerritorialValido.value, detalleTerritorialInvalido.value],
+      ['resumen_territorial.v1', resumenTerritorialValido.value, resumenTerritorialInvalido.value],
     ];
     for (const [nombre, valido, invalido] of casos) {
       expect(await validarContraEsquema(nombre, valido), nombre).toEqual({ valido: true, errores: [] });

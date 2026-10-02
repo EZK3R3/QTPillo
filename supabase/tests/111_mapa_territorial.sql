@@ -2,7 +2,7 @@
 -- QTPillo · test 111 · mapa territorial del backoffice
 -- Cubre MT-01, MT-02, MT-03, MT-04, MT-06, MT-10, MT-11, MT-20, MT-21, MT-22, MT-23, MT-24,
 -- MT-25, MT-26, MT-30, MT-31, MT-32, MT-40, MT-41, MT-42, MT-43, MT-44, MT-50, MT-51, MT-85 y
--- MT-90 (sdd/reto1-mapa-territorial/spec) · valida lotes 111 y 112
+-- MT-90 (sdd/reto1-mapa-territorial/spec) · valida lotes 111, 112 y 151
 -- Garantia: el Valle de Aburra queda cargado como 10 municipios, 23 comunas, corregimientos y
 -- areas especiales de Medellin y 332 barrios, veredas y areas, con una jerarquia cuyo id empieza
 -- por el de su padre (lo impone un trigger) y tres fuentes con licencia y atribucion; las
@@ -28,6 +28,9 @@
 -- del nivel 3, la asignacion de puntos conocidos (dentro de un barrio, en un borde compartido y
 -- fuera del Valle de Aburra) y los casos con reportes en varios municipios solo corren con
 -- PostGIS real (pg_temp.postgis_real()); con stubs se reportan con skip.
+-- Las funciones toman k de mapa_territorial_k(), que vale 1 (cifras exactas, lote 151; la prueba
+-- 151 lo cubre). Para probar la supresion con k > 1, este archivo la redefine a 5 y despues a 8
+-- dentro de la transaccion, revertida con el ROLLBACK final.
 -- =============================================================================
 begin;
 select plan(282);
@@ -41,6 +44,10 @@ select 'limites_ingesta', max(version) + 1,
        '{"version":1,"ventana_minutos":60,"max_por_autor":1000,"max_por_dispositivo":1000}',
        'limite de prueba 111'
   from public.configuraciones where clave = 'limites_ingesta';
+
+-- k de la supresion en este archivo: 5.
+create or replace function public.mapa_territorial_k() returns integer
+language sql immutable set search_path = '' as $f$ select 5 $f$;
 
 -- Resultados de las RPC (texto o 'ERROR <sqlstate>: <mensaje>') e identificadores derivados de
 -- los datos cargados.
@@ -545,7 +552,8 @@ select matches(pg_temp.q($q$select format('%s', publicados) from public.supresio
 -- =============================================================================
 -- 5. Fixtures de reportes
 -- =============================================================================
--- MT-40: con k_minimo = 2 configurado la base aplica el piso de 5.
+-- MT-40: la configuracion mapa_calor no interviene: con k_minimo = 2 configurado, k sigue siendo
+-- el de mapa_territorial_k().
 select matches(pg_temp.como('authenticated', pg_temp.claims('11100000-0000-4000-8000-000000000001'),
   $$select public.publicar_configuracion('mapa_calor', '{"version":1,"k_minimo":2}', 'prueba 111')::text$$),
   '^[0-9a-f]{8}-', 'la administracion configura k_minimo = 2');
@@ -1626,12 +1634,11 @@ select case when pg_temp.postgis_real()
   else skip('reportes en varios municipios exigen PostGIS real', 1) end;
 
 -- =============================================================================
--- 12. k configurado por encima del piso
+-- 12. Otro k
 -- =============================================================================
 -- MT-40
-select matches(pg_temp.como('authenticated', pg_temp.claims('11100000-0000-4000-8000-000000000001'),
-  $$select public.publicar_configuracion('mapa_calor', '{"version":1,"k_minimo":8}', 'prueba 111')::text$$),
-  '^[0-9a-f]{8}-', 'la administracion configura k_minimo = 8');
+select lives_ok($q$create or replace function public.mapa_territorial_k() returns integer
+  language sql immutable set search_path = '' as $f$ select 8 $f$ $q$, 'mapa_territorial_k pasa a 8');
 do $$ begin
   perform pg_temp.guardar('m1_k8_so', '11100000-0000-4000-8000-000000000002',
                           pg_temp.sql_mapa(1, null, '2024-02-05', '2024-02-11', '{sin_origen}'));

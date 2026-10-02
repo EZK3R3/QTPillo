@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
@@ -7,27 +7,29 @@ import type { DetallePublicado } from '@contratos/generated/ts/detalle_territori
 
 import { emularEsquema } from './fixtures/esquema';
 import {
-  CIUDAD_SINTETICA,
   GEOJSON_COMUNAS,
   agregadosRaizOculta,
   agregadosSinteticos,
   claveSesion,
   detalleSintetico,
+  escenarioBarriosDensos,
   interceptarTerritorial,
   sesionSintetica,
   type Args,
 } from './fixtures/mapa-territorial';
 
 /**
- * MT-52, MT-60 a MT-71, MT-80 — mapa territorial (`/backoffice/mapa`, pestaña «Territorios») SIN datos reales y SIN
- * iniciar sesión: la sesión del validador se inyecta en localStorage con un JWT sintético y las tres RPC
- * (`territorios_geojson`, `mapa_territorial_reportes`, `detalle_territorial_reportes`) y el catálogo se responden con
- * los fixtures sintéticos de `fixtures/mapa-territorial.ts`. Comprueba la pestaña por defecto y el teclado del
- * `tablist`, los orígenes (solo reales por defecto, insignia de origen y aviso de mezcla en mapa, KPIs, tabla y detalle,
- * nunca cero orígenes), el estado en la URL y su restauración, el detalle al hacer clic en una región, lo oculto con
- * trama y nunca como 0, «Ver barrios y veredas» con migas, el nivel 1 con la raíz oculta, el CSV con metadatos y
- * licencias, los errores MAPT-*, axe en claro y oscuro y el ancho de 390 px. Nada viaja a hosts distintos de `self`
- * y `*.supabase.co`, y nada escribe.
+ * MT-52, MT-60 a MT-71, MT-80 y DA-97 — mapa territorial (`/backoffice/mapa`) SIN datos reales y SIN iniciar sesión: la
+ * sesión del validador se inyecta en localStorage con un JWT sintético y las cuatro RPC (`territorios_geojson`,
+ * `mapa_territorial_reportes`, `resumen_territorial_reportes`, `detalle_territorial_reportes`) y el catálogo se responden
+ * con los fixtures sintéticos de `fixtures/mapa-territorial.ts`. Comprueba la vista única (un enlace viejo con
+ * `?vista=celdas` abre el mapa y pierde el parámetro), los orígenes (solo reales por defecto, insignia de origen y aviso
+ * de mezcla en mapa, KPIs, tabla, detalle y tarjetas, nunca cero orígenes), la lectura estratégica (tarjetas, selección
+ * desde un top y error del resumen aislado), el estado en la URL y su restauración, el detalle al hacer clic en una
+ * región, lo no publicado con trama y nunca como 0, «Ver barrios y veredas» con migas, los rótulos de todos los
+ * territorios sin solaparse (más al acercar), el CSV con metadatos y licencias, los errores MAPT-*, axe en claro y oscuro
+ * y el ancho de 390 px. Ningún texto habla de privacidad. Nada viaja a hosts distintos de `self` y `*.supabase.co`, y
+ * nada escribe.
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
@@ -143,18 +145,17 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
   test.skip(() => !configurado, 'Falta PUBLIC_SUPABASE_URL (apps/web/.env o el entorno): de ahí sale la clave de la sesión');
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio (el ancho de 390 px se prueba abajo)');
 
-  test('por defecto: pestaña Territorios, solo reales y comunas de Medellín; pestañas por teclado; sin escrituras ni hosts externos', async ({ page }) => {
+  test('por defecto: una sola vista, solo reales y comunas de Medellín; sin textos de privacidad, escrituras ni hosts externos', async ({ page }) => {
     test.setTimeout(120_000);
     const errores = capturarErroresConsola(page);
     await inyectarSesion(page);
     const registro = await interceptarTerritorial(page);
 
     await page.goto('/backoffice/mapa');
-    await expect(page.getByTestId('pantalla-mapa-vistas')).toHaveAttribute('data-vista', 'territorios');
+    await expect(page.getByTestId('pantalla-mapa-vistas')).toBeVisible();
     await expect(page.getByTestId('rol-actual')).toHaveText('Validador');
-    await expect(page.getByTestId('tab-mapa-territorios')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('tab-mapa-celdas')).toHaveAttribute('aria-selected', 'false');
-    await expect(page.getByTestId('panel-mapa-celdas')).toBeHidden();
+    await expect(page.getByRole('tablist')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="tab-mapa-"]')).toHaveCount(0);
     const pantalla = page.getByTestId('pantalla-mapa-territorial');
     await expect(pantalla).toHaveAttribute('data-nivel', '2');
     await expect(pantalla).toHaveAttribute('data-origenes', 'real');
@@ -178,6 +179,9 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     expect(args).toMatchObject({ p_ciudad_id: '05001', p_nivel: 2, p_origenes: ['real'] });
     const dias = (Date.parse(`${String(args['p_hasta'])}T00:00:00Z`) - Date.parse(`${String(args['p_desde'])}T00:00:00Z`)) / 86_400_000;
     expect(dias).toBe(29);
+    // El resumen del alcance viaja con exactamente los mismos argumentos que el agregado.
+    await expect.poll(() => registro.resumen.length).toBe(1);
+    expect(registro.resumen[0]).toEqual(args);
 
     // KPIs y cifra por origen junto a la casilla.
     await expect(page.getByTestId('cifra-origen-real')).toHaveText('163');
@@ -198,27 +202,142 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     }
     await expect(page.getByTestId('nota-modificaciones')).toContainText('Modificaciones');
 
-    // Pestañas por teclado: flechas mueven el foco, Enter y Espacio activan; la vista oculta conserva su estado.
-    const territorios = page.getByTestId('tab-mapa-territorios');
-    const celdas = page.getByTestId('tab-mapa-celdas');
-    await territorios.focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(celdas).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect.poll(() => parametro(page, 'vista')).toBe('celdas');
-    await expect(celdas).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('panel-mapa-celdas')).toBeVisible();
-    await expect(page.getByTestId('panel-mapa-territorios')).toBeHidden();
-    await expect(page.getByTestId('filtro-ciudad')).toHaveValue(CIUDAD_SINTETICA.codigo_dane);
-    await page.keyboard.press('Home');
-    await expect(territorios).toBeFocused();
-    await page.keyboard.press(' ');
-    await expect.poll(() => parametro(page, 'vista')).toBeNull();
-    await expect(territorios).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('panel-mapa-territorios')).toBeVisible();
+    // Ningún texto de la pantalla habla de privacidad ni del umbral k (DA-97).
+    await expect(page.getByTestId('lectura-estrategica')).toBeVisible();
+    expect(await page.getByTestId('pantalla-mapa-vistas').innerText()).not.toMatch(/privacidad|k = |n < /i);
+    await expect(page.getByTestId('kpi-con-reportes')).toContainText('1 comuna o corregimiento sin reportes');
+
+    higiene(registro, errores);
+  });
+
+  test('un enlace guardado con ?vista=celdas abre el mapa territorial y el parámetro desaparece sin aviso', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errores = capturarErroresConsola(page);
+    await inyectarSesion(page);
+    const registro = await interceptarTerritorial(page);
+    await page.goto('/backoffice/mapa?vista=celdas&origenes=real,simulado');
     await esperarMapa(page, 8);
-    expect(registro.mapa, 'cambiar de pestaña no vuelve a consultar').toHaveLength(1);
-    expect(registro.geojson).toHaveLength(1);
+    await expect.poll(() => parametro(page, 'vista')).toBeNull();
+    expect(parametro(page, 'origenes')).toBe('real,simulado');
+    await expect(page.getByTestId('aviso-url-corregida')).toHaveCount(0);
+    await expect(page.getByTestId('pantalla-mapa')).toHaveCount(0);
+    higiene(registro, errores);
+  });
+
+  test('lectura estratégica: tarjetas con cifra y por qué importa; un territorio del top se selecciona en el mapa', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errores = capturarErroresConsola(page);
+    await inyectarSesion(page);
+    const registro = await interceptarTerritorial(page);
+    await page.goto('/backoffice/mapa');
+    await esperarMapa(page, 8);
+
+    const panel = page.getByTestId('lectura-estrategica');
+    await expect(panel.getByRole('heading', { name: 'Lectura estratégica', level: 2 })).toBeVisible();
+    await expect(panel.locator('.tarjetas > li')).toHaveCount(10);
+    await expect(page.getByTestId('cifra-focos')).toHaveText('2');
+    await expect(page.getByTestId('cifra-mejoran')).toHaveText('1');
+    await expect(page.getByTestId('cifra-concentracion')).toHaveText('3 de 8');
+    await expect(page.getByTestId('cifra-infracciones')).toHaveText('C.02');
+    await expect(page.getByTestId('cifra-cuando')).toHaveText('18–19 h');
+    await expect(page.getByTestId('cifra-gestion')).toHaveText('50');
+    await expect(page.getByTestId('cifra-predominante')).toHaveText('C.02');
+    await expect(page.getByTestId('cifra-vehiculos')).toHaveText('Moto');
+    await expect(page.getByTestId('cifra-sin-reportes')).toHaveText('1 de 8');
+    await expect(page.getByTestId('cifra-calidad')).toHaveText('5');
+    await expect(page.getByTestId('tabla-horas-cuando').locator('tbody tr')).toHaveCount(24);
+    await expect(panel.getByText('Por qué importa:')).toHaveCount(10);
+
+    // Un territorio del top de focos selecciona la región, abre su detalle y queda marcado.
+    const foco = page.getByTestId('tarjeta-focos-M05001-C01');
+    await expect(foco).toContainText('Comuna sintética 1');
+    await expect(foco).toContainText('+15');
+    await foco.click();
+    await expect.poll(() => parametro(page, 'sel')).toBe('M05001-C01');
+    await expect(foco).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('detalle-n')).toHaveText('45');
+
+    // Con otro origen el panel lleva la insignia de mezcla y el resumen se vuelve a pedir con los mismos argumentos.
+    await page.getByTestId('filtro-origen-simulado').check();
+    await expect(page.getByTestId('aviso-mezcla-estrategia')).toHaveText(AVISO_MEZCLA);
+    await expect.poll(() => registro.resumen.at(-1)?.['p_origenes']).toEqual(['real', 'simulado']);
+    expect(registro.resumen.at(-1)).toEqual(registro.mapa.at(-1));
+
+    higiene(registro, errores);
+  });
+
+  test('el error del resumen deja sin datos solo sus tarjetas, con su código; el mapa sigue', async ({ page }) => {
+    test.setTimeout(90_000);
+    await inyectarSesion(page);
+    const registro = await interceptarTerritorial(page, {
+      resumen: () => ({ error: { status: 400, cuerpo: { code: '22023', message: 'rango_fechas_invalido', details: null, hint: null } } }),
+    });
+    await page.goto('/backoffice/mapa');
+    await esperarMapa(page, 8);
+    for (const id of ['infracciones', 'cuando', 'gestion', 'vehiculos']) {
+      await expect(page.getByTestId(`error-tarjeta-${id}`)).toContainText('MAPT-FILTRO');
+    }
+    await expect(page.getByTestId('cifra-focos')).toHaveText('2');
+    await expect(page.getByTestId('error-mapa-territorial')).toHaveCount(0);
+    expect(registro.noPrevistas).toEqual([]);
+  });
+
+  test('rótulos: el nombre de cada barrio sin solaparse; al acercar aparecen los que no cabían', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errores = capturarErroresConsola(page);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await inyectarSesion(page);
+    const registro = await interceptarTerritorial(page, escenarioBarriosDensos());
+    await page.goto('/backoffice/mapa?nivel=3&padre=M05001-C14&origenes=real,simulado');
+    await esperarMapa(page, 108);
+    const mapa = page.getByTestId('mapa-territorial');
+
+    /** Rótulos dibujados (texto del SVG) con su caja en pantalla. */
+    const rotulos = () =>
+      mapa.locator('svg text').evaluateAll((nodos) =>
+        nodos
+          .map((n) => ({ texto: n.textContent ?? '', caja: n.getBoundingClientRect(), visible: getComputedStyle(n).display !== 'none' && n.getAttribute('opacity') !== '0' }))
+          .filter((r) => r.visible && /\d$/.test(r.texto))
+          .map((r) => ({ texto: r.texto, x: r.caja.x, y: r.caja.y, w: r.caja.width, h: r.caja.height })),
+      );
+    const sinSolapes = (lista: Awaited<ReturnType<typeof rotulos>>) =>
+      lista.every((a, i) => lista.every((b, j) => j <= i || a.x + a.w <= b.x + 0.5 || b.x + b.w <= a.x + 0.5 || a.y + a.h <= b.y + 0.5 || b.y + b.h <= a.y + 0.5));
+
+    await expect.poll(async () => (await rotulos()).length, { message: 'rótulos dibujados' }).toBeGreaterThan(0);
+    const iniciales = await rotulos();
+    expect(iniciales.length, 'con 108 barrios no caben todos al encuadre inicial').toBeLessThan(108);
+    expect(sinSolapes(iniciales), 'los rótulos visibles no se tocan').toBe(true);
+    const carpeta = process.env['CAPTURAS_ROTULOS'];
+    if (carpeta) mkdirSync(carpeta, { recursive: true });
+    if (carpeta) await mapa.screenshot({ path: resolve(carpeta, 'rotulos-nivel3-inicial.png') });
+    // El lienzo a la vista antes de medirlo: las coordenadas del ratón son las de la ventana.
+    const lienzo = mapa.locator('svg').first();
+    await lienzo.scrollIntoViewIfNeeded();
+    const caja = await lienzo.boundingBox();
+
+    // Acercar con la rueda sobre el centro del mapa: ECharts recalcula hideOverlap en cada zoom.
+    await page.mouse.move(caja!.x + caja!.width / 2, caja!.y + caja!.height / 2);
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(600);
+    const dentro = (r: { x: number; y: number; w: number; h: number }) => r.x >= caja!.x && r.y >= caja!.y && r.x + r.w <= caja!.x + caja!.width && r.y + r.h <= caja!.y + caja!.height;
+    const acercados = await rotulos();
+    const nuevos = acercados.filter((r) => !iniciales.some((i) => i.texto === r.texto));
+    if (carpeta) await mapa.screenshot({ path: resolve(carpeta, 'rotulos-nivel3-acercado.png') });
+    test.info().annotations.push({ type: 'rotulos', description: `iniciales ${iniciales.length}, tras acercar ${acercados.length} (nuevos ${nuevos.length})` });
+    expect(sinSolapes(acercados), 'tras acercar, tampoco se tocan').toBe(true);
+    expect(nuevos.length, 'al acercar aparecen nombres que antes no cabían').toBeGreaterThan(0);
+    expect(acercados.filter(dentro).length, 'rótulos dentro del lienzo tras acercar').toBeGreaterThan(0);
+
+    // Arrastrar también recalcula: siguen sin tocarse.
+    await page.mouse.down();
+    await page.mouse.move(caja!.x + caja!.width / 2 - 120, caja!.y + caja!.height / 2 - 80, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    expect(sinSolapes(await rotulos()), 'tras arrastrar, tampoco se tocan').toBe(true);
+    if (carpeta) await mapa.screenshot({ path: resolve(carpeta, 'rotulos-nivel3-arrastrado.png') });
 
     higiene(registro, errores);
   });
@@ -284,9 +403,9 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     await page.goto('/backoffice/mapa');
     await esperarMapa(page, 8);
 
-    // Lo oculto: entrada de leyenda con trama, patrón en el SVG, «Oculto por privacidad» en la tabla y fuera del ranking.
+    // Lo no publicado: entrada de leyenda con trama, patrón en el SVG, «No publicado» en la tabla y fuera del ranking.
     const leyendaOculto = page.getByTestId('leyenda-suprimido');
-    await expect(leyendaOculto).toContainText('Oculto por privacidad (n < 5)');
+    await expect(leyendaOculto).toContainText('No publicado');
     await expect(leyendaOculto).toContainText('2');
     await expect(leyendaOculto.locator('.muestra.trama')).toHaveCount(1);
     expect(await page.getByTestId('mapa-territorial').locator('svg pattern').count(), 'trama (decal) de las regiones ocultas').toBeGreaterThan(0);
@@ -294,9 +413,9 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     const tabla = page.getByTestId('tabla-territorios');
     await expect(tabla.locator('tbody tr')).toHaveCount(8);
     for (const nombre of ['Comuna sintética 4', 'Comuna sintética 7']) {
-      await expect(tabla.locator('tbody tr', { hasText: nombre })).toContainText('Oculto por privacidad');
+      await expect(tabla.locator('tbody tr', { hasText: nombre })).toContainText('No publicado');
     }
-    await expect(tabla.locator('tbody tr', { hasText: 'Comuna sintética 3' })).not.toContainText('Oculto');
+    await expect(tabla.locator('tbody tr', { hasText: 'Comuna sintética 3' })).not.toContainText('No publicado');
     await expect(page.getByTestId('ranking-M05001-C04')).toHaveCount(0);
     await expect(page.getByTestId('ranking-M05001-C07')).toHaveCount(0);
 
@@ -307,11 +426,11 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     await expect(page.getByTestId('detalle-n')).toHaveText('45');
     await expect.poll(() => registro.detalle.at(-1)?.['p_territorio_id']).toBe('M05001-C01');
 
-    // Un territorio oculto: el detalle solo dice que está oculto, sin cifras.
+    // Un territorio sin cifras publicadas: el detalle solo dice que no hay desglose.
     await page.getByTestId('selector-territorio').selectOption('M05001-C04');
     await expect.poll(() => parametro(page, 'sel')).toBe('M05001-C04');
     await expect(page.getByTestId('detalle-territorio')).toHaveAttribute('data-suprimido', 'true');
-    await expect(page.getByTestId('detalle-oculto')).toContainText('Oculto por privacidad');
+    await expect(page.getByTestId('detalle-oculto')).toContainText('Cifras no publicadas');
     await expect(page.getByTestId('detalle-n')).toHaveCount(0);
 
     // «Ver barrios y veredas» desde el detalle de la comuna 1: nivel 3, padre en la URL, migas y nuevas geometrías.
@@ -402,7 +521,7 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     higiene(registroOtra, erroresOtra);
   });
 
-  test('nivel 1 con la raíz oculta: total, concentración y orígenes «Oculto por privacidad»; fuera del área sin porcentaje', async ({ page }) => {
+  test('nivel 1 con la raíz sin publicar (caso defensivo): total, concentración y orígenes «No publicado»; fuera del área sin porcentaje', async ({ page }) => {
     test.setTimeout(90_000);
     const errores = capturarErroresConsola(page);
     await inyectarSesion(page);
@@ -411,25 +530,25 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     await page.goto('/backoffice/mapa?nivel=1&origenes=real,simulado');
     await esperarMapa(page, 3);
     const total = page.getByTestId('kpi-total');
-    await expect(total).toContainText('Oculto por privacidad');
-    await expect(total).toContainText('Periodo anterior oculto por privacidad');
-    await expect(page.getByTestId('kpi-concentracion')).toContainText('Oculto por privacidad');
-    await expect(page.getByTestId('kpi-origenes')).toContainText('Oculto por privacidad');
+    await expect(total).toContainText('No publicado');
+    await expect(total).toContainText('Periodo anterior no publicado');
+    await expect(page.getByTestId('kpi-concentracion')).toContainText('No publicado');
+    await expect(page.getByTestId('kpi-origenes')).toContainText('No publicado');
     const fuera = page.getByTestId('kpi-fuera');
     await expect(fuera).toContainText('6');
-    await expect(fuera).toContainText('Sin porcentaje: el total de la ciudad está oculto');
+    await expect(fuera).toContainText('Sin porcentaje: el total de la ciudad no está publicado');
     await expect(fuera).not.toContainText('%');
     await expect(page.getByTestId('kpi-con-reportes')).toContainText('2 de 3');
-    await expect(page.getByTestId('cifra-origen-real')).toHaveText('oculto');
-    await expect(page.getByTestId('cifra-origen-simulado')).toHaveText('oculto');
+    await expect(page.getByTestId('cifra-origen-real')).toHaveText('no publicado');
+    await expect(page.getByTestId('cifra-origen-simulado')).toHaveText('no publicado');
     await page.getByTestId('tabla-territorios-alternar').click();
-    await expect(page.getByTestId('tabla-territorios').locator('tbody tr', { hasText: 'Bello (sintético)' })).toContainText('Oculto por privacidad');
+    await expect(page.getByTestId('tabla-territorios').locator('tbody tr', { hasText: 'Bello (sintético)' })).toContainText('No publicado');
     expect(registro.mapa.at(-1)).toMatchObject({ p_nivel: 1, p_origenes: ['real', 'simulado'] });
 
     higiene(registro, errores);
   });
 
-  test('CSV con metadatos, orígenes, aviso de mezcla, licencias y lo oculto como texto, nunca 0', async ({ page }) => {
+  test('CSV con metadatos, orígenes, aviso de mezcla, licencias y lo no publicado como texto, nunca 0', async ({ page }) => {
     test.setTimeout(90_000);
     const errores = capturarErroresConsola(page);
     await inyectarSesion(page);
@@ -450,7 +569,7 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     expect(lineas).toContain('# Insignia: Origen: Reales + Simulados');
     expect(lineas).toContain(`# AVISO: ${AVISO_MEZCLA}`);
     expect(lineas.some((l) => l.startsWith(`# Periodo: ${desde} a ${hasta} (anterior: `))).toBe(true);
-    expect(lineas).toContain('# Privacidad: k = 5; toda cifra entre 1 y 4, y la que la revelaría, sale como «oculto por privacidad»');
+    expect(lineas).toContain('# Umbral de publicación: k = 5; toda cifra entre 1 y 4, y la que la revelaría, sale como «no publicado»');
     for (const f of GEOJSON_COMUNAS.meta.fuentes) {
       expect(lineas.some((l) => l.startsWith(`# Fuente: ${f.atribucion} · ${f.conjunto}. Licencia ${f.licencia}`)), `fuente ${f.codigo}`).toBe(true);
     }
@@ -458,14 +577,14 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     expect(lineas).toContain('# Licencia del conjunto derivado: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es)');
     expect(lineas).toContain('id,territorio,reportes,reportes_periodo_anterior,variacion,densidad_km2,tasa_aprobacion,tasa_descarte,codigo_principal,participacion_principal,origenes');
 
-    // Una fila por territorio; lo oculto sale como texto (nunca 0) y el 0 publicado sale como 0.
+    // Una fila por territorio; lo no publicado sale como texto (nunca 0) y el 0 publicado sale como 0.
     const respuesta = agregadosSinteticos(args);
     const filas = new Map(lineas.filter((l) => l.startsWith('M05001-')).map((l) => [l.split(',')[0]!, l.split(',')]));
     expect(filas.size).toBe(respuesta.territorios.length);
     for (const t of respuesta.territorios) {
       const celdas = filas.get(t.id)!;
-      expect(celdas[2], `reportes de ${t.id}`).toBe(t.suprimido ? 'oculto por privacidad' : String(t.n));
-      expect(celdas[3], `periodo anterior de ${t.id}`).toBe(t.suprimido_anterior ? 'oculto por privacidad' : String(t.n_anterior));
+      expect(celdas[2], `reportes de ${t.id}`).toBe(t.suprimido ? 'no publicado' : String(t.n));
+      expect(celdas[3], `periodo anterior de ${t.id}`).toBe(t.suprimido_anterior ? 'no publicado' : String(t.n_anterior));
       expect(celdas.at(-1)).toBe('real+simulado');
     }
 
@@ -533,7 +652,7 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     higiene(registro, errores);
   });
 
-  test('una semana oculta en la serie del detalle se distingue de una semana con 0 (W-03)', async ({ page }) => {
+  test('una semana sin cifra en la serie del detalle se distingue de una semana con 0 (W-03)', async ({ page }) => {
     test.setTimeout(90_000);
     const errores = capturarErroresConsola(page);
     await inyectarSesion(page);
@@ -556,19 +675,19 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     await esperarMapa(page, 8);
     await expect(page.getByTestId('detalle-n')).toHaveText('45');
 
-    // En la gráfica la semana oculta lleva una barra con trama y el rótulo «Oculto»; la de 0 no lleva barra ni rótulo.
+    // En la gráfica la semana sin cifra lleva una barra con trama y el rótulo «Sin cifra»; la de 0 no lleva barra ni rótulo.
     const serie = page.getByTestId('grafica-serie-territorio');
     await expect(serie.locator('svg').first()).toBeVisible();
-    await expect(serie.locator('svg text', { hasText: /^Oculto$/ })).toHaveCount(1);
-    expect(await serie.locator('svg pattern').count(), 'trama de la semana oculta').toBeGreaterThan(0);
+    await expect(serie.locator('svg text', { hasText: /^Sin cifra$/ })).toHaveCount(1);
+    expect(await serie.locator('svg pattern').count(), 'trama de la semana sin cifra').toBeGreaterThan(0);
 
-    // En la tabla: «Oculto por privacidad» frente a 0.
+    // En la tabla: «No publicado» frente a 0.
     await page.getByTestId('tabla-serie-territorio-alternar').click();
     const filas = page.getByTestId('tabla-serie-territorio').locator('tbody tr');
     await expect(filas).toHaveCount(5);
-    await expect(filas.nth(1)).not.toContainText('Oculto');
+    await expect(filas.nth(1)).not.toContainText('No publicado');
     await expect(filas.nth(1).locator('td').last()).toHaveText('0');
-    await expect(filas.nth(2)).toContainText('Oculto por privacidad');
+    await expect(filas.nth(2)).toContainText('No publicado');
 
     higiene(registro, errores);
   });
@@ -594,7 +713,7 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
     await page.reload();
     await esperarMapa(page, 8);
     await expect(page.getByTestId('detalle-n')).toHaveText('45');
-    for (const testid of ['pantalla-mapa-territorial', 'kpis-territoriales', 'filtros-territoriales', 'detalle-territorio']) {
+    for (const testid of ['pantalla-mapa-territorial', 'kpis-territoriales', 'filtros-territoriales', 'detalle-territorio', 'lectura-estrategica']) {
       const desborde = await page.getByTestId(testid).evaluate((el) => ({
         interno: el.scrollWidth - el.clientWidth,
         derecha: el.getBoundingClientRect().right - window.innerWidth,
@@ -602,8 +721,6 @@ test.describe('mapa territorial con datos interceptados (MT-52, MT-60 a MT-71, M
       expect(desborde.interno, `${testid} sin desplazamiento horizontal propio`).toBeLessThanOrEqual(1);
       expect(desborde.derecha, `${testid} dentro de los 390 px`).toBeLessThanOrEqual(1);
     }
-    const tablist = page.getByRole('tablist', { name: 'Vistas del mapa' });
-    expect(await tablist.evaluate((el) => el.getBoundingClientRect().right - window.innerWidth)).toBeLessThanOrEqual(1);
     const documento = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     test.info().annotations.push({ type: 'desborde-documento-390px', description: `${documento} px (la navegación del backoffice es ajena a este change)` });
     expect(await violacionesSerias(page)).toEqual([]);

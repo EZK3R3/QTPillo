@@ -17,7 +17,7 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 | Infracciones | `/infracciones`, `/infracciones/pico-y-placa`, `/infracciones/transparencia` | catálogo con valores del año vigente y fuentes (también sin conexión tras visitarlo), simulador de pico y placa sin persistir la placa con recordatorio opcional de un solo dígito, recorrido «Qué pasa con tu foto» |
 | Acceso | `/entrar?volver=` | contraseña o enlace mágico sin revelar cuentas, con CAPTCHA si está activo, «¿Olvidaste tu contraseña?» y el enlace al portal; «sin acceso» en la misma URL |
 | Backoffice | `/backoffice`, `/backoffice/:id` | bandeja por estado; expediente con visor (redactada, mapa forense a demanda, original solo administración con motivo por la API), score card, propuestas, cadena con firma y decisión humana con motivo por la API o por INSERT |
-| Métricas y mapa | `/backoffice/metricas?vista=` (`evaluacion`, `operacion`, `impacto`, `uso`), `/backoffice/mapa` | V/A, siempre por origen explícito (`real` o `simulado` etiquetado): Evaluación (Resumen con el mapa de evidencia de las 12 métricas del reto, Producción con la evaluación continua y el simulador de umbrales, Detectores en sombra, Benchmark con metas, Evolución, En vivo y Corridas del administrador; cada proporción con su n e IC de Wilson), Operación (atajos de periodo y embudo con conversión), Infracciones y ciudadanía (cifras agregadas sin placas ni personas identificables) y Uso de la app; mapa territorial y mapa de calor agregados con `k_minimo` y series |
+| Métricas y mapa | `/backoffice/metricas?vista=` (`evaluacion`, `operacion`, `impacto`, `uso`), `/backoffice/mapa` | V/A, siempre por origen explícito (`real` o `simulado` etiquetado): Evaluación (Resumen con el mapa de evidencia de las 12 métricas del reto, Producción con la evaluación continua y el simulador de umbrales, Detectores en sombra, Benchmark con metas, Evolución, En vivo y Corridas del administrador; cada proporción con su n e IC de Wilson), Operación (atajos de periodo y embudo con conversión), Infracciones y ciudadanía (cifras agregadas sin placas ni personas identificables) y Uso de la app; mapa territorial por municipio, comuna y barrio con el nombre de cada territorio y la lectura estratégica del alcance |
 | Administración | `/backoffice/admin/{catalogos,roles,perfiles,configuraciones,clientes,claves,simulacion,auditoria}` | solo administrador: catálogos y roles, perfiles de ejecución con publicación atómica, configuraciones con esquema y diff, clientes de integración con api key mostrada una vez, claves de firma públicas, reserva para simulación y auditoría acotada; escrituras por RPC (DA-17) |
 | Consola de integración | `/backoffice/integracion`, `/auditoria`, `/clientes`, `/playground`, `/escenarios` | V/A: salud de la API y del servidor MCP con sondeo y auditoría de las llamadas `integracion.*` y `mcp.*` (sin IP, agente, actor ni detalle; el validador solo ve las suyas). Solo administrador: clientes, playground de las seis herramientas por MCP o por el espejo REST con la api key **solo en memoria**, y los diez escenarios del contrato de un clic con el modo demo (DA-43, DA-53). Cada llamada muestra petición → respuesta → fila de auditoría → evento de custodia |
 | PWA instalable | todas salvo el modo documento y `/reportar` | manifest con `id`, capturas y atajos (Reportar, Mis reportes, Verificar; funcionan sin sesión), aviso de instalación propio tras la primera interacción con hoja de pasos en iOS y descarte de 14 días, aviso de versión nueva con confirmación (`compartido/pwa`, DA-45, DA-46) |
@@ -138,8 +138,8 @@ apps/web/
                   cabeceras-hosting · generar-nginx · verificar-chunks · verificar-ngsw · verificar-manifest · verificar-almacenamiento · umbral-cobertura (+ umbrales-cobertura.json) · *.test.mjs
   public/         icons/ (símbolo de QTPillo, favicon y PNG generados) · robots.txt
   e2e/            inicio · fundamentos · infracciones · verificacion · sesion-anonima · captura · seguimiento · cuenta · credenciales · acceso
-                  backoffice · expediente · metricas · mapa · admin · api-local · decision-real · realtime · produccion · correo-real
-                  fixtures/ (api-custodia · auth-credenciales · decision-real · metricas · mapa-calor · evaluacion_corrida.simulada.json;
+                  backoffice · expediente · metricas · mapa-territorial · admin · api-local · decision-real · realtime · produccion · correo-real
+                  fixtures/ (api-custodia · auth-credenciales · decision-real · metricas · mapa-territorial · sesion-backoffice · evaluacion_corrida.simulada.json;
                   todos sintéticos)
   src/
     index.html            lang es-CO, CSP (sin http:// ni unsafe-eval), fuentes, manifest, theme-color
@@ -198,7 +198,7 @@ Los specs se agrupan por lo que consumen y se corren por archivos:
 | grupo | specs | inicios de sesión | workers |
 |---|---|---|---|
 | A | `inicio`, `infracciones`, `fundamentos`, `verificacion` (sin sesión; los dos proyectos) | ninguno | 2 |
-| B1 | `expediente`, `metricas`, `cuenta`, `credenciales`, `mapa` (sesión sintética inyectada en localStorage y PostgREST o Auth interceptados; `credenciales` con el Auth simulado de `fixtures/auth-credenciales.ts`; la variante real de `mapa` usa al validador) y `sesion-anonima` (`movil`, sesiones anónimas reales) | los anónimos de `sesion-anonima` y el validador de la variante real de `mapa` | 2 |
+| B1 | `expediente`, `metricas`, `cuenta`, `credenciales`, `mapa-territorial` (sesión sintética inyectada en localStorage y PostgREST o Auth interceptados; `credenciales` con el Auth simulado de `fixtures/auth-credenciales.ts`) y `sesion-anonima` (`movil`, sesiones anónimas reales) | los anónimos de `sesion-anonima` | 2 |
 | B2 | `acceso`, `backoffice`, `admin` (cuentas reales, `escritorio`) y `seguimiento` (anónimas y ciudadano, los dos proyectos) | varios por corrida | 2 |
 | C | `captura` (`movil`, cámara falsa; crea reportes «e2e sintético») | anónimos | 1 |
 | aparte | `api-local` (API real en `:8000`), `produccion` y `pwa` (solo con `pnpm --filter web e2e:produccion`, tras `build`), `decision-real` y `realtime` (expedientes designados con `QX_E2E_REPORTE_EN_REVISION`), `correo-real` (solo con `E2E_CORREO_REAL=1` y `--project=movil`: correos reales a un buzón temporal de mail.tm, fuera de CI) | 3 en `api-local`; 1 en `decision-real`; 2 en `realtime`; los de las cuentas sintéticas en `correo-real`; ninguno en `produccion` ni en `pwa` | 1; `decision-real` y `realtime` como máximo 2 corridas por tarea; `correo-real` envía unos cuatro correos del cupo del proyecto por corrida |
@@ -234,7 +234,7 @@ recargar, «No procede» sin acciones. `e2e/realtime.spec.ts` (E11.2) abre `/mis
 decide el segundo expediente en otro contexto de escritorio y exige ver el cambio antes de `PUBLIC_POLLING_MS`, sin recargar.
 Con el adaptador `api` ambos comprueban antes `GET /v1/salud`.
 
-Omisiones declaradas: `acceso`, `backoffice`, `admin`, `expediente`, `metricas`, `mapa`, `api-local` y `decision-real` solo en
+Omisiones declaradas: `acceso`, `backoffice`, `admin`, `expediente`, `metricas`, `mapa-territorial`, `api-local` y `decision-real` solo en
 escritorio; `captura`, `sesion-anonima` y `cuenta` solo en móvil (captura con Chromium y cámara falsa; su caso de axe por paso
 aborta la subida y no escribe); `realtime` corre una vez con sus propios contextos. El expediente real de `backoffice.spec.ts` se
 omite si el remoto no tiene expedientes en revisión y lo cubre `expediente.spec.ts` con fixtures interceptados y una sesión de
@@ -284,7 +284,7 @@ La voz de QTPillo de la lectura en voz alta (DA-74) usa la misma `PUBLIC_API_URL
 - El original nunca se pide por Storage desde el front: solo el administrador, con motivo, por la API; las placas se enmascaran fuera del backoffice.
 - Decidir es pedir a la API una fila nueva en `decisiones` (`registrar_decision_api()`, con firma y sello); nunca un UPDATE de `reportes.estado`.
 - Las escrituras de administración sobre `configuraciones`, perfiles de ejecución, clientes de integración y claves de firma son RPC (DA-17); una api key se muestra una sola vez y no se persiste.
-- `real` y `simulado` nunca se mezclan en un agregado; el mapa solo recibe celdas con `n ≥ k_minimo`.
+- `real` y `simulado` nunca se mezclan en un agregado sin la insignia «Mezcla de orígenes: no son métricas oficiales»; el mapa solo recibe agregados por territorio, nunca un reporte individual.
 - Ningún color hex fuera de `tokens.css` (las gráficas leen los tokens `--qx-*` en tiempo de ejecución); íconos Lucide 1,5; objetivos de 44 px; foco `--qx-focus-ring`; 16 px mínimo; `lang="es-CO"`.
 - Nada de `http://` ni terceros fuera de la CSP (`self`, `*.supabase.co`, la API y el MCP propios; el proveedor de CAPTCHA solo con clave). Las fuentes salen del propio origen (`@fontsource`).
 - Todo almacenamiento del navegador se declara en `src/app/compartido/privacidad/registro-almacenamiento.json` (lo exige `scripts/verificar-almacenamiento.mjs`, que lee el AST: todo literal `qtpillo.*`/`qtpillo-*`, `setItem` y las escrituras por propiedad o índice sobre `localStorage` y `sessionStorage`, `openDB`/`indexedDB.open` y `caches.open`); ninguna escritura de cookie.

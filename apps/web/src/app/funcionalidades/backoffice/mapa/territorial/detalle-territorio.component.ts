@@ -32,7 +32,7 @@ import { RejillaDiaFranjaComponent } from './rejilla-dia-franja.component';
  * Panel de detalle del territorio seleccionado (`detalle_territorial_reportes`): cifra del territorio y su peso en el
  * alcance, mediana de horas a decisión, reparto por origen, composición por infracción con el cociente de localización
  * frente a la ciudad («×1,8 vs ciudad»), estados, tipo de vehículo, rejilla día × franja y serie semanal. Un territorio
- * oculto por privacidad solo muestra su identidad y por qué no hay desglose. «Ver comunas / barrios» profundiza.
+ * cuyas cifras la base no publica solo muestra su identidad y que no hay desglose. «Ver comunas / barrios» profundiza.
  */
 @Component({
   selector: 'qx-detalle-territorio',
@@ -69,11 +69,8 @@ import { RejillaDiaFranjaComponent } from './rejilla-dia-franja.component';
             <div class="oculto" data-testid="detalle-oculto">
               <ng-icon name="lucideEyeOff" size="32" strokeWidth="1.5" aria-hidden="true" />
               <div>
-                <p class="titulo-oculto">Oculto por privacidad</p>
-                <p>
-                  Este territorio tiene menos de {{ d.meta.k_minimo }} reportes con estos filtros, su cifra protege la de otro territorio, o
-                  el territorio que lo contiene está oculto. Para no revelar a quién reporta no se muestra ningún desglose.
-                </p>
+                <p class="titulo-oculto">Cifras no publicadas</p>
+                <p>La base no publicó las cifras de este territorio con estos filtros, así que no hay desglose que mostrar.</p>
               </div>
             </div>
           } @else {
@@ -89,7 +86,7 @@ import { RejillaDiaFranjaComponent } from './rejilla-dia-franja.component';
                 <dt>Mediana hasta la decisión</dt>
                 <dd data-testid="detalle-mediana">{{ mediana() ?? '—' }}</dd>
                 @if (!mediana()) {
-                  <dd class="nota">Menos de {{ d.meta.k_minimo }} reportes decididos</dd>
+                  <dd class="nota">Sin reportes decididos</dd>
                 }
               </div>
               <div>
@@ -157,7 +154,7 @@ export class DetalleTerritorioComponent {
   readonly tieneHijos = input(false);
   readonly territorioId = input.required<string>();
   readonly origenes = input.required<readonly OrigenTerritorial[]>();
-  /** Total publicado del alcance visible para «X % del alcance»; `null` si está oculto. */
+  /** Total publicado del alcance visible para «X % del alcance»; `null` si no está publicado. */
   readonly totalAlcance = input<number | null>(null);
   readonly colores = input.required<ColoresSerie>();
   readonly cerrar = output();
@@ -184,7 +181,9 @@ export class DetalleTerritorioComponent {
   protected readonly filasSerie = computed(() => (this.publicado() ? filasSerieSemanal(this.publicado()!) : []));
   protected readonly resumenSerie = computed(() => {
     const d = this.publicado();
-    return d ? `Reportes por semana en ${d.territorio.nombre}: ${d.serie_semanal.length} semanas, las ocultas por privacidad sin barra.` : '';
+    if (!d) return '';
+    const sinCifra = d.serie_semanal.filter((s) => s.suprimido).length;
+    return `Reportes por semana en ${d.territorio.nombre}: ${d.serie_semanal.length} semanas${sinCifra ? `, ${sinCifra} sin cifra publicada` : ''}.`;
   });
   protected readonly area = computed(() => {
     const area = this.detalle()?.territorio.area_km2;

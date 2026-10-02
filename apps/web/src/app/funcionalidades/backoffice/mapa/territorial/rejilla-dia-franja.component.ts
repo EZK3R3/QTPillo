@@ -5,7 +5,7 @@ import type { RejillaDiaFranja } from './mapa-territorial.logica';
 /**
  * Rejilla día de la semana × franja de seis horas (hora de recepción del servidor en Bogotá) como tabla HTML con
  * encabezados de fila y columna: cada celda lleva su cifra en texto; el sombreado es una mezcla del paso 4 de la rampa
- * con el fondo (la tinta sigue siendo la de texto) y lo oculto lleva la trama.
+ * con el fondo (la tinta sigue siendo la de texto) y lo no publicado lleva la trama.
  */
 @Component({
   selector: 'qx-rejilla-dia-franja',

@@ -5,8 +5,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
 import { VERIFICACION_INTEGRA } from '../src/app/funcionalidades/verificacion/verificacion.fixtures';
-import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, claveSesion, interceptarMapa, sesionSintetica as sesionMapa } from './fixtures/mapa-calor';
 import { interceptarTerritorial } from './fixtures/mapa-territorial';
+import { claveSesion, sesionSintetica as sesionMapa } from './fixtures/sesion-backoffice';
 import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtures/metricas';
 import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
 import { emularEsquema } from './fixtures/esquema';
@@ -23,9 +23,9 @@ import { interceptar as interceptarExpediente, REPORTE as REPORTE_EXPEDIENTE, se
  * - `/mi-cuenta` no crea sesión ni tiene formularios de acceso, y en `/ingresar` y `/crear-cuenta` el CAPTCHA queda
  *   inactivo sin script del proveedor (E7, E8.1, DA-76);
  * - `/` sin sesión: el panel de acceso enlaza a `/ingresar` y `/crear-cuenta` sin ningún `POST /auth/v1/*` (S1);
- * - `/backoffice/metricas` y `/backoffice/mapa` (pestañas «Territorios», la predeterminada, y «Celdas») con sesión
- *   inyectada y PostgREST interceptado: las gráficas (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin
- *   `unsafe-eval` y el CSV del mapa territorial se descarga (E1.5, E3.1, DA-15, MT-67);
+ * - `/backoffice/metricas` y `/backoffice/mapa` (también desde un enlace guardado con `?vista=celdas`) con sesión
+ *   inyectada y PostgREST interceptado: las gráficas (ECharts SVG), el GeoJSON como objeto y la lectura estratégica se
+ *   dibujan bajo la CSP sin `unsafe-eval` y el CSV del mapa territorial se descarga (E1.5, E3.1, DA-15, DA-97, MT-67);
  * - `/backoffice/verificar/**` con la misma sesión y `rpc/verificar_expediente` interceptado: «Verificar» de la cabecera,
  *   del pie y de la subnavegación no sale del backoffice, la búsqueda termina en `/backoffice/verificar/<número>` con la
  *   interfaz del personal, al imprimir solo sale el documento y `/verificar` pública sigue igual;
@@ -507,26 +507,28 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
   });
 
-  test('/backoffice/mapa?vista=celdas: GeoJSON como objeto y mapa SVG bajo la CSP, k_minimo de la base, sin teselas ni hosts externos (E3.1, E3.2, DA-15)', async ({ page }) => {
+  test('/backoffice/mapa?vista=celdas (enlace guardado): abre el mapa territorial con el GeoJSON como objeto, SVG y lectura estratégica bajo la CSP, sin textos de privacidad, teselas ni hosts externos (E3.1, E3.2, DA-15, DA-97)', async ({ page }) => {
     test.setTimeout(90_000);
     const errores = capturarErrores(page);
     await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMapa())] as const);
-    const registro = await interceptarMapa(page);
+    const registro = await interceptarTerritorial(page);
 
     await page.goto('/backoffice/mapa?vista=celdas');
-    await expect(page.getByTestId('pantalla-mapa')).toBeVisible();
-    await expect(page.getByTestId('filtro-ciudad')).toHaveValue(CIUDAD_SINTETICA.codigo_dane);
-    await page.getByTestId('btn-aplicar-filtros').click();
-
-    await expect(page.getByTestId('k-minimo')).toHaveText(`Celdas con al menos ${MAPA_CALOR_SINTETICO.meta.k_minimo} reportes`);
-    await expect(page.getByTestId('aviso-suprimidas')).toContainText(`${MAPA_CALOR_SINTETICO.meta.celdas_suprimidas} celdas suprimidas`);
-    const mapa = page.getByTestId('mapa-calor');
+    const mapa = page.getByTestId('mapa-territorial');
     await expect(mapa.locator('svg').first()).toBeVisible();
+    await expect(mapa.getByRole('img', { name: /^Mapa de / })).toHaveAttribute('aria-label', /: 8 territorios\./);
+    await expect.poll(() => new URL(page.url()).searchParams.has('vista'), { message: 'el parámetro retirado desaparece' }).toBe(false);
+    await expect(page.getByTestId('pantalla-mapa')).toHaveCount(0);
     await expect(mapa.locator('img')).toHaveCount(0);
     await expect(mapa.locator('canvas')).toHaveCount(0);
-    await expect(page.getByTestId('grafica-serie').locator('svg').first()).toBeVisible();
+    // Los nombres de los territorios van en el SVG como texto (rótulos), no como imagen.
+    expect(await mapa.locator('svg text').count()).toBeGreaterThan(0);
+    await expect(page.getByTestId('cifra-infracciones')).toHaveText('C.02');
+    expect(await page.getByTestId('pantalla-mapa-vistas').innerText()).not.toMatch(/privacidad|k = |n < /i);
+    expect(registro.geojson).toEqual([{ p_ciudad_id: '05001', p_nivel: 2 }]);
     expect(registro.mapa).toHaveLength(1);
-    expect(registro.serie).toHaveLength(1);
+    expect(registro.resumen).toEqual(registro.mapa);
+    expect(registro.detalle).toEqual([]);
 
     expect(registro.noPrevistas).toEqual([]);
     expect(registro.escrituras).toEqual([]);
@@ -545,8 +547,8 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     const registro = await interceptarTerritorial(page);
 
     await page.goto('/backoffice/mapa');
-    await expect(page.getByTestId('pantalla-mapa-vistas')).toHaveAttribute('data-vista', 'territorios');
-    await expect(page.getByTestId('tab-mapa-territorios')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('pantalla-mapa-vistas')).toBeVisible();
+    await expect(page.getByRole('tablist')).toHaveCount(0);
     const mapa = page.getByTestId('mapa-territorial');
     await expect(mapa.locator('svg').first()).toBeVisible();
     await expect(mapa.getByRole('img', { name: /^Mapa de / })).toHaveAttribute('aria-label', /: 8 territorios\./);

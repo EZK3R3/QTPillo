@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/resumen_territorial.v1.json",
+  "title": "resumen_territorial.v1",
+  "description": "Lectura estratégica del alcance del mapa territorial del backoffice: salida de public.resumen_territorial_reportes(p_ciudad_id, p_desde, p_hasta, p_nivel, p_padre_id, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador), con los mismos argumentos, errores, periodo anterior y reglas de conteo que mapa_territorial.v1: cada reporte cuenta a lo sumo en una hoja (la que cubre su ubicación; empate por el menor id), días de America/Bogota sobre recibido_en, purgado nunca cuenta y el origen es el origen_dato del análisis de su score vigente o sin_origen. El alcance son los reportes de las hojas bajo alcance_id (todas las hojas de la ciudad si alcance_id es null), así que n es reportes_alcance de mapa_territorial.v1 con los mismos argumentos. Cifras exactas, sin supresión: es una vista interna del personal de validación y administración (DA-97). Sin identificadores, ubicaciones, placas ni textos de reportes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "meta",
+    "n",
+    "n_anterior",
+    "por_codigo",
+    "por_estado",
+    "por_tipo_vehiculo",
+    "por_dia_hora",
+    "decision"
+  ],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ciudad_id",
+        "nivel",
+        "padre_id",
+        "alcance_id",
+        "desde",
+        "hasta",
+        "anterior_desde",
+        "anterior_hasta",
+        "origenes",
+        "filtros"
+      ],
+      "properties": {
+        "ciudad_id": { "$ref": "#/$defs/ciudad_id" },
+        "nivel": {
+          "description": "Nivel de los territorios de la respuesta (1 municipio, 2 comuna o corregimiento, 3 barrio o vereda).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "padre_id": {
+          "description": "Territorio cuyos descendientes del nivel pedido forman el alcance; null, el nivel completo de la ciudad.",
+          "anyOf": [{ "$ref": "#/$defs/territorio_id" }, { "type": "null" }]
+        },
+        "alcance_id": {
+          "description": "Territorio que forma el alcance: padre_id si se pidió; el municipio de la ciudad (M<DANE>) en los niveles 2 y 3 sin padre; null en el nivel 1 sin padre, donde el alcance es todo lo mapeado.",
+          "anyOf": [{ "$ref": "#/$defs/territorio_id" }, { "type": "null" }]
+        },
+        "desde": { "$ref": "#/$defs/fecha" },
+        "hasta": { "$ref": "#/$defs/fecha" },
+        "anterior_desde": { "$ref": "#/$defs/fecha" },
+        "anterior_hasta": { "$ref": "#/$defs/fecha" },
+        "origenes": { "$ref": "#/$defs/origenes" },
+        "filtros": { "$ref": "#/$defs/filtros" }
+      }
+    },
+    "n": {
+      "description": "Reportes del alcance en el periodo con los filtros y orígenes.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "n_anterior": {
+      "description": "Reportes del alcance en el periodo anterior de igual número de días.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "por_codigo": {
+      "description": "Una fila por código de infracción de la clasificación vigente con reportes en el periodo o en el anterior (sin_clasificar para los reportes sin clasificación), ordenadas por n descendente, luego n_anterior descendente y luego código. Las n suman n y las n_anterior suman n_anterior.",
+      "type": "array",
+      "maxItems": 201,
+      "items": { "$ref": "#/$defs/fila_codigo" }
+    },
+    "por_estado": {
+      "description": "Nueve filas en el orden del enum estado_reporte sin purgado; sus n suman n.",
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": { "$ref": "#/$defs/fila_estado" }
+    },
+    "por_tipo_vehiculo": {
+      "description": "Ocho filas: los tipos del enum tipo_vehiculo en su orden y no_declarado al final; sus n suman n.",
+      "type": "array",
+      "minItems": 8,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/fila_vehiculo" }
+    },
+    "por_dia_hora": {
+      "description": "Ciento sesenta y ocho filas (día ISO 1 lunes a 7 domingo × hora 0 a 23 de America/Bogota sobre recibido_en), en orden de día y hora; sus n suman n.",
+      "type": "array",
+      "minItems": 168,
+      "maxItems": 168,
+      "items": { "$ref": "#/$defs/fila_dia_hora" }
+    },
+    "decision": {
+      "description": "Reportes del alcance en el periodo con decision_final_en: cuántos, cuántos aprobados y rechazados, y la mediana y el percentil 90 (continuo) de horas entre recibido_en y decision_final_en, con un decimal; null sin decididos.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decididos", "aprobados", "rechazados", "mediana_horas", "p90_horas"],
+      "properties": {
+        "decididos": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "aprobados": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "rechazados": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "mediana_horas": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }] },
+        "p90_horas": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }] }
+      }
+    }
+  },
+  "$defs": {
+    "ciudad_id": {
+      "description": "Código DANE de la ciudad (public.ciudades.codigo_dane).",
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 5,
+      "pattern": "^[0-9]{5}$"
+    },
+    "territorio_id": {
+      "description": "Identificador jerárquico de public.territorios (territorios_geojson.v1).",
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 22,
+      "pattern": "^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$"
+    },
+    "fecha": {
+      "description": "Día calendario de America/Bogota (AAAA-MM-DD).",
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 10,
+      "format": "date",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "origen": { "type": "string", "enum": ["real", "simulado", "sin_origen"] },
+    "origenes": {
+      "description": "Orígenes seleccionados (p_origenes), sin repetir y en el orden real, simulado, sin_origen (la función lo garantiza; el esquema no puede exigir el orden).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/origen" }
+    },
+    "filtros": {
+      "description": "Eco normalizado de los filtros aplicados; null significa sin filtro. sin_clasificar selecciona los reportes sin clasificación vigente.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estados", "codigos", "tipos_vehiculo"],
+      "properties": {
+        "estados": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "recibido",
+                  "en_analisis",
+                  "error_analisis",
+                  "descartado",
+                  "en_revision",
+                  "aprobado",
+                  "rechazado",
+                  "devuelto",
+                  "duplicado",
+                  "purgado"
+                ]
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "codigos": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 4,
+                "maxLength": 14,
+                "pattern": "^([A-Z][.][0-9]{2}|sin_clasificar)$"
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "tipos_vehiculo": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 7,
+              "uniqueItems": true,
+              "items": { "type": "string", "enum": ["carro", "moto", "taxi", "bus", "camion", "bicicleta", "otro"] }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "fila_codigo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codigo", "n", "n_anterior"],
+      "properties": {
+        "codigo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 14,
+          "pattern": "^([A-Z][.][0-9]{2}|sin_clasificar)$"
+        },
+        "n": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "n_anterior": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    },
+    "fila_estado": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estado", "n"],
+      "properties": {
+        "estado": {
+          "type": "string",
+          "enum": [
+            "recibido",
+            "en_analisis",
+            "error_analisis",
+            "descartado",
+            "en_revision",
+            "aprobado",
+            "rechazado",
+            "devuelto",
+            "duplicado"
+          ]
+        },
+        "n": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    },
+    "fila_vehiculo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tipo", "n"],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "enum": ["carro", "moto", "taxi", "bus", "camion", "bicicleta", "otro", "no_declarado"]
+        },
+        "n": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    },
+    "fila_dia_hora": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dia", "hora", "n"],
+      "properties": {
+        "dia": { "type": "integer", "minimum": 1, "maximum": 7 },
+        "hora": { "type": "integer", "minimum": 0, "maximum": 23 },
+        "n": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    }
+  }
+}

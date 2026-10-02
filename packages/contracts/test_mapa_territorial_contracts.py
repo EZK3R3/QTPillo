@@ -161,7 +161,7 @@ def test_definiciones_compartidas_iguales_en_los_tres_contratos():
     for clave in ("type", "additionalProperties", "required", "properties"):
         assert m["por_origen"][clave] == d["por_origen"][clave], clave
     assert m["filtros"]["properties"] == d["meta"]["properties"]["filtros"]["properties"]
-    assert m["k_minimo"]["minimum"] == d["meta"]["properties"]["k_minimo"]["minimum"] == 5
+    assert m["k_minimo"]["minimum"] == d["meta"]["properties"]["k_minimo"]["minimum"] == 1
     assert m["k_minimo"]["maximum"] == d["meta"]["properties"]["k_minimo"]["maximum"] == \
         cargar("mapa_calor.v1")["properties"]["k_minimo"]["maximum"]
     assert m["ciudad_id"] == g["ciudad_id"]
@@ -304,7 +304,7 @@ def test_ejemplos_validos_cruzan():
     lambda d: d["meta"]["por_origen"].update(mixto=None),
     lambda d: d["meta"]["por_origen"].update(real=25),
     lambda d: d["meta"]["por_origen"].update(real=cifra(4, True)),
-    lambda d: d["meta"].update(k_minimo=4),
+    lambda d: d["meta"].update(k_minimo=0),
     lambda d: d["meta"].update(k_minimo=101),
     lambda d: d["meta"].update(nivel=0),
     lambda d: d["meta"].update(nivel=4),
@@ -405,7 +405,7 @@ def suprimido(d):
     lambda d: d["meta"].update(origenes=[]),
     lambda d: d["meta"].update(origenes=["real", "real"]),
     lambda d: d["meta"].update(origenes=["real", "mixto"]),
-    lambda d: d["meta"].update(k_minimo=2),
+    lambda d: d["meta"].update(k_minimo=0),
     lambda d: d["por_origen"].pop("sin_origen"),
     lambda d: d["por_estado"].__setitem__(8, {"clave": "purgado", "n": 0, "suprimido": False}),
     lambda d: d["por_estado"].append({"clave": "purgado", "n": 0, "suprimido": False}),
@@ -928,3 +928,78 @@ def test_tipos_publicados_en_ts_y_python():
     assert "export interface TerritoriosGeojsonV1" in geojson and "coordinates: Posicion[][][];" in geojson
     # Los tipos generados llevan la descripción vigente del esquema (se regeneran al cambiarla).
     assert "orden fijo" in mapa and "orden fijo" in detalle
+
+
+# --- resumen_territorial.v1 ------------------------------------------------------------------------------------------
+
+RESUMEN = mt.RESUMEN
+
+
+def test_resumen_esquema_cerrado_sin_datos_de_reportes_y_con_las_definiciones_del_agregado():
+    documento = cargar(RESUMEN)
+    Draft202012Validator.check_schema(documento)
+    assert documento["title"] == RESUMEN and documento["properties"]["version"] == {"type": "integer", "const": 1}
+    assert incompatibilidades_pg_jsonschema(expand(documento, documento)) == []
+    cerrados(documento)
+    assert not {p for p in propiedades(documento) if set(p.split("_")) & PROHIBIDOS}
+    m, r = cargar(MAPA)["$defs"], documento["$defs"]
+    for clave in ("ciudad_id", "territorio_id", "fecha", "origen", "origenes", "filtros"):
+        assert r[clave] == m[clave], clave
+    assert "k_minimo" not in documento["properties"]["meta"]["properties"]
+    assert r["fila_estado"]["properties"]["estado"]["enum"] == list(mt.ESTADOS)
+    assert r["fila_vehiculo"]["properties"]["tipo"]["enum"] == list(mt.VEHICULOS)
+    assert documento["properties"]["por_dia_hora"]["minItems"] == len(mt.DIAS_HORAS) == 168
+
+
+def test_resumen_ejemplos_coherentes_y_cruzan_con_el_agregado():
+    aceptan_ambas(RESUMEN, valido(RESUMEN))
+    assert rechazan_ambas(RESUMEN, mt.ejemplo(RESUMEN, "invalido"))
+    assert mt.coherencia(RESUMEN, valido(RESUMEN)) == []
+    assert mt.contrato_de(valido(RESUMEN)) == RESUMEN
+    assert mt.cruzar_todo([valido(MAPA), valido(RESUMEN)]) == []
+
+
+def _primera_celda_con(d, n):
+    return next(f for f in d["por_dia_hora"] if f["n"] == n)
+
+
+@pytest.mark.parametrize("mutar, fragmento", [
+    (lambda d: d["por_codigo"].reverse(), "fuera del orden"),
+    (lambda d: d["por_codigo"].append(dict(d["por_codigo"][0])), "repetidos"),
+    (lambda d: d["por_codigo"].append({"codigo": "C.29", "n": 0, "n_anterior": 0}), "sin reportes"),
+    (lambda d: d["por_codigo"][0].update(n_anterior=7), "no suma n y n_anterior"),
+    (lambda d: d["por_estado"].reverse(), "por_estado: estados fuera"),
+    (lambda d: d["por_tipo_vehiculo"][0].update(n=13), "por_tipo_vehiculo: no suma n"),
+    (lambda d: d["por_dia_hora"].reverse(), "7 × 24"),
+    (lambda d: _primera_celda_con(d, 0).update(n=1), "por_dia_hora: no suma n"),
+    (lambda d: d["decision"].update(decididos=10), "no caben"),
+    (lambda d: d["decision"].update(aprobados=13, decididos=25), "más aprobados"),
+    (lambda d: d["decision"].update(mediana_horas=None), "exactamente cuando hay decididos"),
+    (lambda d: d["decision"].update(mediana_horas=40.0), "la mediana supera el p90"),
+    (lambda d: d["meta"].update(anterior_desde="2026-07-29"), "periodo anterior"),
+    (lambda d: d["meta"].update(origenes=["sin_origen", "real"]), "orden real, simulado"),
+])
+def test_coherencia_del_resumen(mutar, fragmento):
+    d = valido(RESUMEN)
+    mutar(d)
+    hallazgos = mt.coherencia(RESUMEN, d)
+    assert any(fragmento in h for h in hallazgos), hallazgos
+
+
+@pytest.mark.parametrize("mutar, fragmento", [
+    (lambda m, r: r.update(n=31), "n distinta"),
+    (lambda m, r: r.update(n_anterior=17), "n_anterior distinta"),
+    (lambda m, r: r["meta"].update(nivel=2, padre_id=None, alcance_id="M05001"), "ningún agregado"),
+])
+def test_cruce_del_resumen_con_el_agregado(mutar, fragmento):
+    m, r = valido(MAPA), valido(RESUMEN)
+    mutar(m, r)
+    hallazgos = mt.cruzar_todo([m, r])
+    assert any(fragmento in h for h in hallazgos), hallazgos
+
+
+def test_cruce_del_resumen_omite_cifras_suprimidas_del_agregado():
+    m, r = valido(MAPA), valido(RESUMEN)
+    m["meta"]["reportes_alcance"] = SUP
+    r["n"] = 99
+    assert mt.cruzar_resumen(m, r) == []

@@ -54,7 +54,7 @@ describe('ImpactoTerritorioComponent', () => {
     expect(filas).toEqual(['Comuna sintética 8', 'Comuna sintética 1', 'Comuna sintética 6', 'Comuna sintética 2', 'Comuna sintética 5']);
     expect(porTestid('ranking-comunas')?.getAttribute('aria-label')).toContain('Comuna sintética 8 60');
     expect(porTestid('im-territorio-k')?.getAttribute('data-k')).toBe('5');
-    expect(porTestid('im-territorio-k')?.textContent).toContain('2 comunas o corregimientos ocultos');
+    expect(porTestid('im-territorio-k')?.textContent).toContain('2 comunas o corregimientos sin cifra publicada');
     expect(porTestid('im-territorio-cuentas')?.textContent).toContain('163 reportes');
     expect(porTestid('tabla-comunas-csv')).not.toBeNull();
     expect(porTestid('atribucion-mapa')).not.toBeNull();
@@ -106,7 +106,7 @@ describe('ImpactoTerritorioComponent', () => {
   it('sin comunas publicadas lo dice; una respuesta fuera de contrato es MET-CONTRATO', async () => {
     const vacio = await montar(async () => ({ ...mapaComunasPocosReales(), territorios: mapaComunasPocosReales().territorios.map((t) => (t.n === 5 ? { ...t, n: 0 } : t)) }));
     expect(vacio.porTestid('ranking-comunas-vacio')?.textContent).toContain('Ninguna comuna');
-    expect(vacio.porTestid('im-territorio-cuentas')?.textContent).toContain('Oculto por privacidad');
+    expect(vacio.porTestid('im-territorio-cuentas')?.textContent).toContain('No publicado');
     const forma = await montar(async () => {
       throw new ErrorFormaTerritorial('mapa_territorial.v1');
     });

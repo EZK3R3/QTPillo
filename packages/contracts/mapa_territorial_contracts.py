@@ -1,33 +1,40 @@
-"""Contratos del mapa territorial del backoffice: territorios_geojson.v1, mapa_territorial.v1 y detalle_territorial.v1.
+"""Contratos del mapa territorial del backoffice: territorios_geojson.v1, mapa_territorial.v1, detalle_territorial.v1
+y resumen_territorial.v1.
 
-Son las salidas de public.territorios_geojson(), public.mapa_territorial_reportes() y
-public.detalle_territorial_reportes() (validador y administrador). No respaldan ningún CHECK: la web las valida con
+Son las salidas de public.territorios_geojson(), public.mapa_territorial_reportes(),
+public.detalle_territorial_reportes() y public.resumen_territorial_reportes() (validador y administrador). No respaldan ningún CHECK: la web las valida con
 validador-esquema antes de pintarlas y la verificación de solo lectura del remoto las valida con este módulo. JSON
 Schema no expresa todo lo que esas funciones garantizan, así que coherencia() comprueba el resto:
 
 - orden y unicidad: features y filas por id en orden de punto de código (el de collate "C"), orígenes en el orden
   real, simulado, sin_origen, categorías de cada partición en su orden fijo, días × franjas y semanas ISO completas;
 - jerarquía: nivel del id, prefijo del padre (id = padre_id || '-' || sufijo) y alcance del agregado;
-- k-anonimato: toda cifra publicada es 0 o al menos k. La partición raíz (municipios y fuera del área mapeada) solo
+- k-anonimato: toda cifra publicada es 0 o al menos k (las funciones aplican k = 1, cifras exactas, DA-97; las
+  reglas valen para cualquier k). La partición raíz (municipios y fuera del área mapeada) solo
   lleva supresión primaria y su total (reportes_dentro) se publica exactamente cuando lo están todos los municipios.
   Toda otra partición sigue public.supresion_k (complementaria en orden fijo, DA-66 y DA-73): con alguna celda
   suprimida y otra publicada, las suprimidas son al menos dos y, si el total se conoce, suman al menos 2k; con el total suprimido (un ancestro, reportes_alcance o
   ciudad_n) todas salen suprimidas; sin suprimidas, las celdas suman su total. por_origen tiene null exactamente en
   los orígenes no seleccionados;
 - derivadas: densidad con n publicada; variación con n y n_anterior publicadas y n_anterior mayor que 0; aprobación,
-  descarte, código principal y participación solo con n publicada y mayor que 0.
+  descarte, código principal y participación solo con n publicada y mayor que 0;
+- resumen: códigos sin repetir y ordenados por n, n_anterior y código; estados, vehículos y las 168 celdas de día ×
+  hora en su orden; cada partición suma n (y los códigos, además, n_anterior); aprobados y rechazados caben en los
+  decididos y la mediana y el p90 existen solo con decididos, con mediana ≤ p90.
 
 cruzar() compara una respuesta de geometrías, una del agregado y detalles de sus territorios (mismos ids, densidad =
 n / área, el detalle coincide con su fila, sus derivadas salen de sus particiones y ciudad_n es reportes_dentro).
 cruzar_niveles() compara varias respuestas del agregado con los mismos periodo, filtros y orígenes: una misma cifra
 por territorio en todas, ningún territorio publicado bajo un ancestro suprimido y cada grupo de hermanos con la
-supresión que exige la cifra de su padre. supresion_k() es el espejo en Python de public.supresion_k, para pruebas y
-ejemplos. check() aplica el lint de pg_jsonschema, los ejemplos en semánticas 2020-12 y draft-7 y la coherencia y el
+supresión que exige la cifra de su padre. cruzar_resumen() compara un resumen con el agregado del mismo alcance:
+n y n_anterior son reportes_alcance y reportes_alcance_anterior cuando están publicados. supresion_k() es el
+espejo en Python de public.supresion_k, para pruebas y ejemplos. check() aplica el lint de pg_jsonschema, los ejemplos en semánticas 2020-12 y draft-7 y la coherencia y el
 cruce de los ejemplos válidos; check_contracts.py --check lo ejecuta.
 
     python packages/contracts/mapa_territorial_contracts.py --check
     python packages/contracts/mapa_territorial_contracts.py --validar mapa_territorial.v1 respuesta.json
     python packages/contracts/mapa_territorial_contracts.py --cruzar geojson.json mapa_n2.json mapa_n3.json detalle.json
+    python packages/contracts/mapa_territorial_contracts.py --cruzar mapa_n2.json resumen_n2.json
     python packages/contracts/mapa_territorial_contracts.py --literal detalle_territorial.v1
 """
 import argparse
@@ -43,12 +50,15 @@ from check_contracts import SCHEMAS, expand, incompatibilidades_pg_jsonschema, s
 
 EXAMPLES = Path(__file__).parent / "examples"
 NOMBRES = ("territorios_geojson.v1", "mapa_territorial.v1", "detalle_territorial.v1")
+RESUMEN = "resumen_territorial.v1"
+CONTRATOS = (*NOMBRES, RESUMEN)
 ORIGENES = ("real", "simulado", "sin_origen")
 CODIGOS = ("C.02", "C.03", "C.14", "C.24", "B.03", "otros", "sin_clasificar")
 ESTADOS = ("recibido", "en_analisis", "error_analisis", "descartado", "en_revision", "aprobado", "rechazado", "devuelto",
            "duplicado")
 VEHICULOS = ("carro", "moto", "taxi", "bus", "camion", "bicicleta", "otro", "no_declarado")
 DIAS_FRANJAS = tuple((dia, franja) for dia in range(1, 8) for franja in range(4))
+DIAS_HORAS = tuple((dia, hora) for dia in range(1, 8) for hora in range(24))
 MAX_DIAS = 366
 LICENCIA_COMPARTIR_IGUAL = "CC BY-SA 4.0"
 # Media unidad del cuarto decimal más holgura de coma flotante: las derivadas salen redondeadas a 4 decimales.
@@ -419,10 +429,52 @@ def coherencia_detalle(dato):
     return hallazgos
 
 
+# --- resumen_territorial.v1 ------------------------------------------------------------------------------------------
+
+def coherencia_resumen(dato):
+    hallazgos = []
+    meta = dato["meta"]
+    _periodo(meta, hallazgos, con_anterior=True)
+    _origenes(meta, hallazgos)
+    n, n_anterior = dato["n"], dato["n_anterior"]
+    codigos = dato["por_codigo"]
+    claves = [f["codigo"] for f in codigos]
+    if len(set(claves)) != len(claves):
+        hallazgos.append("por_codigo: códigos repetidos")
+    if claves != [f["codigo"] for f in sorted(codigos, key=lambda f: (-f["n"], -f["n_anterior"], f["codigo"]))]:
+        hallazgos.append("por_codigo: fuera del orden n, n_anterior y código")
+    if any(f["n"] == 0 and f["n_anterior"] == 0 for f in codigos):
+        hallazgos.append("por_codigo: un código sin reportes en ninguno de los dos periodos")
+    if sum(f["n"] for f in codigos) != n or sum(f["n_anterior"] for f in codigos) != n_anterior:
+        hallazgos.append("por_codigo: no suma n y n_anterior")
+    if [f["estado"] for f in dato["por_estado"]] != list(ESTADOS):
+        hallazgos.append("por_estado: estados fuera del orden fijo")
+    if [f["tipo"] for f in dato["por_tipo_vehiculo"]] != list(VEHICULOS):
+        hallazgos.append("por_tipo_vehiculo: tipos fuera del orden fijo")
+    if [(f["dia"], f["hora"]) for f in dato["por_dia_hora"]] != list(DIAS_HORAS):
+        hallazgos.append("por_dia_hora: no son los 7 × 24 en orden de día y hora")
+    for clave in ("por_estado", "por_tipo_vehiculo", "por_dia_hora"):
+        if sum(f["n"] for f in dato[clave]) != n:
+            hallazgos.append(f"{clave}: no suma n")
+    decision = dato["decision"]
+    if decision["aprobados"] + decision["rechazados"] > decision["decididos"] or decision["decididos"] > n:
+        hallazgos.append("decision: aprobados y rechazados no caben en los decididos, o los decididos superan n")
+    estados = {f["estado"]: f["n"] for f in dato["por_estado"]}
+    if decision["aprobados"] > estados["aprobado"] or decision["rechazados"] > estados["rechazado"]:
+        hallazgos.append("decision: más aprobados o rechazados que en por_estado")
+    mediana, p90 = decision["mediana_horas"], decision["p90_horas"]
+    if (mediana is None) != (decision["decididos"] == 0) or (p90 is None) != (decision["decididos"] == 0):
+        hallazgos.append("decision: mediana y p90 existen exactamente cuando hay decididos")
+    elif mediana is not None and mediana > p90:
+        hallazgos.append("decision: la mediana supera el p90")
+    return hallazgos
+
+
 COHERENCIA = {
     "territorios_geojson.v1": coherencia_geojson,
     "mapa_territorial.v1": coherencia_mapa,
     "detalle_territorial.v1": coherencia_detalle,
+    RESUMEN: coherencia_resumen,
 }
 
 
@@ -437,15 +489,19 @@ def validar(nombre, dato):
 
 
 def contrato_de(dato):
-    """Contrato de una respuesta cruda por su forma: FeatureCollection, detalle (territorio) o agregado (territorios)."""
+    """Contrato de una respuesta cruda por su forma: FeatureCollection, detalle (territorio), agregado (territorios) o
+    resumen (por_dia_hora)."""
     if isinstance(dato, dict):
         if dato.get("type") == "FeatureCollection":
             return NOMBRES[0]
+        if "por_dia_hora" in dato:
+            return RESUMEN
         if "territorio" in dato:
             return NOMBRES[2]
         if "territorios" in dato:
             return NOMBRES[1]
-    raise ValueError("respuesta que no es de territorios_geojson, mapa_territorial ni detalle_territorial")
+    raise ValueError("respuesta que no es de territorios_geojson, mapa_territorial, detalle_territorial ni "
+                     "resumen_territorial")
 
 
 # --- entre respuestas ------------------------------------------------------------------------------------------------
@@ -566,6 +622,24 @@ def cruzar_niveles(mapas):
     return hallazgos
 
 
+CORTE_RESUMEN = ("ciudad_id", "nivel", "padre_id", "alcance_id", "desde", "hasta", "anterior_desde", "anterior_hasta",
+                 "origenes", "filtros")
+
+
+def cruzar_resumen(mapa, resumen):
+    """Resumen y agregado del mismo alcance y corte: n y n_anterior son las cifras publicadas del alcance."""
+    hallazgos = []
+    for clave in CORTE_RESUMEN:
+        if resumen["meta"][clave] != mapa["meta"][clave]:
+            hallazgos.append(f"resumen: meta/{clave} distinto del agregado")
+    if hallazgos:
+        return hallazgos
+    for clave, cifra in (("n", mapa["meta"]["reportes_alcance"]), ("n_anterior", mapa["meta"]["reportes_alcance_anterior"])):
+        if not cifra["suprimido"] and resumen[clave] != cifra["n"]:
+            hallazgos.append(f"resumen: {clave} distinta de la cifra del alcance en el agregado")
+    return hallazgos
+
+
 def cruzar_todo(datos):
     """Cualquier combinación de respuestas crudas con los mismos periodo, filtros y orígenes: cada agregado con las
     geometrías de su mismo nivel y alcance y con los detalles de sus territorios, y los agregados entre sí."""
@@ -575,6 +649,7 @@ def cruzar_todo(datos):
     geojsons, mapas, detalles = (por_contrato[n] for n in NOMBRES)
     if not mapas:
         return ["--cruzar necesita al menos una respuesta de mapa_territorial.v1"]
+    resumenes = por_contrato[RESUMEN]
     hallazgos = []
     usados = set()
     for mapa in mapas:
@@ -587,6 +662,10 @@ def cruzar_todo(datos):
         hallazgos += cruzar(geojson, mapa, propios)
     hallazgos += [f"{d['territorio']['id']}: detalle de un territorio fuera de todo agregado"
                   for d in detalles if id(d) not in usados]
+    for resumen in resumenes:
+        clave = tuple(resumen["meta"][c] for c in CORTE_RESUMEN)
+        mapa = next((m for m in mapas if tuple(m["meta"][c] for c in CORTE_RESUMEN) == clave), None)
+        hallazgos += cruzar_resumen(mapa, resumen) if mapa else ["resumen: ningún agregado con su mismo alcance y corte"]
     return hallazgos + cruzar_niveles(mapas)
 
 
@@ -594,7 +673,7 @@ def cruzar_todo(datos):
 
 def check():
     """Lint pg_jsonschema, ejemplos en ambas semánticas, coherencia de los válidos y su cruce."""
-    for nombre in NOMBRES:
+    for nombre in CONTRATOS:
         expandido = esquema(nombre)
         hallazgos = incompatibilidades_pg_jsonschema(expandido)
         assert not hallazgos, f"{nombre}: pg_jsonschema no aplica estas palabras clave (DA-37): {hallazgos}"
@@ -603,9 +682,9 @@ def check():
             assert not validador.is_valid(ejemplo(nombre, "invalido")), f"{nombre}: el ejemplo inválido pasa"
         incoherencias = coherencia(nombre, ejemplo(nombre))
         assert not incoherencias, f"{nombre}: ejemplo válido incoherente: {incoherencias}"
-    cruce = cruzar_todo([ejemplo(n) for n in NOMBRES])
+    cruce = cruzar_todo([ejemplo(n) for n in CONTRATOS])
     assert not cruce, f"ejemplos válidos del mapa territorial sin cruce: {cruce}"
-    return f"{', '.join(NOMBRES)}: lint, ejemplos, coherencia y cruce"
+    return f"{', '.join(CONTRATOS)}: lint, ejemplos, coherencia y cruce"
 
 
 def _leer(ruta):
@@ -618,10 +697,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     modo = parser.add_mutually_exclusive_group(required=True)
     modo.add_argument("--check", action="store_true")
-    modo.add_argument("--literal", choices=NOMBRES, help="literal SQL del esquema expandido")
+    modo.add_argument("--literal", choices=CONTRATOS, help="literal SQL del esquema expandido")
     modo.add_argument("--validar", nargs=2, metavar=("CONTRATO", "ARCHIVO"))
     modo.add_argument("--cruzar", nargs="+", metavar="ARCHIVO",
-                      help="respuestas crudas (geometrías, agregados y detalles, en cualquier orden) con los mismos "
+                      help="respuestas crudas (geometrías, agregados, detalles y resúmenes, en cualquier orden) con "
+                           "los mismos "
                            "periodo, filtros y orígenes")
     args = parser.parse_args()
     if args.literal:
@@ -632,7 +712,7 @@ def main():
         return 0
     if args.validar:
         nombre, ruta = args.validar
-        if nombre not in NOMBRES:
+        if nombre not in CONTRATOS:
             parser.error(f"contrato desconocido: {nombre}")
         hallazgos = validar(nombre, _leer(ruta))
     else:

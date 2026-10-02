@@ -4,7 +4,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronDown, lucideSlidersHorizontal } from '@ng-icons/lucide';
 
 import { presentarEstado } from '../../../../compartido/ui/estados';
-import { hoyEnBogota, sumarDias } from '../mapa-calor.logica';
+import { hoyEnBogota, sumarDias } from '../fechas-mapa.logica';
 import type { EstadoTerritorial } from './estado-url';
 import {
   AYUDA_ORIGEN,

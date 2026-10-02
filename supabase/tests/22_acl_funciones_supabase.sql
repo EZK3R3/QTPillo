@@ -52,7 +52,8 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
     'reservar_analisis_simulacion','publicar_corpus_cnt','publicar_fuente_normativa',
     'metricas_operacion','metricas_uso','territorios_geojson','mapa_territorial_reportes',
-    'detalle_territorial_reportes','metricas_evaluacion_continua','metricas_impacto',
+    'detalle_territorial_reportes','resumen_territorial_reportes','metricas_evaluacion_continua',
+    'metricas_impacto',
     'conteos_bandeja','storage_cuota_originales_disponible','storage_cuota_clips_disponible',
     'registrar_retroalimentacion','retroalimentaciones_reporte','metricas_retroalimentacion',
     'casos_parecidos','excluir_reporte_entrenamiento','preferencia_entrenamiento',
@@ -108,7 +109,8 @@ from (values ('public.app_es_administrador()'), ('public.mis_reportes()'),
   ('public.publicar_fuente_normativa(jsonb)'),
   ('public.territorios_geojson(text,smallint,text)'),
   ('public.mapa_territorial_reportes(text,date,date,smallint,text,text[],public.estado_reporte[],text[],public.tipo_vehiculo[])'),
-  ('public.detalle_territorial_reportes(text,date,date,text[],public.estado_reporte[],text[],public.tipo_vehiculo[])')) v(f);
+  ('public.detalle_territorial_reportes(text,date,date,text[],public.estado_reporte[],text[],public.tipo_vehiculo[])'),
+  ('public.resumen_territorial_reportes(text,date,date,smallint,text,text[],public.estado_reporte[],text[],public.tipo_vehiculo[])')) v(f);
 
 select is(pg_temp.puede('anon', 'public.limites_captura()'), true, 'anon conserva limites de captura');
 

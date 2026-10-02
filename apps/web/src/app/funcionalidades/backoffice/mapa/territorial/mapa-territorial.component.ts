@@ -15,6 +15,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import type { DetalleTerritorialV1 } from '@contratos/generated/ts/detalle_territorial.v1';
 import type { MapaTerritorialV1 } from '@contratos/generated/ts/mapa_territorial.v1';
+import type { ResumenTerritorialV1 } from '@contratos/generated/ts/resumen_territorial.v1';
 import type { TerritoriosGeojsonV1 } from '@contratos/generated/ts/territorios_geojson.v1';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronRight, lucideDownload, lucideRotateCcw } from '@ng-icons/lucide';
@@ -30,7 +31,9 @@ import type { ErrorHumano } from '../../decision.logica';
 import { REGISTRAR_MAPA } from '../registro-mapas';
 import { AtribucionMapaComponent } from './atribucion-mapa.component';
 import { DetalleTerritorioComponent } from './detalle-territorio.component';
-import { aplicarCambio, claveAgregados, claveDetalle, escribirEstadoUrl, leerEstadoUrl, textoCorregidos, type EstadoTerritorial } from './estado-url';
+import { PARAMETROS_RETIRADOS, aplicarCambio, claveAgregados, claveDetalle, escribirEstadoUrl, leerEstadoUrl, textoCorregidos, type EstadoTerritorial } from './estado-url';
+import { EstrategiaTerritorialComponent } from './estrategia-territorial.component';
+import { lecturaEstrategica, mismoCorteResumen } from './estrategia-territorial.logica';
 import { FiltrosTerritorialesComponent } from './filtros-territoriales.component';
 import { InsigniaOrigenComponent } from './insignia-origen.component';
 import { KpisTerritorialesComponent } from './kpis-territoriales.component';
@@ -80,12 +83,14 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
 const CAMBIAN_VISTA: readonly (keyof EstadoTerritorial)[] = ['nivel', 'padre'];
 
 /**
- * Mapa territorial (`/backoffice/mapa`, pestaña «Territorios»; validador y administrador; DA-73): reportes agregados
- * por municipio, comuna y barrio del Valle de Aburrá, sin mapa base ni teselas (el GeoJSON de la base se registra como
- * objeto). El estado vive en la URL (`estado-url.ts`) y cada cambio se consulta tras un breve retardo; una respuesta
- * que llega después de otra más nueva se descarta. Mientras se recarga, lo anterior queda atenuado en su sitio.
- * Lo oculto por privacidad lleva trama y etiqueta y nunca se muestra como 0; las insignias de origen acompañan al mapa,
- * los KPIs, la tabla, el detalle y el CSV cuando algún origen marcado no es real o hay más de uno.
+ * Mapa territorial (`/backoffice/mapa`; validador y administrador; DA-73, DA-97): reportes agregados por municipio,
+ * comuna y barrio del Valle de Aburrá, sin mapa base ni teselas (el GeoJSON de la base se registra como objeto), con el
+ * nombre de cada territorio sobre el mapa y una «Lectura estratégica» del alcance. El estado vive en la URL
+ * (`estado-url.ts`) y cada cambio consulta el agregado y el resumen tras un breve retardo; una respuesta que llega
+ * después de otra más nueva se descarta y el error del resumen solo afecta a sus tarjetas. Mientras se recarga, lo
+ * anterior queda atenuado en su sitio. Una cifra no publicada lleva trama y etiqueta y nunca se muestra como 0; las
+ * insignias de origen acompañan al mapa, los KPIs, la tabla, el detalle, las tarjetas y el CSV cuando algún origen
+ * marcado no es real o hay más de uno.
  */
 @Component({
   selector: 'qx-mapa-territorial',
@@ -98,6 +103,7 @@ const CAMBIAN_VISTA: readonly (keyof EstadoTerritorial)[] = ['nivel', 'padre'];
     TablaDatosComponent,
     AtribucionMapaComponent,
     DetalleTerritorioComponent,
+    EstrategiaTerritorialComponent,
     FiltrosTerritorialesComponent,
     InsigniaOrigenComponent,
     KpisTerritorialesComponent,
@@ -109,8 +115,8 @@ const CAMBIAN_VISTA: readonly (keyof EstadoTerritorial)[] = ['nivel', 'padre'];
   template: `
     <div class="territorial" data-testid="pantalla-mapa-territorial" [attr.data-origenes]="estado().origenes.join(',')" [attr.data-nivel]="estado().nivel">
       <p class="intro">
-        Dónde se concentran los reportes: municipios del Valle de Aburrá, comunas y corregimientos de Medellín y sus barrios y veredas.
-        Solo cifras agregadas; un territorio con menos de k reportes queda oculto por privacidad.
+        Dónde se concentran los reportes: municipios del Valle de Aburrá, comunas y corregimientos de Medellín y sus barrios y veredas,
+        con una lectura estratégica de lo que cambia y dónde conviene actuar.
       </p>
 
       <qx-filtros-territoriales [estado]="estado()" [porOrigen]="respuesta()?.meta?.por_origen ?? null" [codigos]="codigos()" (cambio)="cambiar($event)" />
@@ -128,11 +134,7 @@ const CAMBIAN_VISTA: readonly (keyof EstadoTerritorial)[] = ['nivel', 'padre'];
         @if (error() ?? errorGeo(); as e) {
           <qx-aviso tono="danger" testid="error-mapa-territorial">{{ e.mensaje }} <span class="codigo">({{ e.codigo }})</span></qx-aviso>
         }
-        @if (todoOculto()) {
-          <qx-aviso tono="info" titulo="Todo queda oculto por privacidad" testid="aviso-todo-oculto">
-            Todas las cifras quedan ocultas por privacidad con estos filtros (k = {{ respuesta()!.meta.k_minimo }}). Amplía el periodo, sube de nivel o marca más orígenes.
-          </qx-aviso>
-        } @else if (sinReportes()) {
+        @if (sinReportes()) {
           <qx-aviso tono="info" titulo="Sin reportes" testid="aviso-sin-reportes">No hay reportes en el periodo con estos filtros en {{ alcance() }}.</qx-aviso>
         }
       </div>
@@ -248,7 +250,20 @@ const CAMBIAN_VISTA: readonly (keyof EstadoTerritorial)[] = ['nivel', 'padre'];
               (profundizar)="profundizar(sel)"
             />
           } @else {
-            <p class="pista" data-testid="pista-detalle">Selecciona un territorio en el mapa, en la clasificación o en «Ir a un territorio» para ver su detalle.</p>
+            <p class="pista" data-testid="pista-detalle">Selecciona un territorio en el mapa, en la clasificación, en las tarjetas o en «Ir a un territorio» para ver su detalle.</p>
+          }
+
+          @if (lecturaPanel(); as lp) {
+            <qx-estrategia-territorial
+              [lectura]="lp"
+              [origenes]="v.respuesta.meta.origenes"
+              [alcance]="alcance()"
+              [errorResumen]="errorResumen()"
+              [seleccionado]="estado().sel"
+              [sobre]="sobre()"
+              (elegir)="alternarSeleccion($event)"
+              (enfasis)="enfasis.set($event)"
+            />
           }
         </div>
       } @else if (!error() && !errorGeo()) {
@@ -321,15 +336,6 @@ export class MapaTerritorialComponent {
   protected readonly columnas = COLUMNAS_TERRITORIOS;
   protected readonly avisoSoloReales = AVISO_SOLO_REALES;
   protected readonly altoMapa = this.documento.defaultView?.matchMedia?.('(max-width: 767px)').matches ? 380 : 540;
-  /**
-   * Lado del cuadrado donde ECharts encaja el mapa (`layoutSize` 96 % del menor lado del lienzo), estimado del ancho de
-   * la ventana al abrir: con él se descartan los rótulos que se tocarían.
-   */
-  private readonly ladoMapa = (() => {
-    const ancho = this.documento.defaultView?.innerWidth ?? 1440;
-    const lienzo = ancho >= 1024 ? Math.min(ancho, 1232) - 420 : ancho - 56;
-    return Math.round(0.96 * Math.max(200, Math.min(lienzo, this.altoMapa)));
-  })();
 
   // ── Estado (la URL manda) ──────────────────────────────────────────────────────────
   private readonly ahora = new Date();
@@ -344,6 +350,8 @@ export class MapaTerritorialComponent {
   private readonly geo = signal<TerritoriosGeojsonV1 | null>(null);
   private readonly nombreMapa = signal<string | null>(null);
   protected readonly respuesta = signal<MapaTerritorialV1 | null>(null);
+  private readonly resumen = signal<ResumenTerritorialV1 | null>(null);
+  protected readonly errorResumen = signal<ErrorHumano | null>(null);
   protected readonly cargando = signal(false);
   protected readonly error = signal<ErrorHumano | null>(null);
   protected readonly errorGeo = signal<ErrorHumano | null>(null);
@@ -400,10 +408,6 @@ export class MapaTerritorialComponent {
     if (geo.meta.nivel !== respuesta.meta.nivel || geo.meta.padre_id !== respuesta.meta.padre_id) return null;
     return { geo, respuesta };
   });
-  protected readonly todoOculto = computed(() => {
-    const r = this.coherentes()?.respuesta;
-    return !!r && r.territorios.length > 0 && r.meta.territorios_suprimidos === r.territorios.length;
-  });
   protected readonly sinReportes = computed(() => {
     const r = this.coherentes()?.respuesta;
     return !!r && r.meta.territorios_suprimidos === 0 && r.meta.territorios_con_reportes === 0;
@@ -420,9 +424,9 @@ export class MapaTerritorialComponent {
     return {
       geo,
       respuesta,
-      opcion: opcionMapaTerritorial({ nombreMapa: this.nombreMapa()!, geo, respuesta, clasificacion, paleta: this.paleta(), ladoPx: this.ladoMapa }),
+      opcion: opcionMapaTerritorial({ nombreMapa: this.nombreMapa()!, geo, respuesta, clasificacion, paleta: this.paleta() }),
       resumen: resumenMapaTerritorial(respuesta, clasificacion, nombres, alcance),
-      leyenda: leyendaMapa(clasificacion, respuesta.meta.k_minimo),
+      leyenda: leyendaMapa(clasificacion),
       tituloLeyenda: tituloLeyenda(metrica),
       ranking: rankingTerritorios(clasificacion, nombres),
       kpis: kpisTerritoriales(respuesta, this.nombreAlcance()),
@@ -430,13 +434,31 @@ export class MapaTerritorialComponent {
     };
   });
 
+  /**
+   * Lectura estratégica, aparte de la opción del mapa: la llegada del resumen o del catálogo no vuelve a pintar el mapa
+   * (ni toca su zoom). Solo usa el resumen de la misma consulta que el mapa; mientras uno de los dos llega, sus tarjetas
+   * esperan.
+   */
+  protected readonly lecturaPanel = computed(() => {
+    const datos = this.coherentes();
+    if (!datos) return null;
+    const { geo, respuesta } = datos;
+    const resumen = this.resumen();
+    return lecturaEstrategica({
+      mapa: respuesta,
+      nombres: this.nombres(),
+      areas: new Map(geo.features.map((f) => [f.id, f.properties.area_km2] as const)),
+      catalogo: this.codigos(),
+      resumen: resumen && mismoCorteResumen(resumen.meta, respuesta.meta) ? resumen : null,
+    });
+  });
+
   constructor() {
     const inicial = this.lectura();
     const aviso = textoCorregidos(inicial.corregidos);
-    if (aviso) {
-      this.avisoUrl.set(aviso);
-      this.navegar(inicial.estado, true);
-    }
+    if (aviso) this.avisoUrl.set(aviso);
+    // Un parámetro inválido o uno retirado (`?vista=` de un enlace guardado) se limpia de la URL al cargar.
+    if (aviso || PARAMETROS_RETIRADOS.some((p) => this.parametros().has(p))) this.navegar(inicial.estado, true);
 
     // Colores del mapa y de la serie desde los tokens vigentes (tema y alto contraste).
     afterRenderEffect(() => {
@@ -590,7 +612,10 @@ export class MapaTerritorialComponent {
     const espera = this.primeraConsulta ? 0 : this.retardo;
     this.primeraConsulta = false;
     this.cargando.set(true);
-    this.temporizadorAgregados = setTimeout(() => void this.cargarAgregados(estado, version), espera);
+    this.temporizadorAgregados = setTimeout(() => {
+      void this.cargarAgregados(estado, version);
+      void this.cargarResumen(estado, version);
+    }, espera);
   }
 
   private async cargarAgregados(estado: EstadoTerritorial, version: number): Promise<void> {
@@ -599,7 +624,7 @@ export class MapaTerritorialComponent {
       if (version !== this.versionAgregados) return;
       this.respuesta.set(respuesta);
       this.error.set(null);
-      this.anuncio.set(`Mapa actualizado: ${respuesta.meta.territorios_total} territorios, ${respuesta.meta.territorios_suprimidos} ocultos por privacidad.`);
+      this.anuncio.set(`Mapa actualizado: ${respuesta.meta.territorios_con_reportes} de ${respuesta.meta.territorios_total} territorios con reportes.`);
     } catch (error) {
       if (version !== this.versionAgregados) return;
       this.respuesta.set(null);
@@ -607,6 +632,23 @@ export class MapaTerritorialComponent {
       this.anuncio.set('No se pudo actualizar el mapa.');
     } finally {
       if (version === this.versionAgregados) this.cargando.set(false);
+    }
+  }
+
+  /**
+   * Resumen del alcance con los mismos argumentos y la misma versión que el agregado: una respuesta vieja se descarta y
+   * un error solo deja sin datos a las tarjetas que dependen de él.
+   */
+  private async cargarResumen(estado: EstadoTerritorial, version: number): Promise<void> {
+    try {
+      const resumen = await this.puerto.resumen(argumentosAgregados(estado.nivel, estado.padre, estado));
+      if (version !== this.versionAgregados) return;
+      this.resumen.set(resumen);
+      this.errorResumen.set(null);
+    } catch (error) {
+      if (version !== this.versionAgregados) return;
+      this.resumen.set(null);
+      this.errorResumen.set(traducirErrorTerritorial(error));
     }
   }
 

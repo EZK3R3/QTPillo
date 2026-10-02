@@ -61,3 +61,9 @@ declare module 'echarts/lib/component/tooltip/install.js' {
 declare module 'echarts/lib/component/visualMap/install.js' {
   export { VisualMapComponent as install } from 'echarts/components';
 }
+
+// ── Funcionalidades ─────────────────────────────────────────────────────────────────────────
+
+declare module 'echarts/lib/label/installLabelLayout.js' {
+  export { LabelLayout as installLabelLayout } from 'echarts/features';
+}
