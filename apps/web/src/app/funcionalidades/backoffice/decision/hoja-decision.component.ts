@@ -26,7 +26,7 @@ const TESTID_HOJA: Readonly<Record<AccionDecision, string>> = {
 };
 
 /**
- * Hoja inferior de la decisión en móvil (DA-82): el botón «Decidir» de la barra la abre con las cuatro acciones del
+ * Hoja inferior de la decisión en móvil (DA-87): el botón «Decidir» de la barra la abre con las cuatro acciones del
  * mismo tamaño, una por fila, y el foco atrapado (diálogo de la CDK anclado abajo). Elegir una acción cierra la hoja
  * y prepara el formulario en la barra, con la misma lógica y el mismo contrato de siempre; Escape, el fondo o «Cerrar»
  * la cierran sin elegir. Una acción bloqueada sigue visible y dice por qué.

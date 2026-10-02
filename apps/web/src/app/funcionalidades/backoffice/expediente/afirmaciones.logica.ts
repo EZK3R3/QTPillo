@@ -25,7 +25,7 @@ import {
 } from './vehiculo.logica';
 
 /**
- * Panel de afirmaciones de la mesa de decisión (DA-82): lo que el sistema afirma de este caso, en tarjetas cortas —
+ * Panel de afirmaciones de la mesa de decisión (DA-87): lo que el sistema afirma de este caso, en tarjetas cortas —
  * infracción propuesta, vehículo y placa, hechos clave, evaluación de la evidencia, cadena y, si aplica, pico y placa
  * en una línea—, cada una con el apartado donde vive el detalle. Cada afirmación que el equipo puede confirmar o
  * corregir lleva su `objetivo` con la forma de `retroalimentacion_solicitud.v1` (la fila del sistema a la que se

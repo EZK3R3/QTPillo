@@ -515,7 +515,7 @@ describe('EvidenceViewerComponent', () => {
     });
   });
 
-  describe('mesa de decisión (DA-82): barra única y capas plegables en móvil', () => {
+  describe('mesa de decisión (DA-87): barra única y capas plegables en móvil', () => {
     it('pestañas y herramientas en una sola barra sobre la imagen; el aviso del original va debajo de la imagen', async () => {
       const { raiz, porTestid } = await pintar([vista()]);
       const barra = raiz.querySelector('.barra');

@@ -14,7 +14,7 @@ import { ETIQUETA_ACCION } from '../decision.logica';
 import { qxGuia, qxHacer, qxNoHacer, qxPendiente } from '../../../compartido/ui/iconos-expediente';
 
 /**
- * «Guía de este estado» (T08/T14), contenido del apartado plegable «Guía» del expediente (DA-82: el pliegue lo lleva
+ * «Guía de este estado» (T08/T14), contenido del apartado plegable «Guía» del expediente (DA-87: el pliegue lo lleva
  * el apartado, no la guía). Lectura progresiva: el estado con su significado (la advertencia esencial, p. ej. que un
  * resultado favorable no aprueba), «Antes de decidir» con la secuencia y los límites y, a demanda, «Se actualizó por»,
  * el siguiente paso, las decisiones posibles con su aclaración y los hitos. Enlaza a la guía completa (diálogo con

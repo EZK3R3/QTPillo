@@ -13,7 +13,7 @@ interface ChipVista {
 }
 
 /**
- * Alertas de la mesa de decisión como chips (DA-82): una señal por chip con texto corto (`ETIQUETA_ALERTA`), su
+ * Alertas de la mesa de decisión como chips (DA-87): una señal por chip con texto corto (`ETIQUETA_ALERTA`), su
  * referencia («Evidencia 1», «#7») y el detalle desplegable con la causa y la acción completas, byte a byte como las
  * da `alertasPrimerVistazo`; si el detalle vive en un apartado, «Ver en …» lo abre y le da el foco. El tono es borde,
  * ícono y texto («Requiere atención» / «A tener en cuenta»), nunca solo color. Sin alertas no pinta nada.

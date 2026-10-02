@@ -306,7 +306,7 @@ Sellos de tiempo: el worker consulta `sellos_tiempo` en estado `pendiente` y los
 
 ## Exportación del dataset de entrenamiento
 
-`python -m qtpillo_worker.exportar_dataset_cli` publica en Cloudflare R2 el dataset de entrenamiento (DA-86, DA-87). Es una tarea programada diaria, fuera de la cola de análisis (runbook en [infra/despliegue](../../infra/despliegue/README.md); bucket en [infra/cloudflare-r2](../../infra/cloudflare-r2/README.md)).
+`python -m qtpillo_worker.exportar_dataset_cli` publica en Cloudflare R2 el dataset de entrenamiento (DA-91, DA-92). Es una tarea programada diaria, fuera de la cola de análisis (runbook en [infra/despliegue](../../infra/despliegue/README.md); bucket en [infra/cloudflare-r2](../../infra/cloudflare-r2/README.md)).
 
 | pieza | archivo | qué hace |
 |---|---|---|

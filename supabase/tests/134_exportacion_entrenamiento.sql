@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 134 · exportacion del dataset de entrenamiento
--- Cubre RD-06, RD-07 y RD-09 (sdd/reto1-expediente-validador/spec; DA-67, DA-86, DA-87, DA-88)
+-- Cubre RD-06, RD-07 y RD-09 (sdd/reto1-expediente-validador/spec; DA-67, DA-91, DA-92, DA-93)
 -- · valida lote 134
 -- Garantia: exportaciones_entrenamiento y casos_entrenamiento_exportados tienen RLS sin
 -- politicas y ningun privilegio para los roles de cliente ni de conexion; las seis funciones

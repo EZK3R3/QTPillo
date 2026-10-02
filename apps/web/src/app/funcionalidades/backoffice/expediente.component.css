@@ -1,4 +1,4 @@
-/* Mesa de decisión (DA-82): primer pliegue con la evidencia y las afirmaciones; apartados plegables en dos columnas. */
+/* Mesa de decisión (DA-87): primer pliegue con la evidencia y las afirmaciones; apartados plegables en dos columnas. */
 .mesa {
   --qx-visor-alto: clamp(260px, calc(100dvh - 470px), 640px);
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: 'evidencia propuesta';

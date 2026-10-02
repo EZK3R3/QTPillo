@@ -697,7 +697,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     });
   });
 
-  describe('mesa de decisión (DA-82)', () => {
+  describe('mesa de decisión (DA-87)', () => {
     it('sin preferencia abre en Simplificada: apartados plegados con su resumen, panel de afirmaciones y sin resumen del caso', async () => {
       const { porTestid, todos, servicio, raiz } = await montar(expedienteCompleto({ score: { id: SCORE, card: card() } }), { vista: null });
       expect(porTestid('expediente')?.dataset['vista']).toBe('simplificada');

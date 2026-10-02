@@ -30,7 +30,7 @@ const OPCIONES_VISTA: readonly OpcionSegmentada[] = [
 ];
 
 /**
- * Cabecera del expediente en una línea desde 1024 px (DA-82): número en mono con copiar, estado del personal, origen
+ * Cabecera del expediente en una línea desde 1024 px (DA-87): número en mono con copiar, estado del personal, origen
  * de la captura (galería = modo demo, con insignia), ciudad, tipo declarado y cuánto hace que el sistema lo recibió
  * —datos con ícono y sin rótulo visible: el rótulo queda en el nombre accesible y en el globo, y el de «recibido» trae
  * las fechas completas (recibido por el sistema, probatorio, y la indicada por el dispositivo, una señal)—, el chip de

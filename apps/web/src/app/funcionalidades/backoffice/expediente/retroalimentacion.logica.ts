@@ -6,7 +6,7 @@ import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
 import { codigoConLiteral } from '../propuestas.logica';
 
 /**
- * Retroalimentación del validador sobre lo que propuso el sistema (DA-83): veredictos por campo, editores del valor
+ * Retroalimentación del validador sobre lo que propuso el sistema (DA-88): veredictos por campo, editores del valor
  * corregido con la forma de `retroalimentacion_solicitud.v1`, la solicitud lista para `registrar_retroalimentacion` (la
  * fuente, el valor del sistema, el modelo y el análisis los copia el servidor: la solicitud no los lleva), la
  * presentación de lo que opinó el equipo sin identificar a nadie («Tú» u «Otra persona del equipo») y la traducción de

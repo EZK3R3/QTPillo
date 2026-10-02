@@ -12,7 +12,7 @@ import { comparacionDeTipos } from './afirmaciones.logica';
 import type { ModoVista } from './vista-expediente.service';
 
 /**
- * Apartados plegables del expediente (DA-82): siete grupos con su ancla `#exp-*`, su atajo (1–7) y una línea de
+ * Apartados plegables del expediente (DA-87): siete grupos con su ancla `#exp-*`, su atajo (1–7) y una línea de
  * resumen que dice lo esencial mientras están plegados. En la vista Simplificada abren plegados; en la Detallada,
  * todos abiertos. Dos columnas desde 1024 px: la primera con lo que sustenta la propuesta (guía, infracción y
  * contexto, vehículo y captura, evaluación) y la segunda con el proceso (análisis y custodia, decisiones,

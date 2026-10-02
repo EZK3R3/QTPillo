@@ -4,7 +4,7 @@ import type { DatosConfirmacion } from '../../compartido/ui/dialogo-confirmacion
 import { formatearFechaHora } from '../captura/formato';
 
 /**
- * Uso de las fotos de un reporte para entrenar y mejorar el sistema (DA-88, RD-05): lo que dice `preferencia_entrenamiento.v1`
+ * Uso de las fotos de un reporte para entrenar y mejorar el sistema (DA-93, RD-05): lo que dice `preferencia_entrenamiento.v1`
  * en palabras del ciudadano y la confirmación irreversible de «Excluir mis fotos del entrenamiento». La exclusión no
  * cambia el trámite del reporte y no tiene vuelta atrás.
  */

@@ -9,7 +9,7 @@ import { DATOS_EXCLUIR_FOTOS, presentarPreferencia, traducirErrorEntrenamiento, 
 import { EntrenamientoService } from './entrenamiento.service';
 
 /**
- * «Uso de tus fotos» en `/mis-reportes/:id` (DA-88, RD-05): el estado (`estado-exclusion-entrenamiento`, data-excluidas)
+ * «Uso de tus fotos» en `/mis-reportes/:id` (DA-93, RD-05): el estado (`estado-exclusion-entrenamiento`, data-excluidas)
  * y, mientras no estén excluidas, «Excluir mis fotos del entrenamiento» (`btn-excluir-fotos-entrenamiento`), que pide
  * una confirmación irreversible antes de llamar a `excluir_reporte_entrenamiento`. Sin la función en el entorno, se
  * oculta entera. Errores con su código `ENT-*`.

@@ -613,7 +613,7 @@ Entre los dos pasos, el código anterior sigue funcionando con estas excepciones
 
 ## 11. Cloudflare R2: dataset de entrenamiento
 
-El dataset de entrenamiento (DA-86, DA-87) vive en el bucket privado `qtpillo-dataset` de la cuenta de Cloudflare del reto. Estado deseado, vía principal con el MCP oficial y reproducción con `configurar_r2.py` en [`infra/cloudflare-r2`](../infra/cloudflare-r2/README.md); exportador en [`services/worker`](../services/worker/README.md) («Exportación del dataset de entrenamiento»); tarea programada en [`infra/despliegue`](../infra/despliegue/README.md).
+El dataset de entrenamiento (DA-91, DA-92) vive en el bucket privado `qtpillo-dataset` de la cuenta de Cloudflare del reto. Estado deseado, vía principal con el MCP oficial y reproducción con `configurar_r2.py` en [`infra/cloudflare-r2`](../infra/cloudflare-r2/README.md); exportador en [`services/worker`](../services/worker/README.md) («Exportación del dataset de entrenamiento»); tarea programada en [`infra/despliegue`](../infra/despliegue/README.md).
 
 **Bucket.** Lo crea y configura el MCP oficial con OAuth (`cloudflare-bindings` y `cloudflare-api`). Para comprobarlo, o para reproducirlo sin el MCP, con un token de cuenta «Workers R2 Storage Write» en `.env.cloudflare.local`:
 

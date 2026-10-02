@@ -176,7 +176,7 @@ se omiten y la función aplica sus `default` (`origen_captura` es obligatorio en
 `evidencias` el adaptador `rpc` añade `sha256_servidor = hash_cliente` (la base marca `hash_coincide`); el adaptador
 `api` envía el payload intacto y `POST /v1/reportes` recalcula `sha256_servidor` sobre el objeto ya subido.
 `ruta_storage` debe empezar por `auth.uid()/<reporte_id>/`; la función lo comprueba y el bucket lo exige por RLS.
-`excluir_fotos_entrenamiento` es `p_excluir_fotos_entrenamiento` (`boolean default false`, una sola firma de `crear_reporte`): `POST /v1/reportes` lo envía solo cuando es true, de modo que ausente y false dan el default de la base (DA-88).
+`excluir_fotos_entrenamiento` es `p_excluir_fotos_entrenamiento` (`boolean default false`, una sola firma de `crear_reporte`): `POST /v1/reportes` lo envía solo cuando es true, de modo que ausente y false dan el default de la base (DA-93).
 
 ## Verificación reproducible
 

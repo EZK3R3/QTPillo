@@ -13,7 +13,7 @@ import {
 type Estado = { readonly fase: 'cargando' } | { readonly fase: 'error'; readonly codigo: CodigoCasos } | { readonly fase: 'listo'; readonly datos: CasosParecidosV1 };
 
 /**
- * Tarjeta «Antecedentes del equipo · no es evidencia» (DA-85, RC-02) en «Infracción y contexto»: cuántos casos
+ * Tarjeta «Antecedentes del equipo · no es evidencia» (DA-90, RC-02) en «Infracción y contexto»: cuántos casos
  * parecidos ya decididos hay y qué decidió el equipo, con el nivel de parecido y k a la vista; suprimida, «Aún no hay
  * suficientes casos parecidos». Se lee la primera vez que se abre el apartado (solo lectura, ninguna escritura).
  */

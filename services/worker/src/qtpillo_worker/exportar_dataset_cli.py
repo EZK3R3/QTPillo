@@ -1,4 +1,4 @@
-"""Exporta el dataset de entrenamiento a Cloudflare R2 (DA-86, DA-87; RD-08): casos seudonimizados, redactadas del
+"""Exporta el dataset de entrenamiento a Cloudflare R2 (DA-91, DA-92; RD-08): casos seudonimizados, redactadas del
 nivel completo, retiros y manifiesto. Corre como tarea programada fuera de la cola del worker.
 
 Garantías

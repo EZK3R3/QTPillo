@@ -2,7 +2,7 @@
 -- QTPillo · lote 132 · casos parecidos ya decididos por el equipo
 -- Fuente: docs/arquitectura/modelo-datos.md (§7.2 casos_parecidos) ·
 --         docs/arquitectura/decisiones.md (DA-66 supresión k, DA-67 origen por el score
---         vigente, DA-85 casos parecidos por firma estructurada con k >= 5, no por similitud
+--         vigente, DA-90 casos parecidos por firma estructurada con k >= 5, no por similitud
 --         de fotos) · packages/contracts/schemas/casos_parecidos.v1.json
 -- Depende de: 02 (origen_dato, accion_decision, categoria_motivo, tipo_vehiculo,
 --             fuente_clasificacion), 03 (app_es_validador, app_es_anonimo), 04

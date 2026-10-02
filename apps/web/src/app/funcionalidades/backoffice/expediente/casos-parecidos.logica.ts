@@ -6,7 +6,7 @@ import { codigoConLiteral } from '../propuestas.logica';
 import type { CorridaAnalisis } from './modelo';
 
 /**
- * Casos parecidos ya decididos por el equipo (DA-85, RC-02): una referencia del equipo, nunca evidencia de este caso.
+ * Casos parecidos ya decididos por el equipo (DA-90, RC-02): una referencia del equipo, nunca evidencia de este caso.
  * La base agrupa por la última decisión los reportes del mismo origen con la misma firma de la propuesta (nivel 1, 2 o
  * 3) y suprime la respuesta si ningún nivel reúne k casos; aquí solo se presenta lo que llegó, con k y el nivel a la
  * vista. Sin ids, placas, fechas ni textos de los otros reportes.

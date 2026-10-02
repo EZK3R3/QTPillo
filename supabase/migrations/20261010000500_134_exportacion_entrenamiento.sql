@@ -1,9 +1,9 @@
 -- =============================================================================
 -- QTPillo · lote 134 · exportación del dataset de entrenamiento
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.9 operación, §7.2 exportación) ·
---         docs/arquitectura/decisiones.md (DA-67 origen, DA-86 dataset en dos niveles sin fotos
---         ni placa en el reducido y seudónimo fuera de la base, DA-87 R2 con la red fuera de la
---         base, DA-88 exclusión) · packages/contracts/schemas/caso_entrenamiento.v1.json y
+--         docs/arquitectura/decisiones.md (DA-67 origen, DA-91 dataset en dos niveles sin fotos
+--         ni placa en el reducido y seudónimo fuera de la base, DA-92 R2 con la red fuera de la
+--         base, DA-93 exclusión) · packages/contracts/schemas/caso_entrenamiento.v1.json y
 --         manifiesto_entrenamiento.v1.json · Ley 1581 de 2012 (retención y supresión)
 -- Depende de: 04 (avisos_legales), 06 (reportes, evidencias), 08 (analisis, clasificaciones,
 --             vehiculos_reporte, contexto_reporte), 09 (antifraude.scores,
@@ -70,7 +70,7 @@ end
 $$;
 
 comment on type public.nivel_entrenamiento is
-  'QTPillo: nivel de un caso en el dataset (DA-86): completo con fotos redactadas y placa; '
+  'QTPillo: nivel de un caso en el dataset (DA-91): completo con fotos redactadas y placa; '
   'reducido sin fotos, placa ni texto libre.';
 comment on type public.estado_exportacion_entrenamiento is
   'QTPillo: estado de una corrida del exportador del dataset.';
@@ -114,7 +114,7 @@ create index if not exists exportaciones_entrenamiento_estado_idx
   on public.exportaciones_entrenamiento (estado, iniciada_en);
 
 comment on table public.exportaciones_entrenamiento is
-  'QTPillo: corridas del exportador del dataset de entrenamiento a Cloudflare R2 (DA-86, DA-87). '
+  'QTPillo: corridas del exportador del dataset de entrenamiento a Cloudflare R2 (DA-91, DA-92). '
   'Sin ids de casos: los totales y el sha256 del manifiesto. Solo la escriben las funciones '
   'del lote 134, que ejecuta qtpillo_worker.';
 
@@ -208,7 +208,7 @@ end;
 $$;
 
 comment on function public.caso_entrenamiento_nivel(uuid) is
-  'QTPillo: nivel de exportación de un reporte (DA-86). Uso interno; sin EXECUTE para nadie.';
+  'QTPillo: nivel de exportación de un reporte (DA-91). Uso interno; sin EXECUTE para nadie.';
 
 -- materia = caso_entrenamiento.v1 sin schema_version, seudonimo, nivel ni fotos. Ningún
 -- uuid: los vehículos se nombran por su posición y la retroalimentación sobre el vehículo

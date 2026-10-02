@@ -13,7 +13,7 @@ import type { ObjetivoRetro, ValorSistemaRetro } from './retroalimentacion.logic
 import { TarjetaAfirmacionComponent } from './tarjeta-afirmacion.component';
 
 /**
- * Retroalimentación en la mesa (DA-83): ✓/✗/✎ por afirmación, editores en línea (placa normalizada con vista previa
+ * Retroalimentación en la mesa (DA-88): ✓/✗/✎ por afirmación, editores en línea (placa normalizada con vista previa
  * o «Ilegible», código y literal del catálogo vigente), «Guardar» como única escritura, estados con RET-*, «Opinar»
  * en la tarjeta solo en un reporte ajeno y el apartado 7 sin identificar a nadie. Servicios doblados.
  */

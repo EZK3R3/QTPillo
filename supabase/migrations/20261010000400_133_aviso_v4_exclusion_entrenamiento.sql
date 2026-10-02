@@ -2,7 +2,7 @@
 -- QTPillo · lote 133 · aviso 2026-10-v4 y exclusión de las fotos del entrenamiento
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.1 avisos_legales, §5.4 reportes, §7.2
 --         crear_reporte) · docs/arquitectura/decisiones.md (DA-68 aviso versionado con huella y
---         reconsentimiento, DA-86 dataset en dos niveles, DA-88 finalidad de entrenamiento con
+--         reconsentimiento, DA-91 dataset en dos niveles, DA-93 finalidad de entrenamiento con
 --         exclusión opcional e irreversible) · packages/contracts/schemas/ingesta_reporte.v1.json
 --         (excluir_fotos_entrenamiento) y preferencia_entrenamiento.v1.json · Ley 1581 de 2012
 --         (art. 12) y Decreto 1377 de 2013 (art. 15): contenido mínimo del aviso.
@@ -118,7 +118,7 @@ alter table public.reportes add constraint reportes_entrenamiento_exclusion_cohe
   or (entrenamiento_fotos_excluidas and entrenamiento_excluido_en is not null and entrenamiento_exclusion_via is not null));
 
 comment on column public.reportes.entrenamiento_fotos_excluidas is
-  'La persona excluyó las fotos de este reporte del entrenamiento (DA-88): al reportar o después '
+  'La persona excluyó las fotos de este reporte del entrenamiento (DA-93): al reportar o después '
   'desde Mis reportes. Solo pasa de false a true. Excluido, el caso se exporta en nivel reducido: '
   'sin fotos, placa ni texto.';
 comment on column public.reportes.entrenamiento_excluido_en is

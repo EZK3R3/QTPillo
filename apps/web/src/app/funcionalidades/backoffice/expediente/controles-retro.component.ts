@@ -32,7 +32,7 @@ import { describirHecho } from './vehiculo.logica';
 let contador = 0;
 
 /**
- * Controles de retroalimentación de UNA afirmación (DA-83): ✓ («Correcto»), ✗ («Incorrecto») y ✎ («Corregir») abren el
+ * Controles de retroalimentación de UNA afirmación (DA-88): ✓ («Correcto»), ✗ («Incorrecto») y ✎ («Corregir») abren el
  * editor en línea con el veredicto elegido, el valor corregido según el campo (placa normalizada con su vista previa en
  * `qx-plate-tag` o «Ilegible», tipo, color del vocabulario, marca, código y literal del catálogo vigente, hecho según su
  * tipo o «Indeterminado», autenticidad) y un comentario opcional de hasta 500 caracteres. Solo guarda con

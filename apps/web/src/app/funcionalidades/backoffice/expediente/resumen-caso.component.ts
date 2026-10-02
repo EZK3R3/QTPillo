@@ -12,7 +12,7 @@ const ICONO: Readonly<Record<TarjetaResumen['clave'], string>> = {
 };
 
 /**
- * «El caso en diez segundos» (T14), solo en la vista Detallada (DA-82): qué propone el análisis (o qué se decidió),
+ * «El caso en diez segundos» (T14), solo en la vista Detallada (DA-87): qué propone el análisis (o qué se decidió),
  * sobre qué vehículo, con qué respaldo y qué te toca. El tono es un borde y un texto, nunca solo color. Las alertas por
  * señal no se repiten aquí: viven como chips en la mesa de decisión.
  */

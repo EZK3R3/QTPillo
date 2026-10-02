@@ -607,7 +607,7 @@ def cargar_configuracion_ocr(
 
 @dataclass(frozen=True, slots=True)
 class ConfiguracionExportacion:
-    """Exportación del dataset de entrenamiento a Cloudflare R2 (DA-86, DA-87).
+    """Exportación del dataset de entrenamiento a Cloudflare R2 (DA-91, DA-92).
 
     Apagada salvo ``QTPILLO_EXPORTACION_HABILITADA=1``: sin la bandera la herramienta sale con 0 sin tocar la base
     ni R2. Encendida, exige la cuenta, el bucket, el token de objetos (``R2_ACCESS_KEY_ID`` = id del token,

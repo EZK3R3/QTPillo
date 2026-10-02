@@ -114,7 +114,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
 };
 
 /**
- * Expediente como mesa de decisión (DA-82). Vista Simplificada (por defecto) o Detallada, guardada en el navegador
+ * Expediente como mesa de decisión (DA-87). Vista Simplificada (por defecto) o Detallada, guardada en el navegador
  * (`VistaExpedienteService`): arriba la cabecera en una línea y, en el primer pliegue, la evidencia junto al panel de
  * afirmaciones (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia y pico y placa) con las
  * alertas como chips; debajo, siete apartados plegables con su resumen (guía, infracción y contexto,

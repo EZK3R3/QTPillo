@@ -1,6 +1,6 @@
 # infra/cloudflare-r2 — bucket del dataset de entrenamiento
 
-El dataset de entrenamiento ([decisiones.md](../../docs/arquitectura/decisiones.md) DA-86, DA-87) vive en un bucket
+El dataset de entrenamiento ([decisiones.md](../../docs/arquitectura/decisiones.md) DA-91, DA-92) vive en un bucket
 privado de Cloudflare R2. El worker lo llena con `python -m qtpillo_worker.exportar_dataset_cli`, una tarea programada
 fuera de la cola ([services/worker/README.md](../../services/worker/README.md), «Exportación del dataset de
 entrenamiento»; runbook en [infra/despliegue](../despliegue/README.md)). Esta carpeta describe el bucket y la

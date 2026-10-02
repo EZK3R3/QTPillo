@@ -4,7 +4,7 @@ import { RetroalimentacionEstado } from './retroalimentacion.estado';
 import { presentarItem } from './retroalimentacion.logica';
 
 /**
- * Apartado 7 «Retroalimentación del equipo» (DA-83): lo que el equipo confirmó o corrigió de lo que propuso el
+ * Apartado 7 «Retroalimentación del equipo» (DA-88): lo que el equipo confirmó o corrigió de lo que propuso el
  * sistema, sin identificar a nadie —«Tú» u «Otra persona del equipo»—, primero lo vigente y después lo reemplazado.
  * Solo lee (`retroalimentaciones_reporte`); las opiniones se registran desde las tarjetas con «Opinar».
  */

@@ -7,7 +7,7 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
-- Diez contratos del change `reto1-expediente-validador` (DA-83 a DA-89), con pareja de ejemplos `.valido`/`.invalido`
+- Diez contratos del change `reto1-expediente-validador` (DA-88 a DA-94), con pareja de ejemplos `.valido`/`.invalido`
   (el inválido falla por dos motivos o más), lint `pg_jsonschema` limpio y semánticas 2020-12 y draft-7 iguales. Tipos TS
   publicados (`PUBLICADOS`, 45) y modelos Pydantic (`PUBLICADOS_PY`, 36). Las ramas de `allOf` llevan `$comment`, no
   `description`, para que el tipo TS no se abra con un índice `[k: string]`:

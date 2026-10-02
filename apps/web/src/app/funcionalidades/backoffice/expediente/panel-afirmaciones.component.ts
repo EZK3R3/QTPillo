@@ -5,7 +5,7 @@ import type { IdGrupo } from './grupos.logica';
 import { TarjetaAfirmacionComponent } from './tarjeta-afirmacion.component';
 
 /**
- * Panel de afirmaciones de la mesa de decisión (DA-82): lo que el sistema afirma de este caso, junto a la evidencia y
+ * Panel de afirmaciones de la mesa de decisión (DA-87): lo que el sistema afirma de este caso, junto a la evidencia y
  * a la vista sin desplazarse: la infracción a todo el ancho, vehículo y evaluación, hechos y custodia en dos columnas
  * y, si aplica, pico y placa en una línea. Cada «Detalle» abre su apartado.
  */

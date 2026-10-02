@@ -2,7 +2,7 @@
 -- QTPillo · lote 131 · métricas de la retroalimentación del equipo
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.7 retroalimentación, §7.2 métricas) ·
 --         docs/arquitectura/decisiones.md (DA-12, DA-67 origen por el score vigente, DA-79
---         evaluación continua y sesgo de verificación, DA-84 acierto por campo y fuente sin
+--         evaluación continua y sesgo de verificación, DA-89 acierto por campo y fuente sin
 --         doble cuenta, descartes como auditoría por muestreo) ·
 --         packages/contracts/schemas/metricas_retroalimentacion.v1.json
 -- Depende de: 02 (origen_dato), 03 (app_es_validador, app_es_anonimo), 11 (decisiones),
