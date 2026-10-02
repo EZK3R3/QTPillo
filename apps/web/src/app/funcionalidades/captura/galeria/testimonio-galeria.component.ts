@@ -19,6 +19,8 @@ import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.component';
+import { EnvioClipComponent, type ContextoEnvioClip } from '../vigilancia/envio-clip.component';
+import type { ClipLocal } from '../vigilancia/grabador-clip.service';
 import { detectarMimeVideo } from './galeria.logica';
 import {
   ACEPTA_TESTIMONIO_VIDEO,
@@ -90,7 +92,7 @@ type Estado = 'midiendo' | 'lista' | 'error';
 @Component({
   selector: 'qx-testimonio-galeria',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvisoComponent, BotonComponent, EsqueletoComponent, EstadoVacioComponent],
+  imports: [AvisoComponent, BotonComponent, EsqueletoComponent, EstadoVacioComponent, EnvioClipComponent],
   template: `
     <section class="testimonio" data-testid="paso-testimonio" [attr.data-estado]="estado()" aria-labelledby="titulo-testimonio">
       <h2 id="titulo-testimonio" class="qx-visually-hidden" tabindex="-1" #titulo>Testimonio · video de galería</h2>
@@ -114,13 +116,24 @@ type Estado = 'midiendo' | 'lista' | 'error';
           </div>
           <p class="placa" data-testid="placa-testimonio">Testimonio · video existente de galería</p>
           <p class="duracion" data-testid="duracion-testimonio" aria-live="polite">Duración {{ duracionTexto() }} (máximo {{ MAX }} s)</p>
-          <qx-aviso tono="warning" testid="aviso-no-envio">
-            Este video queda en tu dispositivo. Todavía no se envía como reporte.
-          </qx-aviso>
-          <div class="acciones">
-            <qx-boton testid="btn-elegir-otro" (pulsado)="reabrir()">Elegir otro video</qx-boton>
-            <qx-boton variante="fantasma" testid="btn-volver-camara" (pulsado)="cancelar.emit()">Volver a la cámara</qx-boton>
-          </div>
+          @if (clipEnvio(); as c) {
+            <qx-envio-clip [clip]="c" [contexto]="contexto()!" [indice]="1" (recibido)="enviado.emit($event)" (descartado)="clipEnvio.set(null)" />
+          } @else if (contexto()) {
+            <qx-aviso tono="info" testid="aviso-envio-testimonio">Se enviará 1 reporte con sus momentos clave.</qx-aviso>
+            <div class="acciones">
+              <qx-boton testid="btn-enviar-testimonio" (pulsado)="prepararEnvio()">Enviar como reporte</qx-boton>
+              <qx-boton variante="fantasma" testid="btn-elegir-otro" (pulsado)="reabrir()">Elegir otro video</qx-boton>
+              <qx-boton variante="fantasma" testid="btn-volver-camara" (pulsado)="cancelar.emit()">Volver a la cámara</qx-boton>
+            </div>
+          } @else {
+            <qx-aviso tono="warning" testid="aviso-no-envio">
+              Este video queda en tu dispositivo. Todavía no se envía como reporte.
+            </qx-aviso>
+            <div class="acciones">
+              <qx-boton testid="btn-elegir-otro" (pulsado)="reabrir()">Elegir otro video</qx-boton>
+              <qx-boton variante="fantasma" testid="btn-volver-camara" (pulsado)="cancelar.emit()">Volver a la cámara</qx-boton>
+            </div>
+          }
         }
       }
 
@@ -147,10 +160,31 @@ type Estado = 'midiendo' | 'lista' | 'error';
 export class TestimonioGaleriaComponent {
   /** Video elegido en el selector (solo sus bytes; nunca su nombre). */
   readonly archivo = input.required<File>();
+  /** Contexto de envío que aporta `/reportar`; sin él el video queda solo en el dispositivo. */
+  readonly contexto = input<ContextoEnvioClip | null>(null);
   /** Salir sin elegir (vuelve a la cámara). */
   readonly cancelar = output<void>();
   /** Otro video elegido desde esta pantalla. */
   readonly elegirOtro = output<File>();
+  /** El video se confirmó recibido como reporte. */
+  readonly enviado = output<{ readonly reporte_id: string; readonly numero_expediente?: string }>();
+
+  /** Clip listo para enviar por el pipeline del clip (origen `galeria`), armado desde el video elegido. */
+  protected readonly clipEnvio = signal<ClipLocal | null>(null);
+
+  /** Prepara el envío del video elegido por el mismo pipeline del clip (T1–T6). */
+  protected prepararEnvio(): void {
+    const archivo = this.archivo();
+    this.clipEnvio.set({
+      id: crypto.randomUUID(),
+      blob: archivo,
+      url: this.url() ?? '',
+      mime: archivo.type,
+      duracionS: this.duracionS(),
+      preRollS: 0,
+      creadoEn: new Date().toISOString(),
+    });
+  }
 
   private readonly medir = inject(MEDIR_TESTIMONIO);
   private readonly titulo = viewChild<ElementRef<HTMLElement>>('titulo');

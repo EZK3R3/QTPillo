@@ -2,18 +2,19 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideTrash2 } from '@ng-icons/lucide';
 
+import { EnvioClipComponent, type ContextoEnvioClip } from './envio-clip.component';
 import type { ClipLocal } from './grabador-clip.service';
 
 /**
- * Revisión local de los clips de una sesión de vigilancia: por cada clip un `<video controls>` con su
- * `blob:` (se reproduce sin conexión), la duración y la posición, y un botón para descartarlo. Nunca
- * ofrece envío ni sincronización: el material se queda en el dispositivo. Al descartar un clip revoca su
- * Object URL. El dueño (`VigilanciaComponent`) mantiene la lista y revoca lo que quede al salir.
+ * Revisión de los clips de una sesión de vigilancia: por cada clip un `<video controls>` con su `blob:` (se
+ * reproduce sin conexión), la duración y la posición, un botón para descartarlo y —cuando `/reportar` aporta
+ * el contexto de envío— el envío del clip (`qx-envio-clip`) con su propio estado. Al descartar un clip revoca
+ * su Object URL. El dueño (`VigilanciaComponent`) mantiene la lista y revoca lo que quede al salir.
  */
 @Component({
   selector: 'qx-revision-clips',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgIcon],
+  imports: [NgIcon, EnvioClipComponent],
   viewProviders: [provideIcons({ lucideTrash2 })],
   template: `
     <section class="revision" data-testid="revision-clips" aria-labelledby="titulo-clips">
@@ -48,6 +49,9 @@ import type { ClipLocal } from './grabador-clip.service';
                   <ng-icon name="lucideTrash2" size="20" strokeWidth="1.5" aria-hidden="true" />
                 </button>
               </div>
+              @if (contexto(); as ctx) {
+                <qx-envio-clip [clip]="clip" [contexto]="ctx" [indice]="i + 1" (descartado)="quitar(clip)" />
+              }
             </li>
           }
         </ul>
@@ -55,7 +59,13 @@ import type { ClipLocal } from './grabador-clip.service';
       @if (!sesionCompleta() && clips().length > 0) {
         <button type="button" class="seguir" data-testid="btn-seguir-vigilando" (click)="continuar.emit()">Seguir vigilando</button>
       }
-      <p class="privacidad">Los clips se quedan en este dispositivo. No se envían a ningún lado.</p>
+      <p class="privacidad" data-testid="privacidad-clips">
+        @if (contexto()) {
+          Se enviará 1 reporte por clip con sus momentos clave.
+        } @else {
+          Los clips se quedan en este dispositivo. No se envían a ningún lado.
+        }
+      </p>
     </section>
   `,
   styles: `
@@ -78,6 +88,8 @@ import type { ClipLocal } from './grabador-clip.service';
 export class RevisionClipsComponent {
   readonly clips = input.required<readonly ClipLocal[]>();
   readonly sesionCompleta = input(false);
+  /** Contexto de envío (sesión, consentimiento, ubicación): sin él la revisión sigue siendo solo local. */
+  readonly contexto = input<ContextoEnvioClip | null>(null);
 
   readonly descartar = output<string>();
   readonly continuar = output<void>();

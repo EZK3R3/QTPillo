@@ -10,6 +10,7 @@ import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component
 import { HashComponent } from '../../compartido/ui/hash.component';
 import { QrCodigoComponent } from '../../compartido/ui/qr-codigo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
+import { VideoTemporalService } from '../backoffice/servicios/video-temporal.service';
 import { formatearFechaHora } from '../captura/formato';
 import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
 import { InvitacionCuentaComponent } from '../cuenta/invitacion-cuenta.component';
@@ -81,6 +82,24 @@ import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.s
                 <img [src]="imagenUrl()" alt="Foto de tu reporte, en su versión protegida" data-testid="imagen-derivada" />
                 <figcaption>Difuminamos rostros y placas de terceros antes de mostrarla.</figcaption>
               </figure>
+            }
+
+            @if (estadoClip()) {
+              <section class="clip" data-testid="clip-derivada" aria-labelledby="titulo-clip">
+                <h2 id="titulo-clip">Video de tu reporte</h2>
+                @if (videoUrl(); as url) {
+                  <video controls playsinline [src]="url" data-testid="video-protegido" aria-label="Video de tu reporte, en su versión protegida"></video>
+                  <button type="button" class="qx-boton-secundario" data-testid="btn-cerrar-video" (click)="cerrarVideo()">Cerrar video</button>
+                } @else {
+                  <p data-testid="mensaje-clip">{{ mensajeClip() }}</p>
+                  <button type="button" class="qx-boton-secundario" data-testid="btn-ver-protegido" [disabled]="preparandoVideo()" (click)="verProtegida()">
+                    Ver versión protegida
+                  </button>
+                }
+                @if (videoError()) {
+                  <p role="alert" data-testid="error-video">{{ videoError() }}</p>
+                }
+              </section>
             }
 
             @if (d.fila.numero_expediente; as numero) {
@@ -158,10 +177,20 @@ export class DetalleReporteComponent {
 
   protected readonly sesion = inject(SesionService);
   private readonly reportes = inject(ReportesService);
+  private readonly videoTemporal = inject(VideoTemporalService);
 
   protected readonly carga = signal<'cargando' | 'listo' | 'sin_sesion' | 'no_encontrado' | 'error'>('cargando');
   protected readonly detalle = signal<DetalleReporte | null>(null);
   protected readonly imagenUrl = signal<string | null>(null);
+  /** Estado del clip (`secuencia`): solo se llena si el reporte tiene video; nunca promete procesamiento. */
+  protected readonly estadoClip = signal<string | null>(null);
+  protected readonly videoUrl = signal<string | null>(null);
+  protected readonly preparandoVideo = signal(false);
+  protected readonly videoError = signal<string | null>(null);
+  protected readonly mensajeClip = computed(() =>
+    this.estadoClip() === 'listo' ? 'La versión protegida está lista para ver.' : 'Recibido — video en procesamiento. La versión protegida aparecerá aquí.',
+  );
+  private cerrarVideoFn: (() => void) | null = null;
   protected readonly codigo = signal('');
   protected readonly correoConfirmado = signal(false);
   protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
@@ -205,6 +234,7 @@ export class DetalleReporteComponent {
         const blob = await this.reportes.descargarDerivada(detalle.derivada);
         if (blob && n === this.solicitud) this.imagenUrl.set(URL.createObjectURL(blob));
       }
+      if (detalle) void this.consultarClip(id, n);
     } catch (e) {
       if (n !== this.solicitud) return;
       this.leido = null;
@@ -221,9 +251,53 @@ export class DetalleReporteComponent {
     return `${location.origin}/verificar/${encodeURIComponent(numero)}`;
   }
 
+  /** Consulta la secuencia del clip: si el reporte no tiene video (o la sesión no accede), no cambia nada. */
+  private async consultarClip(id: string, solicitud: number): Promise<void> {
+    if (!this.videoTemporal.disponible) return;
+    try {
+      const secuencia = await this.videoTemporal.secuencia(id);
+      if (solicitud === this.solicitud) this.estadoClip.set(secuencia.estado_clip);
+    } catch {
+      /* sin clip o sin acceso: la pantalla queda como la de una foto */
+    }
+  }
+
+  /**
+   * «Ver versión protegida»: solicita el video a demanda, espera (polling) y lo abre como `blob:` revocado al
+   * cerrar. Nunca anuncia anonimización ni infracción: solo entrega la derivada cuando existe.
+   */
+  protected async verProtegida(): Promise<void> {
+    const id = this.id();
+    if (!this.videoTemporal.disponible || this.preparandoVideo()) return;
+    this.preparandoVideo.set(true);
+    this.videoError.set(null);
+    try {
+      const solicitud = await this.videoTemporal.solicitar(id);
+      const estado = await this.videoTemporal.esperarListo(id, solicitud.solicitud_id);
+      if (estado.estado !== 'listo') {
+        this.videoError.set('La versión protegida todavía no está lista. Probá de nuevo en un momento.');
+        return;
+      }
+      const abierto = await this.videoTemporal.abrirVideo(id, solicitud.solicitud_id, () => this.cerrarVideo());
+      this.cerrarVideoFn = abierto.cerrar;
+      this.videoUrl.set(abierto.objectUrl);
+    } catch {
+      this.videoError.set('No pudimos abrir la versión protegida. Probá de nuevo en un momento.');
+    } finally {
+      this.preparandoVideo.set(false);
+    }
+  }
+
+  protected cerrarVideo(): void {
+    this.cerrarVideoFn?.();
+    this.cerrarVideoFn = null;
+    this.videoUrl.set(null);
+  }
+
   private liberarImagen(): void {
     const url = this.imagenUrl();
     if (url) URL.revokeObjectURL(url);
     this.imagenUrl.set(null);
+    this.cerrarVideo();
   }
 }

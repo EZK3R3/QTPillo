@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   output,
   signal,
   viewChild,
@@ -18,6 +19,7 @@ import { seguirObjetivo, type Caja, type Deteccion, type ResultadoSeleccion } fr
 import { DetectorVehiculosService } from '../deteccion/detector-vehiculos.service';
 import { CamaraService, instruccionesPermisoCamara } from '../servicios/camara.service';
 import type { Tamano } from '../servicios/tap';
+import type { ContextoEnvioClip } from './envio-clip.component';
 import { MENSAJE_NO_REPRODUCIBLE, MENSAJE_SIN_MIME, esFalloClip, GrabadorClipService, type ClipLocal } from './grabador-clip.service';
 import { MAX_CLIPS_SESION } from './limites-vigilancia';
 import { RevisionClipsComponent } from './revision-clips.component';
@@ -38,7 +40,7 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
   template: `
     <div class="pantalla" data-testid="vigilancia">
       @if (mostrarRevision()) {
-        <qx-revision-clips [clips]="clips()" [sesionCompleta]="clips().length >= limite" (descartar)="descartar($event)" (continuar)="iniciar()" />
+        <qx-revision-clips [clips]="clips()" [sesionCompleta]="clips().length >= limite" [contexto]="contexto()" (descartar)="descartar($event)" (continuar)="iniciar()" />
       } @else {
         <div class="visor" data-testid="visor-vigilancia" [attr.data-camara]="camara.estado()">
           <video #video playsinline muted autoplay disablepictureinpicture aria-hidden="true" (loadedmetadata)="medirVideo()" (resize)="medirVideo()"></video>
@@ -125,6 +127,8 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
   `,
 })
 export class VigilanciaComponent {
+  /** Contexto de envío que aporta `/reportar`; sin él la revisión queda solo local. */
+  readonly contexto = input<ContextoEnvioClip | null>(null);
   /** Se emite con cada clip capturado y reproducible. */
   readonly clipListo = output<ClipLocal>();
   /** Se emite al completar el cupo de clips de la sesión. */

@@ -3,6 +3,7 @@ import { InjectionToken, type InputSignal, type OutputRef, type Type } from '@an
 import { entornoCaptura } from '../../../../environments/environment.captura';
 import type { ModoGaleria } from '../../../../environments/environment.tipo';
 import type { DisparoVisor } from '../modelo';
+import type { ContextoEnvioClip } from '../vigilancia/envio-clip.component';
 
 /**
  * Modo de la galería de la captura (`PUBLIC_CAPTURA_GALERIA`, DA-61): `demo` muestra «Subir desde galería»; vacío (por
@@ -34,8 +35,12 @@ export const CARGAR_GALERIA = new InjectionToken<() => Promise<Type<ComponenteGa
 /** Lo que `/reportar` usa del paso de Testimonio (el componente real o su doble en las pruebas). */
 export interface ComponenteTestimonio {
   readonly archivo: InputSignal<File>;
+  /** Contexto de envío (sesión, aviso, ubicación) con `origen_captura = galeria`. */
+  readonly contexto: InputSignal<ContextoEnvioClip | null>;
   readonly cancelar: OutputRef<void>;
   readonly elegirOtro: OutputRef<File>;
+  /** El video se confirmó recibido como reporte. */
+  readonly enviado: OutputRef<{ readonly reporte_id: string; readonly numero_expediente?: string }>;
 }
 
 /**

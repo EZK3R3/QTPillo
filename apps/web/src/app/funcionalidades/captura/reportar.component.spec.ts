@@ -13,6 +13,7 @@ import { PUERTO_MEDICION, type EventoPantalla } from '../../compartido/medicion/
 import { CARGAR_GALERIA, CARGAR_TESTIMONIO, MODO_GALERIA } from './galeria/modo-galeria';
 import { MEDIR_TESTIMONIO, type MedidaTestimonio } from './galeria/testimonio-galeria.component';
 import { ErrorIngesta, PUERTO_INGESTA } from './ingesta/puerto-ingesta';
+import { ColaClipsService } from './vigilancia/cola-clips.service';
 import type { DatosRevision, DisparoVisor, FotoCapturada } from './modelo';
 import { ReportarComponent } from './reportar.component';
 import { ALMACEN_COLA, AlmacenColaMemoria, type EntradaCola } from './servicios/almacen-cola';
@@ -21,6 +22,7 @@ import { construirMetadatosGaleria } from './servicios/metadatos-captura';
 import { ColaOfflineService, FABRICA_CANAL_COLA } from './servicios/cola-offline.service';
 import { SubidaEvidenciasService } from './servicios/subida-evidencias.service';
 import { ConsentimientoService, ErrorConsentimiento, type AvisoLegal, type ConsentimientoGuardado } from './servicios/consentimiento.service';
+import { GpsService } from './servicios/gps.service';
 import { HuellaService } from './servicios/huella.service';
 import { ImagenService, LIMITES_RESPALDO } from './servicios/imagen.service';
 import { VigilanciaComponent } from './vigilancia/vigilancia.component';
@@ -106,20 +108,24 @@ class GaleriaFalsa {
 @Component({
   selector: 'qx-vigilancia',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<div data-testid="vigilancia-falsa">Vigilancia</div>`,
+  template: `<div data-testid="vigilancia-falsa" [attr.data-origen]="contexto()?.origen_captura ?? 'sin-contexto'">Vigilancia</div>`,
 })
-class VigilanciaFalsa {}
+class VigilanciaFalsa {
+  readonly contexto = input<{ readonly origen_captura: string } | null>(null);
+}
 
 /** Doble del paso de Testimonio: misma entrada y salidas; no mide ni previsualiza. */
 @Component({
   selector: 'qx-testimonio-galeria',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<div data-testid="testimonio-falso" [attr.data-archivo]="archivo().size"></div>`,
+  template: `<div data-testid="testimonio-falso" [attr.data-archivo]="archivo().size" [attr.data-origen]="contexto()?.origen_captura ?? 'sin-contexto'"></div>`,
 })
 class TestimonioFalso {
   readonly archivo = input.required<File>();
+  readonly contexto = input<{ readonly origen_captura: string } | null>(null);
   readonly cancelar = output<void>();
   readonly elegirOtro = output<File>();
+  readonly enviado = output<{ readonly reporte_id: string; readonly numero_expediente?: string }>();
 }
 
 /** Disparo de galería: vía `galeria` con archivo y sin cámara, como lo arma `qx-captura-galeria`. */
@@ -226,6 +232,13 @@ interface OpcionesMontaje {
   medirTestimonio?: MedidaTestimonio;
   /** Usa el `ColaOfflineService` real; la prueba provee su almacén, su ingesta y su subida. */
   colaReal?: boolean;
+  /** Sustituye el GPS (por defecto, sin posición: el envío de clips queda sin contexto). */
+  gps?: unknown;
+}
+
+/** GPS simulado: sin posición por defecto (jsdom no tiene geolocation). */
+function gpsSimulado(posicion: { lat: number; lon: number; precision_m: number } | null = null) {
+  return { iniciar: vi.fn(), detener: vi.fn(), posicion: signal(posicion), estado: signal(posicion ? 'listo' : 'inactivo') };
 }
 
 async function montar(op: OpcionesMontaje = {}) {
@@ -238,9 +251,11 @@ async function montar(op: OpcionesMontaje = {}) {
       ...(op.supabase ? [{ provide: SupabaseService, useValue: op.supabase }] : []),
       ...(op.puerto ? [{ provide: PUERTO_CAPTCHA, useValue: op.puerto }] : []),
       { provide: ConsentimientoService, useValue: consentimientos },
+      { provide: ColaClipsService, useValue: { refrescar: vi.fn(async () => undefined), entradas: signal([]), procesar: vi.fn(async () => ({ enviados: [], errores: [] })), reintentar: vi.fn(async () => ({ enviados: [], errores: [] })), descartar: vi.fn(async () => undefined), encolar: vi.fn(async () => ({ ok: true })) } },
       ...(op.colaReal ? [] : [{ provide: ColaOfflineService, useValue: cola }]),
       { provide: ImagenService, useValue: { cargarLimites: vi.fn(async () => LIMITES_RESPALDO), limites: signal(LIMITES_RESPALDO), capturarFotograma: vi.fn() } },
       { provide: HuellaService, useValue: { huella: vi.fn(async () => 'f'.repeat(32)) } },
+      { provide: GpsService, useValue: op.gps ?? gpsSimulado() },
       { provide: MODO_GALERIA, useValue: op.galeria ?? '' },
       ...(op.galeriaFalsa ? [{ provide: CARGAR_GALERIA, useValue: async () => GaleriaFalsa }] : []),
       ...(op.testimonioFalso ? [{ provide: CARGAR_TESTIMONIO, useValue: async () => TestimonioFalso }] : []),
@@ -1109,6 +1124,50 @@ describe('ReportarComponent', () => {
       const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesionSimulada(null, true) } });
       await esperarPaso(fixture, 'error');
       expect(codigos(eventos)).toEqual(['SES-INI']);
+    });
+  });
+
+  describe('envío de clips y regresión de fotos (CA-vigilancia-envio-clips, T8)', () => {
+    it('al entrar en Vigilancia observa el GPS (contexto de envío); sin posición no hay envío', async () => {
+      const conGps = gpsSimulado({ lat: 6.24, lon: -75.58, precision_m: 12 });
+      const { fixture } = await montar({
+        sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) },
+        consentimientos: consentimientoSimulado({ aceptado: true, guardado: ACEPTADO }),
+        visorFalso: true,
+        vigilanciaFalsa: true,
+        gps: conGps,
+      });
+      await esperarPaso(fixture, 'captura');
+      porTestid(fixture, 'modo-vigilancia')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(conGps.iniciar).toHaveBeenCalled();
+      expect(conGps.detener).not.toHaveBeenCalled();
+      porTestid(fixture, 'modo-foto')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(conGps.detener).toHaveBeenCalled();
+    });
+
+    it('las fotos no se mutan ni se reclasifican al cambiar de modo', async () => {
+      const { fixture } = await montar({
+        sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) },
+        consentimientos: consentimientoSimulado({ aceptado: true, guardado: ACEPTADO }),
+        visorFalso: true,
+        vigilanciaFalsa: true,
+      });
+      await esperarPaso(fixture, 'captura');
+      visorFalso(fixture).disparo.emit(disparo(1));
+      await vi.waitFor(() => expect(interno(fixture).fotos()).toHaveLength(1));
+      const antes = interno(fixture).fotos()[0];
+      porTestid(fixture, 'modo-vigilancia')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      porTestid(fixture, 'modo-foto')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(interno(fixture).fotos()).toHaveLength(1);
+      expect(interno(fixture).fotos()[0]).toBe(antes);
     });
   });
 });

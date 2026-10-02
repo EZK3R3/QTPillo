@@ -17,8 +17,11 @@ import { construirPayload, type DatosRevision, type DisparoVisor, type FotoCaptu
 import { ReciboReporteComponent } from './recibo-reporte.component';
 import { RevisionReporteComponent } from './revision-reporte.component';
 import { SelectorModoCapturaComponent, type ModoCaptura } from './selector-modo-captura.component';
+import { ColaClipsService } from './vigilancia/cola-clips.service';
+import type { ContextoEnvioClip } from './vigilancia/envio-clip.component';
 import { VigilanciaComponent } from './vigilancia/vigilancia.component';
 import { ColaOfflineService } from './servicios/cola-offline.service';
+import { GpsService } from './servicios/gps.service';
 import {
   ConsentimientoService,
   ErrorConsentimiento,
@@ -113,7 +116,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
               La cámara solo trabaja con la app abierta en primer plano.
             </p>
             <p class="limites-vigilancia" data-testid="limites-vigilancia-resumen">15 min por sesión · 3 clips por sesión · 3 sesiones por día</p>
-            <qx-vigilancia />
+            <qx-vigilancia [contexto]="contextoEnvioClips()" />
           }
         }
         @case ('galeria') {
@@ -161,8 +164,11 @@ export class ReportarComponent {
   private readonly sesion = inject(SesionService);
   private readonly consentimientos = inject(ConsentimientoService);
   private readonly cola = inject(ColaOfflineService);
+  private readonly colaClips = inject(ColaClipsService);
+  private readonly gps = inject(GpsService);
   private readonly imagen = inject(ImagenService);
   private readonly huella = inject(HuellaService);
+  private readonly huellaDispositivo = signal('');
   private readonly modoGaleria = inject(MODO_GALERIA);
   private readonly cargarGaleria = inject(CARGAR_GALERIA);
   private readonly cargarTestimonio = inject(CARGAR_TESTIMONIO);
@@ -196,10 +202,19 @@ export class ReportarComponent {
     const fotos = this.fotos();
     return this.modoGaleria === 'demo' && fotos.length < this.limite() && (fotos.length === 0 || fotos[0]?.metadatos?.via === 'galeria');
   });
+  /**
+   * Contexto del envío de clips en modo Vigilancia: sesión, aviso vigente y posición del GPS. Sin posición no
+   * hay envío (el contrato exige `ubicacion`); la revisión queda solo local.
+   */
+  protected readonly contextoEnvioClips = computed<ContextoEnvioClip | null>(() => this.contextoEnvio('live'));
+  /** Contexto del envío del video de galería (Testimonio): mismo pipeline, `origen_captura = galeria`. */
+  protected readonly contextoEnvioGaleria = computed<ContextoEnvioClip | null>(() => this.contextoEnvio('galeria'));
 
   constructor() {
     this.medicion.registrar({ tipo: 'captura', paso: 'abrir' });
     this.cola.iniciar();
+    void this.huella.huella().then((h) => this.huellaDispositivo.set(h));
+    void this.colaClips.refrescar();
     void this.imagen.cargarLimites();
     void this.preparar();
     inject(DestroyRef).onDestroy(() => this.liberar(this.fotos()));
@@ -275,10 +290,36 @@ export class ReportarComponent {
       .catch(() => undefined);
   }
 
+  /** Contexto de envío del clip (Vigilancia `live` o galería `galeria`): sesión + aviso vigente + GPS. */
+  private contextoEnvio(origen: 'live' | 'galeria'): ContextoEnvioClip | null {
+    const consentimiento = this.consentimiento();
+    const uid = this.sesion.uid();
+    const pos = this.gps.posicion();
+    if (!consentimiento || !uid || !pos) return null;
+    return {
+      uid,
+      aviso_legal_id: consentimiento.aviso_legal_id,
+      consentimiento_hash: consentimiento.sha256,
+      fingerprint: this.huellaDispositivo(),
+      ubicacion: { lat: pos.lat, lon: pos.lon },
+      precision_m: pos.precision_m,
+      capturado_en: new Date().toISOString(),
+      origen_captura: origen,
+    };
+  }
+
+  /** Un video de galería se confirmó recibido como reporte: se anuncia sin prometer procesamiento. */
+  private alRecibirVideoGaleria(r: { readonly reporte_id: string; readonly numero_expediente?: string }): void {
+    this.anuncio.set(`Recibimos tu reporte${r.numero_expediente ? `. Número de expediente ${r.numero_expediente}` : ''}`);
+  }
+
   /** Cambia el modo visible sin tocar las fotos ya tomadas ni el consentimiento. */
   protected cambiarModo(modo: ModoCaptura): void {
     if (modo === this.modoCaptura()) return;
     this.modoCaptura.set(modo);
+    // El envío de clips exige ubicación: el GPS solo se observa mientras Vigilancia está activa.
+    if (modo === 'vigilancia') this.gps.iniciar();
+    else this.gps.detener();
     this.anuncio.set(modo === 'foto' ? 'Modo Foto activo' : 'Modo Vigilancia activo');
   }
 
@@ -336,8 +377,10 @@ export class ReportarComponent {
       if (this.paso() !== 'galeria') return;
       const ref = this.anclaGaleria().createComponent(tipo);
       ref.setInput('archivo', archivo);
+      ref.setInput('contexto', this.contextoEnvioGaleria());
       ref.instance.cancelar.subscribe(() => this.cerrarGaleria());
       ref.instance.elegirOtro.subscribe((nuevo) => ref.setInput('archivo', nuevo));
+      ref.instance.enviado.subscribe((r) => this.alRecibirVideoGaleria(r));
       this.testimonioRef = ref;
       this.cargaGaleria.set('lista');
     } catch {

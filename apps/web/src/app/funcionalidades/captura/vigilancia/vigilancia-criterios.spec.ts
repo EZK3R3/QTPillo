@@ -298,8 +298,11 @@ describe('vigilancia — criterios de aceptación del CA', () => {
     expect(sesion.aviso()).toBeTruthy();
   });
 
-  it('criterio 10 — ningún archivo de vigilancia contacta backend ni servicios remotos', () => {
-    const prohibidos = /SupabaseService|SesionService|ColaOfflineService|PUERTO_INGESTA|IngestaApi|IngestaRpc|PUERTO_MEDICION|HttpClient|XMLHttpRequest|sendBeacon|\bfetch\s*\(/;
+  it('criterio 10 — la vigilancia envía por la ingesta existente, nunca directo al proveedor ni con PII', () => {
+    // CA-vigilancia-envio-clips: la captura de Vigilancia SÍ envía por la ingesta existente (clip + fotogramas).
+    // Sigue prohibido contactar al proveedor de procesamiento desde la interfaz, la base directa, la medición de
+    // red o incluir datos personales ajenos al contrato.
+    const prohibidos = /SupabaseService|PUERTO_MEDICION|HttpClient|XMLHttpRequest|sendBeacon|\bfetch\s*\(|innti|gemini/i;
     const archivos = readdirSync(DIRECTORIO).filter((n) => n.endsWith('.ts') && !n.endsWith('.spec.ts'));
     for (const archivo of archivos) {
       expect(prohibidos.test(readFileSync(`${DIRECTORIO}/${archivo}`, 'utf8')), archivo).toBe(false);

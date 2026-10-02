@@ -45,7 +45,7 @@ describe('qx-testimonio-galeria', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revocarOriginal });
   });
 
-  it('video ≤ 30 s: preview con controls, placa de procedencia, duración y aviso de no-envío; ningún botón de reporte', async () => {
+  it('video ≤ 23 s: preview con controls, placa de procedencia, duración y aviso de no-envío; ningún botón de reporte', async () => {
     await montar(archivoVideo('video/mp4', 'mp4'), { duracionS: 12, reproducible: true });
     expect(document.activeElement?.id).toBe('titulo-testimonio');
     const video = q<HTMLVideoElement>('testimonio-video');
@@ -54,7 +54,7 @@ describe('qx-testimonio-galeria', () => {
     expect(video!.getAttribute('src')).toBe('blob:testimonio');
     expect(video!.getAttribute('aria-label')).toContain('12 segundos');
     expect(q('placa-testimonio')!.textContent).toContain('Testimonio · video existente de galería');
-    expect(q('duracion-testimonio')!.textContent).toContain('Duración 12 s (máximo 30 s)');
+    expect(q('duracion-testimonio')!.textContent).toContain('Duración 12 s (máximo 23 s)');
     expect(q('aviso-no-envio')!.textContent).toContain('Este video queda en tu dispositivo');
     expect(q('aviso-no-envio')!.textContent).toContain('Todavía no se envía como reporte');
     // Cero promesa de reporte: no hay botón de envío ni recibo.
@@ -66,13 +66,34 @@ describe('qx-testimonio-galeria', () => {
     expect(q<HTMLInputElement>('input-testimonio')!.accept).toBe('video/mp4,video/webm,video/quicktime');
   });
 
-  it('video > 30 s: rechazo con la duración real, sin recorte, con Elegir otro / Volver a la cámara', async () => {
+  it('video > 23 s: rechazo con la duración real, sin recorte, con Elegir otro / Volver a la cámara', async () => {
     await montar(archivoVideo('video/mp4', 'mp4'), { duracionS: 45, reproducible: true });
     expect(q('testimonio-video')).toBeNull();
-    expect(q('error-testimonio')!.textContent).toContain('dura 45 s y el máximo es 30 s. Elegí otro video.');
+    expect(q('error-testimonio')!.textContent).toContain('dura 45 s y el máximo es 23 s. Elegí otro video.');
     expect(q('error-testimonio')!.textContent).toContain('Código TES-DURACION');
     expect(q('btn-elegir-otro')).not.toBeNull();
     expect(q('btn-volver-camara')).not.toBeNull();
+  });
+
+  it('con contexto de envío ofrece «Enviar como reporte» y el aviso de momentos clave', async () => {
+    await montar(archivoVideo('video/mp4', 'mp4'), { duracionS: 12, reproducible: true });
+    fixture.componentRef.setInput('contexto', {
+      uid: '5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b',
+      aviso_legal_id: '0e2e0000-0000-4000-8000-0000000000a1',
+      consentimiento_hash: 'e'.repeat(64),
+      fingerprint: 'f'.repeat(32),
+      ubicacion: { lat: 6.24, lon: -75.58 },
+      precision_m: 12,
+      capturado_en: '2026-10-01T12:00:00Z',
+      origen_captura: 'galeria',
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(q('aviso-envio-testimonio')!.textContent).toContain('Se enviará 1 reporte con sus momentos clave');
+    expect(q('btn-enviar-testimonio')).not.toBeNull();
+    expect(q('btn-elegir-otro')).not.toBeNull();
+    expect(q('btn-volver-camara')).not.toBeNull();
+    expect(q('aviso-no-envio')).toBeNull();
   });
 
   it('video corrupto / no verificable: estado comprensible con reintentar o salir', async () => {

@@ -13,9 +13,12 @@ import { VigilanciaComponent } from './vigilancia.component';
 const DIRECTORIO = 'src/app/funcionalidades/captura/vigilancia';
 const CARRO: Deteccion = { bbox: [0.1, 0.4, 0.3, 0.3], clase: 'car', confianza: 0.87 };
 
-/** Símbolos de backend/ingesta que no pueden aparecer en el módulo de vigilancia (criterio 10 del CA). */
-const PROHIBIDOS =
-  /SupabaseService|SesionService|ColaOfflineService|PUERTO_INGESTA|IngestaApi|IngestaRpc|PUERTO_MEDICION|HttpClient|XMLHttpRequest|sendBeacon|\bfetch\s*\(/;
+/**
+ * Con CA-vigilancia-envio-clips la captura de Vigilancia SÍ envía por la ingesta existente (clip + fotogramas).
+ * Sigue prohibido: la base directa, la medición de red, las llamadas crudas y cualquier dato personal o
+ * contacto directo con el proveedor de procesamiento desde la interfaz (criterio 10 del CA).
+ */
+const PROHIBIDOS = /SupabaseService|PUERTO_MEDICION|HttpClient|XMLHttpRequest|sendBeacon|\bfetch\s*\(|innti|gemini/i;
 
 interface Dobles {
   camara: { estado: WritableSignal<EstadoCamara>; iniciar: Mock; detener: Mock };
@@ -105,7 +108,7 @@ async function montar(): Promise<Dobles> {
 }
 
 describe('privacidad de la vigilancia (criterio 10)', () => {
-  it('ningún archivo de vigilancia importa backend, ingesta, cola ni medición de red', () => {
+  it('ningún archivo de vigilancia contacta la base directa, el proveedor ni incluye PII', () => {
     const archivos = readdirSync(DIRECTORIO)
       .filter((nombre) => nombre.endsWith('.ts') && !nombre.endsWith('.spec.ts'))
       .sort();
