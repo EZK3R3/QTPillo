@@ -164,8 +164,30 @@ describe('P1 buffer', () => {
     expect(esFalloClip(resultado)).toBe(false);
     if (esFalloClip(resultado)) return;
     expect(resultado.blob.type).toBe(mime);
-    // 6 trozos de pre-roll + 4 de post, 100 bytes cada uno.
-    expect(resultado.blob.size).toBe(10 * 100);
+    // 6 trozos de pre-roll + 4 de post + el init de `pre-0` (ya evictado del anillo), 100 bytes cada uno.
+    expect(resultado.blob.size).toBe(11 * 100);
+  });
+
+  it('preserva el trozo de inicialización del contenedor aunque el anillo lo haya evictado', async () => {
+    vi.useFakeTimers();
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    // El primer dataavailable trae la cabecera; luego el anillo (7 trozos) lo descarta.
+    grabador.emitir(trozo(mime, 'INIT'));
+    for (let i = 0; i < 7; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    grabador.emitir(trozo(mime, 'post-0'));
+    vi.advanceTimersByTime(20_500);
+    const resultado = await promesa;
+    vi.useRealTimers();
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    const texto = await resultado.blob.text();
+    expect(texto.startsWith('INIT')).toBe(true);
+    // El init no cuenta para la duración: 6 de pre-roll + 1 posterior.
+    expect(resultado.duracionS).toBeCloseTo(3.5, 1);
   });
 
   it('elige el siguiente MIME de la lista cuando el preferido no está soportado', () => {
@@ -274,5 +296,55 @@ describe('GrabadorClipService', () => {
     expect(grabador.state).toBe('recording');
     servicio.detenerAnillo();
     expect(grabador.state).toBe('inactive');
+  });
+
+  it('cortarClip cierra antes del tope de 20 s y conserva el clip reproducible', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    for (let i = 0; i < 8; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    grabador.emitir(trozo(mime, 'post-0'));
+    vi.advanceTimersByTime(1000);
+    servicio.cortarClip();
+    vi.advanceTimersByTime(200);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    // Parcial corto: pre-roll (3 s) + 1 trozo posterior; muy por debajo del tope de 20 s.
+    expect(resultado.duracionS).toBeLessThan(6);
+  });
+
+  it('cortarClip sin clip en curso no corta el clip siguiente', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    servicio.cortarClip();
+    for (let i = 0; i < 8; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    for (let i = 0; i < 40; i += 1) grabador.emitir(trozo(mime, `post-${i}`));
+    vi.advanceTimersByTime(20_500);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    expect(resultado.duracionS).toBeGreaterThan(20);
+  });
+
+  it('detenerAnillo durante el clip descarta el parcial sin agregarlo', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    for (let i = 0; i < 8; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    vi.advanceTimersByTime(1000);
+    servicio.detenerAnillo();
+    vi.advanceTimersByTime(200);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(true);
+    if (!esFalloClip(resultado)) return;
+    expect(resultado.codigo).toBe('sin_stream');
   });
 });

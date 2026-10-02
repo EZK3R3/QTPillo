@@ -941,8 +941,9 @@ describe('ReportarComponent', () => {
       await fixture.whenStable();
       expect(porTestid(fixture, 'selector-modo')?.getAttribute('data-modo')).toBe('vigilancia');
       expect(raiz(fixture).querySelector('qx-vigilancia')).not.toBeNull();
-      expect(porTestid(fixture, 'aviso-primer-plano')?.textContent).toContain('primer plano');
-      expect(porTestid(fixture, 'limites-vigilancia-resumen')?.textContent).toContain('3 clips');
+      expect(porTestid(fixture, 'ayuda-vigilancia')).not.toBeNull();
+      expect(porTestid(fixture, 'aviso-primer-plano')).toBeNull();
+      expect(porTestid(fixture, 'limites-vigilancia-resumen')).toBeNull();
       expect(porTestid(fixture, 'btn-revisar')).toBeNull();
       expect(porTestid(fixture, 'btn-subir-galeria')).toBeNull();
 

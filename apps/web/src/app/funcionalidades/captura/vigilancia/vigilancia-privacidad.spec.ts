@@ -32,7 +32,7 @@ interface Dobles {
     finalizar: Mock;
     registrarClip: Mock;
   };
-  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock };
+  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock };
 }
 
 function dobles(): Dobles {
@@ -79,6 +79,7 @@ function dobles(): Dobles {
         return clip;
       }),
       detenerAnillo: vi.fn(),
+      cortarClip: vi.fn(),
     },
   };
 }
@@ -134,8 +135,6 @@ describe('privacidad de la vigilancia (criterio 10)', () => {
       await fixture.whenStable();
       q('zona-tap')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 100, clientY: 165 }));
       await fixture.whenStable();
-      q<HTMLButtonElement>('btn-disparar-clip')!.click();
-      await fixture.whenStable();
 
       expect(fetchEspia).not.toHaveBeenCalled();
       expect(beaconEspia).not.toHaveBeenCalled();
@@ -158,13 +157,11 @@ describe('privacidad de la vigilancia (criterio 10)', () => {
 
     q<HTMLButtonElement>('btn-iniciar-vigilancia')!.click();
     await fixture.whenStable();
-    // Dos capturas para acumular dos clips con sus Object URLs.
+    // Dos toques confirmados para acumular dos clips con sus Object URLs.
     for (let i = 0; i < 2; i += 1) {
       const zona = q<HTMLButtonElement>('zona-tap');
       if (zona) vi.spyOn(zona, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 300));
       q('zona-tap')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 100, clientY: 165 }));
-      await fixture.whenStable();
-      q<HTMLButtonElement>('btn-disparar-clip')!.click();
       await fixture.whenStable();
     }
 
