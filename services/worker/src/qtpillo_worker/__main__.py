@@ -55,7 +55,7 @@ from .adaptadores.inferencia.neurocnt_evaluador import (
 )
 from .adaptadores.inferencia.neurocnt_vlm import (
     CLAVE_MODELO_NEUROCNT_VLM,
-    PROMPT_VERSION_NEUROCNT_VLM,
+    PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS,
 )
 from .adaptadores.inferencia.ia_generada import (
     GobiernoIA,
@@ -214,13 +214,15 @@ def comprobar_neurocnt_listo(repositorio_neurocnt: Any, config_vlm: Any, config_
     `NEUROCNT_*_MODELO_ID`: la corrida compone la solicitud con el id de la base y el
     adaptador la rechaza si difiere del configurado (p. ej. UUID de otra base). El
     evaluador admite `PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS`: un worker desplegado
-    antes de que la base pase la identidad a v3 sigue listo y evalúa con v2, sin casos.
+    antes de que la base pase la identidad a v3 sigue listo y evalúa con v2, sin casos. La
+    percepción admite `PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS` con la misma regla: la identidad
+    visual v2 sigue lista y percibe con el texto v2 hasta que la base publique la v3.
     """
     if not callable(ejecutar_subtrabajo_neurocnt):
         return False
     fronteras = []
     if config_vlm.habilitado:
-        fronteras.append((CLAVE_MODELO_NEUROCNT_VLM, "vlm", (PROMPT_VERSION_NEUROCNT_VLM,),
+        fronteras.append((CLAVE_MODELO_NEUROCNT_VLM, "vlm", PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS,
                           config_vlm.modelo_id))
     if config_evaluador.habilitado:
         fronteras.append((CLAVE_MODELO_NEUROCNT_EVALUADOR, "llm",

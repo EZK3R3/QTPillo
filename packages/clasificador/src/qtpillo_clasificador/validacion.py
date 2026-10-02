@@ -167,6 +167,25 @@ def errores_soportes(hechos: Sequence[Mapping[str, Any]], *, evidencias: Iterabl
     return errores
 
 
+def errores_soporte_por_evidencia(hechos: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Un hecho visual lleva a lo sumo un soporte por evidencia (CR-5).
+
+    El soporte es la región de una imagen que respalda el hecho: si el hecho abarca varias zonas de
+    la misma imagen, el proveedor entrega una sola caja que las contiene. Dos soportes del mismo
+    hecho sobre la misma evidencia no tienen representación canónica (`hechos_evidencias` se
+    identifica por hecho y evidencia), así que la extracción se rechaza aquí, antes de persistir.
+    """
+    errores: list[str] = []
+    for posicion, hecho in enumerate(hechos):
+        vistas: set[str] = set()
+        for indice_soporte, soporte in enumerate(hecho.get("soportes") or []):
+            evidencia = str(soporte.get("evidencia_id")).lower()
+            if evidencia in vistas:
+                errores.append(f"hechos[{posicion}].soportes[{indice_soporte}].evidencia_repetida")
+            vistas.add(evidencia)
+    return errores
+
+
 def insumos_por_capacidad(
     caso: Mapping[str, Any],
     hechos_entregados: Sequence[Mapping[str, Any]],
@@ -356,6 +375,7 @@ __all__ = [
     "errores_cardinalidad",
     "errores_catalogo",
     "errores_coherencia_estado",
+    "errores_soporte_por_evidencia",
     "errores_soportes",
     "insuficiencia_relevante",
     "insumos_por_capacidad",

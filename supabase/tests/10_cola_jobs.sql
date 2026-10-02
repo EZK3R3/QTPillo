@@ -20,16 +20,16 @@ end
 $$;
 select * from no_plan();
 
--- ── Los nueve jobs, y ninguna cola externa ───────────────────────────────────
+-- ── Los diez jobs, y ninguna cola externa ────────────────────────────────────
 select hasnt_schema('pgmq', 'no hay esquema de mensajeria: la cola es public.analisis');
 select is((select count(*)::int from cron.job
             where jobname in ('retencion_diaria','retencion_reconciliar',
                               'analisis_recuperar_colgados','ping_actividad',
                               'estadisticas_publicas_refrescar','retencion_eventos_uso',
                               'storage_huerfanos_purgar','mcp_oauth_purgar',
-                              'auditoria_rechazos_purgar')), 9,
-  'los nueve jobs estan programados');
-select is((select count(*)::int from cron.job), 9, 'y no hay ningun otro');
+                              'auditoria_rechazos_purgar','neurocnt_recuperar_colgados')), 10,
+  'los diez jobs estan programados');
+select is((select count(*)::int from cron.job), 10, 'y no hay ningun otro');
 select is((select schedule from cron.job where jobname = 'retencion_diaria'), '15 3 * * *',
   'retencion_diaria a las 03:15');
 select is((select schedule from cron.job where jobname = 'retencion_reconciliar'), '*/10 * * * *',

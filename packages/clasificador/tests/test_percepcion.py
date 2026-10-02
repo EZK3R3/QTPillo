@@ -108,6 +108,33 @@ def test_evidencia_ajena(percepcion_falsa: d.PercepcionFalsa) -> None:
     assert "hechos[0].soportes[0].evidencia_ajena" in excinfo.value.detalle["errores"]
 
 
+def test_dos_soportes_del_mismo_hecho_en_la_misma_evidencia(percepcion_falsa: d.PercepcionFalsa) -> None:
+    """Forma que devolvió el gateway para «dos personas»: dos cajas del mismo hecho en una imagen.
+
+    `hechos_evidencias` se identifica por (hecho, evidencia): sin este rechazo la extracción llegaba
+    a la base y fallaba con una violación de clave única que el worker trataba como E/S.
+    """
+    percepcion_falsa.respuesta = d.hechos_visuales([d.hecho_visual(
+        "personas.cantidad", 2,
+        soportes=[d.soporte(bbox=[0.1, 0.4, 0.1, 0.3], descripcion="Persona de pie"),
+                  d.soporte(bbox=[0.5, 0.4, 0.1, 0.3], descripcion="Otra persona de pie")],
+    )])
+    with pytest.raises(HechosInvalidos) as excinfo:
+        extraer_hechos(solicitud(), proveedor=percepcion_falsa)
+    assert "hechos[0].soportes[1].evidencia_repetida" in excinfo.value.detalle["errores"]
+
+
+def test_un_soporte_por_evidencia_en_varias_evidencias_es_valido(percepcion_falsa: d.PercepcionFalsa) -> None:
+    percepcion_falsa.respuesta = d.hechos_visuales([d.hecho_visual(
+        soportes=[d.soporte(), d.soporte(evidencia_id=d.OTRO)],
+    )])
+    hechos = extraer_hechos(
+        solicitud(evidencias=[d.evidencia(), d.evidencia(evidencia_id=d.OTRO, orden=2)]),
+        proveedor=percepcion_falsa,
+    )
+    assert len(hechos["hechos"][0]["soportes"]) == 2
+
+
 @pytest.mark.parametrize("bbox", [[0.1, 0.1, 0.0, 0.2], [0.9, 0.1, 0.2, 0.1], [0.1, 0.9, 0.2, 0.2]])
 def test_caja_sin_area_o_fuera_de_bordes(percepcion_falsa: d.PercepcionFalsa, bbox: list[float]) -> None:
     percepcion_falsa.respuesta = d.hechos_visuales([d.hecho_visual(soportes=[d.soporte(bbox=bbox)])])

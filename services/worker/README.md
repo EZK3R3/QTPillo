@@ -20,11 +20,23 @@ todo entorno), UUID de modelo y `INNTI_DEV_API_KEY`; sin esa configuración fall
 cerrado. La respuesta se lee en
 streaming con tope de 256 KiB. Envía 1–20 derivadas
 en una llamada multimodal, valida la respuesta completa, reintenta solo fallos
-transitorios una vez y emite telemetría sin contenido sensible. El prompt
-vigente es `neurocnt-percepcion.v2`: un hecho indeterminado sin región
-localizable se representa con la región examinada completa `[0,0,1,1]` (nunca
-una caja de área cero). El smoke controlado es
-`NEUROCNT_VLM_SMOKE_LIVE=1 pnpm worker:neurocnt-vlm:smoke` y no mide exactitud.
+transitorios una vez y emite telemetría sin contenido sensible. El adaptador
+sabe enviar los prompts `neurocnt-percepcion.v2` y `neurocnt-percepcion.v3`
+(texto fijado por su SHA-256) y usa el que declara la identidad
+`neurocnt-vlm-innti-dev` de `modelos_ia`. En los dos, un hecho indeterminado sin
+región localizable se representa con la región examinada completa `[0,0,1,1]`
+(nunca una caja de área cero) y un hecho indeterminado con un valor escalar de
+relleno se normaliza a valor nulo (`valores_indeterminados_anulados` en el
+evento); el v3 además fija que los hechos describen solo
+el vehículo objetivo, que una clave `unico` aparece una vez, que cada hecho lleva
+como máximo un soporte por evidencia y que la descripción es corta y sin textos,
+placas ni cifras de la imagen. Un rechazo de la salida (`neurocnt_vlm_salida_invalida`)
+o del núcleo (`neurocnt_worker_extraccion_invalida`) emite en `neurocnt_evento`
+hasta cinco `motivos` con ruta y palabra clave del esquema, el nombre de la guarda
+de contenido o la forma del sobre, nunca valores ni texto del proveedor. El smoke controlado es
+`NEUROCNT_VLM_SMOKE_LIVE=1 pnpm worker:neurocnt-vlm:smoke` y no mide exactitud; prueba el
+prompt de la identidad publicada en `modelos_ia` (leída con `QTPILLO_DATABASE_URL`) o el fijado
+en `NEUROCNT_VLM_SMOKE_PROMPT_VERSION`, y sin ninguno de los dos falla cerrado.
 La posesión de trabajos, la persistencia por fases, la reanudación y el cierre
 transversal los ejecuta la operación durable descrita más abajo
 (`orquestacion/neurocnt.py`).

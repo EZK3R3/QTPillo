@@ -17,6 +17,8 @@ def _config_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NEUROCNT_VLM_BASE_URL", "https://litellm.quipux.com/v1")
     monkeypatch.setenv("NEUROCNT_VLM_MODELO_ID", "11111111-1111-4111-8111-111111111111")
     monkeypatch.setenv("INNTI_DEV_API_KEY", "smoke-test-key")
+    monkeypatch.setenv("NEUROCNT_VLM_SMOKE_PROMPT_VERSION", "neurocnt-percepcion.v3")
+    monkeypatch.delenv("QTPILLO_DATABASE_URL", raising=False)
 
 
 def _respuesta() -> httpx.Response:
@@ -85,6 +87,67 @@ def test_rechazo_del_nucleo_sale_2_con_codigo_y_etapa_propios(monkeypatch: pytes
     assert "data:" not in texto
     assert "smoke-test-key" not in texto
     assert "litellm.quipux.com" not in texto
+
+
+def test_salida_invalida_sale_2_con_motivos_sin_texto(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _config_env(monkeypatch)
+    transporte = httpx.MockTransport(lambda _request: httpx.Response(200, json={
+        "choices": [{"finish_reason": "stop", "message": {"content": "No puedo describir la imagen."}}]}))
+    original = cli.NeuroCNTVLMInntiDev
+    monkeypatch.setattr(cli, "NeuroCNTVLMInntiDev", lambda **kwargs: original(transporte=transporte, **kwargs))
+    assert cli.main() == 2
+    salida = json.loads(capsys.readouterr().out)
+    assert salida["codigo"] == "neurocnt_vlm_salida_invalida"
+    assert salida["motivos"] == ["contenido_no_json"]
+    assert "No puedo" not in json.dumps(salida)
+
+
+def test_catalogo_del_smoke_es_el_de_la_base() -> None:
+    """Con `personas.cantidad` múltiple el smoke no detectaría la cardinalidad que exige producción."""
+    assert {entrada["cardinalidad"] for entrada in cli._catalogo()} == {"unico"}
+
+
+def test_sin_version_fijada_ni_base_falla_cerrado_sin_abrir_red(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _config_env(monkeypatch)
+    monkeypatch.delenv("NEUROCNT_VLM_SMOKE_PROMPT_VERSION")
+    llamadas: list[httpx.Request] = []
+    transporte = httpx.MockTransport(lambda request: llamadas.append(request) or _respuesta())
+    original = cli.NeuroCNTVLMInntiDev
+    monkeypatch.setattr(cli, "NeuroCNTVLMInntiDev", lambda **kwargs: original(transporte=transporte, **kwargs))
+    assert cli.main() == 2
+    assert json.loads(capsys.readouterr().out)["codigo"] == "neurocnt_vlm_configuracion_invalida"
+    assert llamadas == []
+
+
+def test_usa_la_version_de_la_identidad_publicada(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Con la base, el smoke prueba el prompt que corre producción (hoy v2 hasta el lote 146)."""
+    _config_env(monkeypatch)
+    monkeypatch.delenv("NEUROCNT_VLM_SMOKE_PROMPT_VERSION")
+    monkeypatch.setenv("QTPILLO_DATABASE_URL", "postgresql://solo-lectura.invalid/db")
+    monkeypatch.setattr(cli, "_leer_identidad", lambda _url: {
+        "id": "11111111-1111-4111-8111-111111111111", "tipo": "vlm", "activo": True,
+        "prompt_version": "neurocnt-percepcion.v2"})
+    from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import PROMPTS_VISUALES
+
+    enviados: list[httpx.Request] = []
+    transporte = httpx.MockTransport(lambda request: enviados.append(request) or _respuesta())
+    original = cli.NeuroCNTVLMInntiDev
+    monkeypatch.setattr(cli, "NeuroCNTVLMInntiDev", lambda **kwargs: original(transporte=transporte, **kwargs))
+    assert cli.main() == 0
+    salida = json.loads(capsys.readouterr().out)
+    assert (salida["prompt_version"], salida["origen_prompt"]) == ("neurocnt-percepcion.v2", "modelos_ia")
+    assert json.loads(enviados[0].content)["messages"][0]["content"] == PROMPTS_VISUALES["neurocnt-percepcion.v2"]
+
+
+def test_identidad_publicada_de_otro_modelo_falla_cerrado(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _config_env(monkeypatch)
+    monkeypatch.delenv("NEUROCNT_VLM_SMOKE_PROMPT_VERSION")
+    monkeypatch.setenv("QTPILLO_DATABASE_URL", "postgresql://solo-lectura.invalid/db")
+    monkeypatch.setattr(cli, "_leer_identidad", lambda _url: {
+        "id": "99999999-9999-4999-8999-999999999999", "tipo": "vlm", "activo": True,
+        "prompt_version": "neurocnt-percepcion.v3"})
+    assert cli.main() == 2
+    assert json.loads(capsys.readouterr().out)["codigo"] == "neurocnt_vlm_configuracion_invalida"
 
 
 @pytest.mark.integracion

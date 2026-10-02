@@ -36,20 +36,30 @@ from qtpillo_worker.orquestacion.neurocnt import (
     procesar_ejecucion_neurocnt,
 )
 
-ANALISIS = "20000000-0000-4000-8000-000000000001"
-REPORTE = "20000000-0000-4000-8000-000000000002"
-EVIDENCIA = "20000000-0000-4000-8000-000000000003"
-FUENTE = "20000000-0000-4000-8000-000000000004"
-MODELO_VLM = "20000000-0000-4000-8000-000000000005"
-MODELO_EVALUADOR = "20000000-0000-4000-8000-000000000006"
-FRAGMENTO = "El articulo C.24 exige el uso del casco protector."
-FUENTE_DOMINIO = "normativa.pruebas.test"
-FUENTE_URL = f"https://{FUENTE_DOMINIO}/ley"
-CLAVE_VLM = "neurocnt-vlm-innti-dev"
-CLAVE_EVALUADOR = "neurocnt-evaluador-innti-dev"
-PROMPT_VLM = "neurocnt-percepcion.v2"
-PROMPT_EVALUADOR = "neurocnt-evaluacion.v2"
-
+from neurocnt_operacion_dobles import (  # noqa: E402
+    ANALISIS,
+    REPORTE,
+    EVIDENCIA,
+    FUENTE,
+    MODELO_VLM,
+    MODELO_EVALUADOR,
+    FRAGMENTO,
+    FUENTE_DOMINIO,
+    FUENTE_URL,
+    CLAVE_VLM,
+    CLAVE_EVALUADOR,
+    PROMPT_VLM,
+    PROMPT_EVALUADOR,
+    _VLM,
+    _Evaluador,
+    _Consulta,
+    _hechos_vlm,
+    _catalogo_visual,
+    _entorno,
+    _correr,
+    _evaluador_candidata,
+    _evaluador_con_candidata,
+)
 
 # ---------------------------------------------------------------------------
 # 1. Configuración fail-closed
@@ -478,205 +488,6 @@ def test_memoria_intentos_agotados_cierran_definitivo() -> None:
 # ---------------------------------------------------------------------------
 # 4. Operación durable con dobles
 # ---------------------------------------------------------------------------
-class _VLM:
-    def __init__(self, *, salida: dict[str, Any] | None = None,
-                 error: BaseException | None = None, habilitado: bool = True) -> None:
-        self.configuracion = SimpleNamespace(habilitado=habilitado)
-        self._salida = salida
-        self._error = error
-        self.llamadas = 0
-
-    def observar(self, solicitud: dict[str, Any]) -> dict[str, Any]:
-        self.llamadas += 1
-        if self._error is not None:
-            raise self._error
-        assert self._salida is not None
-        return dict(self._salida)
-
-
-class _Evaluador:
-    def __init__(self, *, salida: dict[str, Any] | None = None,
-                 error: BaseException | None = None, habilitado: bool = True,
-                 funcion: Any = None) -> None:
-        self.configuracion = SimpleNamespace(habilitado=habilitado)
-        self._salida = salida
-        self._error = error
-        self._funcion = funcion
-        self.llamadas = 0
-
-    def evaluar(self, solicitud: dict[str, Any]) -> dict[str, Any]:
-        self.llamadas += 1
-        if self._error is not None:
-            raise self._error
-        if self._funcion is not None:
-            return self._funcion(solicitud)
-        assert self._salida is not None
-        return dict(self._salida)
-
-
-class _Consulta:
-    def __init__(self, repositorio: RepositorioNeuroCNTMemoria, *, estado: str = "completada",
-                 error: BaseException | None = None) -> None:
-        self._repositorio = repositorio
-        self._estado = estado
-        self._error = error
-        self.llamadas = 0
-
-    def consultar(self, solicitud: dict[str, Any]) -> dict[str, Any]:
-        self.llamadas += 1
-        if self._error is not None:
-            raise self._error
-        resultados = []
-        if self._estado == "completada":
-            import hashlib
-            resultados = [{
-                "orden": 1, "url_final": f"{FUENTE_URL}/casco", "titulo": "Norma",
-                "referencia_detectada": "Ley 769/2002", "fragmento_snapshot": FRAGMENTO,
-                "hash_fragmento": hashlib.sha256(FRAGMENTO.encode()).hexdigest(),
-                "recuperado_en": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                "puntaje_recuperacion": 0.9,
-            }]
-        consulta_id = self._repositorio.sembrar_consulta(
-            ejecucion_id=str(solicitud["ejecucion_id"]),
-            fuente_id=str(solicitud["fuente_id"]), estado=self._estado,
-            resultados=resultados,
-        )
-        return {
-            "schema_version": "neurocnt_resultado_consulta_normativa.v1",
-            "consultas": [{"consulta_id": consulta_id,
-                           "fuente_id": str(solicitud["fuente_id"]),
-                           "estado": self._estado, "resultados": resultados}],
-        }
-
-
-def _hechos_vlm(evidencia_id: str) -> dict[str, Any]:
-    soporte = {"evidencia_id": evidencia_id, "bbox": [0.1, 0.1, 0.2, 0.2],
-               "descripcion": "region"}
-    return {
-        "schema_version": "neurocnt_hechos_visuales.v1",
-        "hechos": [
-            {"clave": "conductor.casco", "catalogo_version": 1, "valor": "ausente",
-             "indeterminado": False, "confianza": 0.9, "soportes": [dict(soporte)]},
-            {"clave": "vehiculo.tipo", "catalogo_version": 1, "valor": "motocicleta",
-             "indeterminado": False, "confianza": 0.8, "soportes": [dict(soporte)]},
-            {"clave": "vehiculo.posicion", "catalogo_version": 1, "valor": "calzada",
-             "indeterminado": False, "confianza": 0.8, "soportes": [dict(soporte)]},
-            {"clave": "calzada.bloqueada", "catalogo_version": 1, "valor": False,
-             "indeterminado": False, "confianza": 0.7, "soportes": [dict(soporte)]},
-        ],
-    }
-
-
-def _catalogo_visual() -> list[dict[str, Any]]:
-    return [
-        {"clave": "conductor.casco", "version": 1, "tipo_valor": "texto",
-         "valores_permitidos": ["presente", "ausente"], "cardinalidad": "unico",
-         "requiere_soporte_visual": True},
-        {"clave": "vehiculo.tipo", "version": 1, "tipo_valor": "texto",
-         "valores_permitidos": ["motocicleta", "automovil", "camion", "bus",
-                                "bicicleta", "otro"],
-         "cardinalidad": "unico", "requiere_soporte_visual": True},
-        {"clave": "vehiculo.posicion", "version": 1, "tipo_valor": "texto",
-         "valores_permitidos": ["calzada", "anden", "cicloruta", "zona_prohibida", "otro"],
-         "cardinalidad": "unico", "requiere_soporte_visual": True},
-        {"clave": "calzada.bloqueada", "version": 1, "tipo_valor": "booleano",
-         "valores_permitidos": [True, False], "cardinalidad": "unico",
-         "requiere_soporte_visual": True},
-        {"clave": "personas.cantidad", "version": 1, "tipo_valor": "numero",
-         "valores_permitidos": None, "cardinalidad": "unico",
-         "requiere_soporte_visual": True},
-    ]
-
-
-def _entorno(**opciones: Any) -> dict[str, Any]:
-    """Repositorio sembrado, dobles y configuración para un ciclo de la operación."""
-    repo = RepositorioNeuroCNTMemoria()
-    repo.sembrar_modelo(CLAVE_VLM, tipo="vlm", prompt_version=PROMPT_VLM)
-    repo.sembrar_modelo(CLAVE_EVALUADOR, tipo="llm", prompt_version=PROMPT_EVALUADOR)
-    repo.sembrar_catalogo_percepcion(_catalogo_visual())
-    if opciones.get("catalogo", True):
-        repo.sembrar_catalogo_habilitado([{"codigo": "C.24", "literal": None},
-                                          {"codigo": "C.24", "literal": "e"}])
-    if opciones.get("fuentes", True):
-        repo.sembrar_fuentes([{
-            "id": FUENTE, "dominio": FUENTE_DOMINIO, "url_base": FUENTE_URL,
-            "activa": True, "verificada": True, "simulada": True,
-            "jurisdiccion": None, "referencia_oficial": "Referencia",
-        }])
-    if opciones.get("evidencia", True):
-        repo.sembrar_evidencias([{
-            "evidencia_id": EVIDENCIA, "reporte_id": REPORTE, "tipo": "redactada",
-            "orden": 1, "mime": "image/jpeg", "bytes": 500, "ancho_px": 100, "alto_px": 100,
-            "bucket": "evidencias-derivadas", "ruta_storage": "ruta/redactada.jpg",
-            "transformacion_version": "redaccion-egoblur-gen2", "purgado_en": None,
-            "integridad_verificada_en": "2026-09-23T00:00:00Z", "modelo_id": MODELO_VLM,
-        }])
-    repo.sembrar_vehiculo({
-        "vehiculo_id": "20000000-0000-4000-8000-000000000007", "tipo": "motocicleta",
-        "placa_confianza": 0.9, "digito_restriccion": 4,
-    })
-    repo.sembrar_contexto({
-        "disponible": True, "ciudad_id": "11001",
-        "fecha_hora_local": "2026-09-23T10:00:00.000000-05:00",
-    })
-    repo.registrar(
-        analisis_id=ANALISIS, reporte_id=REPORTE,
-        idempotency_key=CLAVE_IDEMPOTENCIA.format(analisis_id=ANALISIS, version=1),
-        max_intentos=opciones.get("max_intentos", 3),
-    )
-    vlm = opciones.get("vlm") or _VLM(salida=_hechos_vlm(EVIDENCIA))
-    evaluador = opciones.get("evaluador") or _Evaluador()
-    consulta = opciones.get("consulta")
-    if consulta is None:
-        consulta = _Consulta(repo, estado=opciones.get("consulta_estado", "completada"),
-                             error=opciones.get("consulta_error"))
-    deps = construir_dependencias_neurocnt(
-        repositorio=repo, vlm=vlm, evaluador=evaluador,
-        consulta_proveedor=lambda _token: consulta,
-        worker_id="worker-prueba", intervalo_latido_s=0,
-    )
-    return {
-        "repo": repo, "vlm": vlm, "evaluador": evaluador, "consulta": consulta,
-        "deps": deps, "eventos": [],
-        "config": ConfiguracionNeuroCNT(
-            habilitado_consulta=opciones.get("habilitado_consulta", True),
-            incluir_simuladas=True, max_intentos=opciones.get("max_intentos", 3)),
-    }
-
-
-def _correr(entorno: dict[str, Any]) -> ResultadoOperacion:
-    return procesar_ejecucion_neurocnt(
-        entorno["deps"], config=entorno["config"], observador=entorno["eventos"].append)
-
-
-def _evaluador_candidata() -> _Evaluador:
-    return _Evaluador()
-
-
-def _evaluador_con_candidata(solicitud: dict[str, Any]) -> dict[str, Any]:
-    hechos = list((solicitud.get("caso") or {}).get("hechos") or [])
-    consultas = list(solicitud.get("consultas") or [])
-    determinados = [hecho for hecho in hechos if not hecho.get("indeterminado")]
-    soportes = [
-        {"consulta_id": consulta["consulta_id"], "resultado_orden": resultado["orden"]}
-        for consulta in consultas for resultado in (consulta.get("resultados") or [])
-    ]
-    if not determinados or not soportes:
-        return {"schema_version": "neurocnt_resultado_normativo.v1",
-                "estado": "datos_insuficientes", "candidatas": [], "omisiones": []}
-    return {
-        "schema_version": "neurocnt_resultado_normativo.v1",
-        "estado": "con_candidatas",
-        "candidatas": [{
-            "codigo": "C.24", "literal": "e", "confianza": 0.8,
-            "hechos_ids": [determinados[0]["hecho_id"]],
-            "soportes_normativos": [soportes[0]],
-            "explicacion": "La conducta coincide con la fuente citada.",
-            "incertidumbres": [],
-        }],
-        "omisiones": [],
-    }
-
 
 def test_operacion_cola_vacia() -> None:
     repo = RepositorioNeuroCNTMemoria()
@@ -825,6 +636,286 @@ def test_operacion_identidad_de_modelo_invalida() -> None:
     assert resultado.accion == "fallida_definitiva"
     assert resultado.codigo == "neurocnt_worker_vlm_identidad_invalida"
     assert entorno["vlm"].llamadas == 0
+
+
+class _VLMQueRegistra(_VLM):
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.solicitudes: list[dict[str, Any]] = []
+
+    def observar(self, solicitud: dict[str, Any]) -> dict[str, Any]:
+        self.solicitudes.append(dict(solicitud))
+        return super().observar(solicitud)
+
+
+@pytest.mark.parametrize("version", ["neurocnt-percepcion.v2", "neurocnt-percepcion.v3"])
+def test_operacion_percibe_con_la_version_que_declara_la_identidad(version: str) -> None:
+    """La base decide el prompt: con la identidad v2 (lote 77) se sigue percibiendo con v2."""
+    vlm = _VLMQueRegistra(salida=_hechos_vlm(EVIDENCIA))
+    entorno = _entorno(vlm=vlm, evaluador=_Evaluador(funcion=_evaluador_con_candidata))
+    entorno["repo"].modelos[CLAVE_VLM]["prompt_version"] = version
+    resultado = _correr(entorno)
+    assert resultado.accion == "completada"
+    assert vlm.solicitudes[0]["prompt_version"] == version
+
+
+def test_operacion_identidad_visual_con_prompt_desconocido() -> None:
+    entorno = _entorno()
+    entorno["repo"].modelos[CLAVE_VLM]["prompt_version"] = "neurocnt-percepcion.v9"
+    resultado = _correr(entorno)
+    assert resultado.codigo == "neurocnt_worker_vlm_identidad_invalida"
+    assert entorno["vlm"].llamadas == 0
+
+
+def test_operacion_extraccion_invalida_emite_motivos_del_nucleo() -> None:
+    from qtpillo_clasificador import HechosInvalidos
+
+    motivos = ("hechos.clave[vehiculo.tipo].cardinalidad_unica_repetida",
+               "hechos.clave[vehiculo.posicion].cardinalidad_unica_repetida")
+    entorno = _entorno(vlm=_VLM(error=HechosInvalidos(detalle={"errores": motivos})))
+    resultado = _correr(entorno)
+    assert resultado.codigo == "neurocnt_worker_extraccion_invalida"
+    evento = next(e for e in entorno["eventos"] if e.get("etapa") == "visual")
+    assert evento["motivos"] == list(motivos)
+
+
+def test_operacion_salida_invalida_del_vlm_emite_sus_motivos() -> None:
+    from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import ErrorNeuroCNTVLM
+
+    error = ErrorNeuroCNTVLM("neurocnt_vlm_salida_invalida", "validacion", False,
+                             ("esquema $/hechos/0/soportes/0/descripcion: no cumple 'maxLength'",))
+    entorno = _entorno(vlm=_VLM(error=error))
+    resultado = _correr(entorno)
+    assert resultado.accion == "fallida_definitiva"
+    assert resultado.codigo == "neurocnt_vlm_salida_invalida"
+    evento = next(e for e in entorno["eventos"] if e.get("etapa") == "visual")
+    assert evento["motivos"] == list(error.motivos)
+    assert next(iter(entorno["repo"].extracciones.values()))["estado"] == "fallida"
+
+
+class _CierreConSalidaRechazado:
+    """Repositorio cuyo cierre con salida falla como en la base y cuyo cierre `fallida` funciona.
+
+    Es la secuencia de producción del 2026-09-28/29: la extracción válida no se pudo confirmar
+    (`hechos_evidencias` rechazó la fila), la transacción se deshizo y la llamada seguía en_proceso.
+    """
+
+    def __init__(self, base: RepositorioNeuroCNTMemoria, error: BaseException, metodo: str) -> None:
+        self._base = base
+        self._error = error
+        self._metodo = metodo
+
+    def __getattr__(self, nombre: str) -> Any:
+        return getattr(self._base, nombre)
+
+    def cerrar_extraccion(self, **kwargs: Any) -> None:
+        if self._metodo == "cerrar_extraccion" and kwargs.get("estado") == "valida":
+            raise self._error
+        return self._base.cerrar_extraccion(**kwargs)
+
+    def cerrar_evaluacion(self, **kwargs: Any) -> list[str]:
+        if self._metodo == "cerrar_evaluacion" and kwargs.get("estado") != "fallida":
+            raise self._error
+        return self._base.cerrar_evaluacion(**kwargs)
+
+
+def _violacion_unica_traducida() -> ErrorClasificado:
+    """El error tal como lo entrega el repositorio Postgres ante la `UniqueViolation` real de psycopg."""
+    from psycopg.errors import UniqueViolation
+
+    crudo = UniqueViolation('duplicate key value violates unique constraint "hechos_evidencias_pkey"')
+    repo, _ = _repo(filas=[("uuid-hecho",)], error=None)
+    repo._connect = lambda _url: _ConexionFalsa(error=crudo)  # type: ignore[attr-defined]
+    return _capturar(ErrorClasificado, lambda: repo.cerrar_extraccion(  # type: ignore[return-value]
+        extraccion_id=str(uuid4()), token=str(uuid4()), estado="valida",
+        respuesta_canonica={"schema_version": "neurocnt_hechos_visuales.v1", "hechos": []}))
+
+
+class _ConexionCommitFalla(_ConexionFalsa):
+    """Las sentencias pasan; el COMMIT dispara la guarda diferida, como en PostgreSQL."""
+
+    def __init__(self, error: BaseException) -> None:
+        super().__init__(filas=[("uuid-hecho",)])
+        self._error_commit = error
+
+    def commit(self) -> None:
+        raise self._error_commit
+
+
+def _cerrar_con_commit_fallido(error: BaseException) -> tuple[Any, _ConexionCommitFalla]:
+    conexion = _ConexionCommitFalla(error)
+    repo = RepositorioNeuroCNTPostgres("postgres://test", connect=lambda _url: conexion)
+    capturado = _capturar(ErrorClasificado, lambda: repo.cerrar_extraccion(
+        extraccion_id=str(uuid4()), token=str(uuid4()), estado="valida",
+        respuesta_canonica={"schema_version": "neurocnt_hechos_visuales.v1", "hechos": []},
+        evidencias=[(EVIDENCIA, 1)]))
+    return capturado, conexion
+
+
+def test_guarda_diferida_en_el_commit_es_rechazo_determinista_con_su_codigo() -> None:
+    """`neurocnt_validar_cierre` es un constraint trigger diferido: falla en el COMMIT con P0001."""
+    from psycopg.errors import RaiseException
+
+    error, conexion = _cerrar_con_commit_fallido(RaiseException("neurocnt_snapshot_soportes"))
+    assert error.codigo == "neurocnt_snapshot_soportes"
+    assert error.reintentable is False
+    assert conexion.rollbacks == 1
+
+
+def test_restriccion_diferida_en_el_commit_es_persistencia_rechazada() -> None:
+    from psycopg.errors import UniqueViolation
+
+    error, _ = _cerrar_con_commit_fallido(UniqueViolation("duplicate key value"))
+    assert error.codigo == "neurocnt_worker_persistencia_rechazada"
+    assert error.reintentable is False
+
+
+def test_violacion_de_integridad_al_cerrar_es_rechazo_determinista() -> None:
+    error = _violacion_unica_traducida()
+    assert error.codigo == "neurocnt_worker_persistencia_rechazada"
+    assert error.reintentable is False
+    assert "hechos_evidencias" not in repr(error)
+
+
+def test_violacion_de_integridad_fuera_de_un_cierre_sigue_la_politica_comun() -> None:
+    crudo = RuntimeError("duplicate key")
+    crudo.sqlstate = "23505"  # type: ignore[attr-defined]
+    repo, _ = _repo(error=crudo)
+    error = _capturar(ErrorClasificado, lambda: repo.latir(str(uuid4()), str(uuid4())))
+    assert error.codigo == "postgres_io"
+
+
+def test_operacion_cierre_valido_rechazado_no_deja_la_ejecucion_en_proceso() -> None:
+    entorno = _entorno()
+    base = entorno["repo"]
+    entorno["deps"]["repositorio"] = _CierreConSalidaRechazado(
+        base, _violacion_unica_traducida(), "cerrar_extraccion")
+    resultado = _correr(entorno)
+    assert resultado.accion == "fallida_definitiva"
+    assert resultado.codigo == "neurocnt_worker_persistencia_rechazada"
+    ejecucion = base.ejecuciones[resultado.ejecucion_id]
+    assert ejecucion["estado"] == "fallida_definitiva"
+    assert ejecucion["error_codigo"] == "neurocnt_worker_persistencia_rechazada"
+    assert next(iter(base.extracciones.values()))["estado"] == "fallida"
+    assert entorno["consulta"].llamadas == 0 and entorno["evaluador"].llamadas == 0
+    evento = next(e for e in entorno["eventos"] if e.get("etapa") == "visual")
+    assert evento["cierre"] == "persistencia"
+
+
+def test_operacion_cierre_valido_con_fallo_transitorio_se_retoma_sin_esperar_el_lease() -> None:
+    entorno = _entorno(evaluador=_Evaluador(funcion=_evaluador_con_candidata))
+    base = entorno["repo"]
+    entorno["deps"]["repositorio"] = _CierreConSalidaRechazado(
+        base, ErrorClasificado("postgres_io", "persistencia", True), "cerrar_extraccion")
+    primera = _correr(entorno)
+    assert primera.accion == "fallida_reintentable"
+    assert base.ejecuciones[primera.ejecucion_id]["estado"] == "fallida_reintentable"
+    entorno["deps"]["repositorio"] = base
+    segunda = _correr(entorno)
+    assert segunda.accion == "completada"
+    assert segunda.ejecucion_id == primera.ejecucion_id
+    assert [x["estado"] for x in base.extracciones.values()] == ["fallida", "valida"]
+
+
+class _RepoConFallos:
+    """Repositorio en memoria que falla en los cierres indicados por (método, estado)."""
+
+    def __init__(self, base: RepositorioNeuroCNTMemoria, fallos: dict[tuple[str, str], BaseException],
+                 *, finalizar: BaseException | None = None) -> None:
+        self._base = base
+        self._fallos = fallos
+        self._finalizar = finalizar
+
+    def __getattr__(self, nombre: str) -> Any:
+        return getattr(self._base, nombre)
+
+    def cerrar_extraccion(self, **kwargs: Any) -> None:
+        error = self._fallos.get(("cerrar_extraccion", kwargs.get("estado")))
+        if error is not None:
+            raise error
+        return self._base.cerrar_extraccion(**kwargs)
+
+    def finalizar(self, *args: Any, **kwargs: Any) -> None:
+        if self._finalizar is not None:
+            raise self._finalizar
+        return self._base.finalizar(*args, **kwargs)
+
+
+def test_operacion_doble_fallo_de_cierre_informa_sin_finalizar_y_no_un_estado_terminal() -> None:
+    """Falla el cierre `valida` y también el respaldo `fallida`: la ejecución sigue en_proceso."""
+    entorno = _entorno()
+    base = entorno["repo"]
+    caida = ErrorClasificado("postgres_io", "persistencia", True)
+    entorno["deps"]["repositorio"] = _RepoConFallos(
+        base, {("cerrar_extraccion", "valida"): caida, ("cerrar_extraccion", "fallida"): caida})
+    resultado = _correr(entorno)
+    assert resultado.accion == "sin_finalizar"
+    assert resultado.codigo == "neurocnt_worker_sin_finalizar"
+    assert base.ejecuciones[resultado.ejecucion_id]["estado"] == "en_proceso"
+    assert next(iter(base.extracciones.values()))["estado"] == "en_proceso"
+    cierre = [e for e in entorno["eventos"] if e.get("etapa") == "cierre"][-1]
+    assert cierre["estado"] == "sin_finalizar"
+    assert cierre["codigo"] == "neurocnt_llamadas_pendientes"
+    assert cierre["causa"] == "postgres_io"
+    assert cierre["ejecucion_id"] == resultado.ejecucion_id
+
+
+def test_hook_sin_finalizar_reintenta_el_analisis() -> None:
+    acciones: list[tuple[str, str]] = []
+    deps = _deps_corrida(
+        lambda _t, _p: _resultado("sin_finalizar", "neurocnt_worker_sin_finalizar"), acciones)
+    decision = procesar_corrida(deps)
+    assert decision.accion == "reintentar_analisis"
+    assert acciones == [("reintentar", "neurocnt_worker_sin_finalizar")]
+
+
+def test_operacion_cierre_invalida_rechazado_usa_el_respaldo_fallida() -> None:
+    from qtpillo_clasificador import HechosInvalidos
+
+    entorno = _entorno(vlm=_VLM(error=HechosInvalidos(detalle={"errores": ("x",)})))
+    base = entorno["repo"]
+    entorno["deps"]["repositorio"] = _RepoConFallos(base, {
+        ("cerrar_extraccion", "invalida"): ErrorClasificado("neurocnt_snapshot_hecho", "persistencia", False)})
+    resultado = _correr(entorno)
+    assert resultado.accion == "fallida_definitiva"
+    assert resultado.codigo == "neurocnt_worker_extraccion_invalida"
+    assert next(iter(base.extracciones.values()))["estado"] == "fallida"
+    assert base.ejecuciones[resultado.ejecucion_id]["estado"] == "fallida_definitiva"
+
+
+def test_operacion_cierre_fallida_rechazado_informa_sin_finalizar() -> None:
+    from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import ErrorNeuroCNTVLM
+
+    entorno = _entorno(vlm=_VLM(error=ErrorNeuroCNTVLM("neurocnt_vlm_salida_invalida", "validacion")))
+    base = entorno["repo"]
+    entorno["deps"]["repositorio"] = _RepoConFallos(base, {
+        ("cerrar_extraccion", "fallida"): ErrorClasificado("postgres_io", "persistencia", True)})
+    resultado = _correr(entorno)
+    assert resultado.accion == "sin_finalizar"
+    assert base.ejecuciones[resultado.ejecucion_id]["estado"] == "en_proceso"
+
+
+def test_operacion_finalizar_completada_fallido_no_se_informa_como_terminal() -> None:
+    entorno = _entorno(evaluador=_Evaluador(funcion=_evaluador_con_candidata))
+    base = entorno["repo"]
+    entorno["deps"]["repositorio"] = _RepoConFallos(
+        base, {}, finalizar=ErrorClasificado("postgres_io", "persistencia", True))
+    resultado = _correr(entorno)
+    assert resultado.accion == "sin_finalizar"
+    assert base.ejecuciones[resultado.ejecucion_id]["estado"] == "en_proceso"
+
+
+def test_operacion_cierre_de_evaluacion_rechazado_no_deja_la_ejecucion_en_proceso() -> None:
+    entorno = _entorno(evaluador=_Evaluador(funcion=_evaluador_con_candidata))
+    base = entorno["repo"]
+    entorno["deps"]["repositorio"] = _CierreConSalidaRechazado(
+        base, ErrorClasificado("neurocnt_worker_persistencia_rechazada", "persistencia", False),
+        "cerrar_evaluacion")
+    resultado = _correr(entorno)
+    assert resultado.accion == "fallida_definitiva"
+    assert base.ejecuciones[resultado.ejecucion_id]["estado"] == "fallida_definitiva"
+    assert [e["estado"] for e in base.evaluaciones.values()] == ["fallida"]
+    assert base.clasificaciones == []
 
 
 # ---------------------------------------------------------------------------

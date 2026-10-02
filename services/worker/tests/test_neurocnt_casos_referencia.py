@@ -41,7 +41,7 @@ from qtpillo_worker.orquestacion.neurocnt import (
     CASOS_VERSION_SIN_APARTADO,
 )
 
-from test_neurocnt_operacion import (  # noqa: E402
+from neurocnt_operacion_dobles import (  # noqa: E402
     ANALISIS,
     CLAVE_EVALUADOR,
     REPORTE,
@@ -460,11 +460,12 @@ class _CursorIdentidad:
 
 def _repositorio_identidades(prompt_evaluador: str):
     import qtpillo_worker.__main__ as entrypoint
+    from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import PROMPT_VERSION_NEUROCNT_VLM
 
     filas = {
         entrypoint.CLAVE_MODELO_NEUROCNT_VLM: {
             "id": MODELO_VLM_BASE, "clave": entrypoint.CLAVE_MODELO_NEUROCNT_VLM, "tipo": "vlm",
-            "prompt_version": entrypoint.PROMPT_VERSION_NEUROCNT_VLM, "activo": True},
+            "prompt_version": PROMPT_VERSION_NEUROCNT_VLM, "activo": True},
         entrypoint.CLAVE_MODELO_NEUROCNT_EVALUADOR: {
             "id": MODELO_EVALUADOR_BASE, "clave": entrypoint.CLAVE_MODELO_NEUROCNT_EVALUADOR, "tipo": "llm",
             "prompt_version": prompt_evaluador, "activo": True},

@@ -1,12 +1,16 @@
--- QTPillo · test 55 · identidad VLM NeuroCNT (CA-neurocnt-vlm)
+-- QTPillo · test 55 · identidad VLM NeuroCNT (CA-neurocnt-vlm) · valida lotes 77 y 146
+-- La identidad neurocnt-vlm-innti-dev declara el prompt neurocnt-percepcion.v3 con los
+-- parámetros visuales exactos; reaplicar la guardia del lote 146 es no-op y una definición
+-- divergente aborta con P0001 neurocnt_vlm_identidad_incompatible; abrir una extracción con el
+-- prompt v2 contra la identidad v3 se rechaza (neurocnt_modelo_invalido) y con v3 se admite.
 -- Incluye la comprobación de la convención de la región examinada completa [0,0,1,1]
 -- sobre el CHECK posicional de la bbox (neurocnt_visual_salida_bbox_positiva).
 begin;
-select plan(28);
+grant qtpillo_worker to postgres;
+select plan(30);
 
--- Reproduce the idempotent assertion of migration 77 inside the test transaction.
--- This makes both the no-op and the divergent-collision contract executable by
--- pgTAP, without creating a production helper function.
+-- Reproduce la guardia idempotente del lote 146 dentro de la transacción de prueba: el no-op y
+-- la colisión divergente quedan ejecutables por pgTAP sin una función auxiliar de producción.
 create or replace function pg_temp.aplicar_identidad_vlm() returns void
 language plpgsql as $f$
 declare
@@ -16,7 +20,7 @@ begin
     (clave, nombre, proveedor, tipo, version, prompt_version, licencia, parametros, activo)
   values
     ('neurocnt-vlm-innti-dev', 'Percepción visual NeuroCNT (innti-dev)', 'innti', 'vlm',
-     'innti-dev+prompt:neurocnt-percepcion.v2', 'neurocnt-percepcion.v2', 'comercial', v_parametros, true)
+     'innti-dev+prompt:neurocnt-percepcion.v3', 'neurocnt-percepcion.v3', 'comercial', v_parametros, true)
   on conflict (clave) do nothing;
 
   if not exists (
@@ -25,8 +29,8 @@ begin
        and nombre = 'Percepción visual NeuroCNT (innti-dev)'
        and proveedor = 'innti'
        and tipo = 'vlm'
-       and version = 'innti-dev+prompt:neurocnt-percepcion.v2'
-       and prompt_version = 'neurocnt-percepcion.v2'
+       and version = 'innti-dev+prompt:neurocnt-percepcion.v3'
+       and prompt_version = 'neurocnt-percepcion.v3'
        and licencia = 'comercial'
        and parametros = v_parametros
        and activo = true
@@ -42,10 +46,10 @@ select is((select tipo::text from public.modelos_ia where clave = 'neurocnt-vlm-
           'la identidad visual es de tipo VLM');
 select is((select proveedor from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'innti',
           'el proveedor es innti');
-select is((select version from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'innti-dev+prompt:neurocnt-percepcion.v2',
-          'la revisión del modelo y prompt es exacta');
-select is((select prompt_version from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'neurocnt-percepcion.v2',
-          'la versión del prompt es exacta');
+select is((select version from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'innti-dev+prompt:neurocnt-percepcion.v3',
+          'la revisión del modelo y prompt es exacta: v3');
+select is((select prompt_version from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'neurocnt-percepcion.v3',
+          'la versión del prompt es exacta: v3');
 select ok((select activo from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'),
           'la identidad visual queda activa');
 select is((select licencia from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'comercial',
@@ -88,10 +92,14 @@ select lives_ok('select pg_temp.aplicar_identidad_vlm()',
 select lives_ok('select pg_temp.aplicar_identidad_vlm()',
                 'reaplicar una segunda vez sigue siendo un no-op');
 
+-- La identidad ya está referenciada por extracciones: la divergencia de prueba se escribe con el
+-- trigger de inmutabilidad deshabilitado, como lo hace la migración.
 savepoint identidad_vlm_colision;
+alter table public.modelos_ia disable trigger trg_modelo_publicado_inmutable;
 update public.modelos_ia
    set parametros = parametros || '{"temperature":0.1}'::jsonb
  where clave = 'neurocnt-vlm-innti-dev';
+alter table public.modelos_ia enable trigger trg_modelo_publicado_inmutable;
 select throws_ok('select pg_temp.aplicar_identidad_vlm()', 'P0001',
                  'neurocnt_vlm_identidad_incompatible',
                  'una colisión divergente aborta con el error estable');
@@ -99,6 +107,41 @@ rollback to savepoint identidad_vlm_colision;
 select is((select parametros from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'),
           '{"uso":"neurocnt_percepcion_visual","servicio":"innti-dev","openai_compatible":true,"schema_salida":"neurocnt_hechos_visuales.v1","catalogo_version":1,"temperature":0,"min_evidencias":1,"max_evidencias":20,"timeout_s":60,"max_intentos":2,"transporte":"derivadas_minimizadas"}'::jsonb,
           'el rollback del conflicto restaura la identidad exacta');
+
+-- La guarda de llamada (lote 28) contra la identidad v3: abrir una extracción exige su prompt.
+insert into auth.users(instance_id,id,aud,role,email,created_at,updated_at) values
+('00000000-0000-0000-0000-000000000000','55000000-0000-4000-8000-000000000001','authenticated','authenticated','autor@t55.test',now(),now());
+insert into public.reportes(id,autor_id,ubicacion,aviso_legal_id,consentimiento_hash)
+ select '55000000-0000-4000-8000-000000000010','55000000-0000-4000-8000-000000000001',
+        extensions.st_setsrid(extensions.st_makepoint(-75.58,6.24),4326)::extensions.geography,a.id,a.sha256
+   from public.avisos_legales a where a.vigente_hasta is null;
+insert into public.analisis(id,reporte_id) values ('55000000-0000-4000-8000-000000000030','55000000-0000-4000-8000-000000000010');
+update public.analisis a
+   set estado='en_proceso',
+       pipeline_version=(select c.valor->>'version' from antifraude.perfiles_ejecucion p
+                           join public.configuraciones c on c.id=p.configuracion_pipeline_id
+                          where p.id=a.perfil_ejecucion_id)
+ where a.id='55000000-0000-4000-8000-000000000030';
+create temporary table e55 as
+ select public.registrar_neurocnt('55000000-0000-4000-8000-000000000030','55000000-0000-4000-8000-000000000010',
+          (select pipeline_version from public.analisis where id='55000000-0000-4000-8000-000000000030'),'t55') as id;
+select count(*) from public.tomar_neurocnt_de('w55', (select id from e55));
+select set_config('qtpillo.neurocnt_token', (select token::text from public.neurocnt_ejecuciones where id=(select id from e55)), true);
+create function pg_temp.abrir_extraccion55(p_id uuid, p_prompt text) returns void language sql as $f$
+  insert into public.extracciones_visuales(id,ejecucion_id,modelo_id,prompt_version,schema_version,entrada_canonica)
+  select p_id, (select id from e55), m.id, p_prompt, 'neurocnt_hechos_visuales.v1',
+         jsonb_build_object('schema_version','neurocnt_solicitud_visual.v1','extraccion_id',p_id,'modelo_id',m.id,
+           'prompt_version',p_prompt,'schema_salida','neurocnt_hechos_visuales.v1','catalogo_version',1,
+           'evidencias',jsonb_build_array(jsonb_build_object('evidencia_id','55000000-0000-4000-8000-000000000021','orden',1,
+             'transformacion_version','redaccion.v1','mime_type','image/jpeg','bytes',500,'longitud_px',100,'altura_px',100)),
+           'catalogo',(select jsonb_agg(to_jsonb(h)-'activo') from public.hechos_catalogo h
+                        where h.clave='conductor.casco' and h.version=1))
+    from public.modelos_ia m where m.clave = 'neurocnt-vlm-innti-dev';
+$f$;
+select throws_ok($$select pg_temp.abrir_extraccion55('55000000-0000-4000-8000-000000000060', 'neurocnt-percepcion.v2')$$,
+  'P0001', 'neurocnt_modelo_invalido', 'una extracción con el prompt v2 contra la identidad v3 se rechaza');
+select lives_ok($$select pg_temp.abrir_extraccion55('55000000-0000-4000-8000-000000000061', 'neurocnt-percepcion.v3')$$,
+  'una extracción con el prompt v3 se admite');
 
 -- Convención de la región examinada completa sobre el CHECK posicional de la bbox.
 -- Se usa jsonb_path_exists directo (mismo patrón que el test 33) para que corra igual en el arnés y en Supabase.

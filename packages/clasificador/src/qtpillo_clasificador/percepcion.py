@@ -12,7 +12,12 @@ from typing import Any
 
 from qtpillo_clasificador.contratos import ContratoInvalido, HechosInvalidos, validar_contrato
 from qtpillo_clasificador.puertos import ProveedorPercepcion
-from qtpillo_clasificador.validacion import errores_cardinalidad, errores_catalogo, errores_soportes
+from qtpillo_clasificador.validacion import (
+    errores_cardinalidad,
+    errores_catalogo,
+    errores_soporte_por_evidencia,
+    errores_soportes,
+)
 from qtpillo_clasificador.video_temporal import errores_manifiesto_video, validar_salida_video
 
 
@@ -41,7 +46,10 @@ def componer_solicitud_visual(
 
 
 def extraer_hechos(solicitud: Mapping[str, Any], *, proveedor: ProveedorPercepcion) -> dict[str, Any]:
-    """Invoca al proveedor visual y valida estructura, catálogo, cardinalidad y soportes sin normalizar."""
+    """Invoca al proveedor visual y valida estructura, catálogo, cardinalidad y soportes sin normalizar.
+
+    Un soporte por evidencia y por hecho: la extracción que no cumple se rechaza antes de persistir.
+    """
     crudo = proveedor.observar(solicitud)
     if not isinstance(crudo, Mapping):
         raise HechosInvalidos(detalle={"errores": ("respuesta_no_mapeable",)})
@@ -58,6 +66,7 @@ def extraer_hechos(solicitud: Mapping[str, Any], *, proveedor: ProveedorPercepci
     errores.extend(errores_catalogo(hechos, catalogo=catalogo))
     errores.extend(errores_cardinalidad(hechos, catalogo=catalogo))
     errores.extend(errores_soportes(hechos, evidencias=evidencias))
+    errores.extend(errores_soporte_por_evidencia(hechos))
     if errores:
         raise HechosInvalidos(detalle={"errores": tuple(errores)})
     return payload

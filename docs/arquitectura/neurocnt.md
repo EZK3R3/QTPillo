@@ -24,8 +24,19 @@ NeuroCNT es el nombre de la capacidad. Mantiene el paquete `qtpillo_clasificador
 El worker ya dispone de `NeuroCNTVLMInntiDev`, una implementación concreta de
 `ProveedorPercepcion` que permanece separada de la orquestación durable. La
 identidad `neurocnt-vlm-innti-dev` (`tipo=vlm`, revisión
-`innti-dev+prompt:neurocnt-percepcion.v2`, prompt `neurocnt-percepcion.v2`,
-catálogo 1) es distinta de la fila shadow `innti-dev`. La configuración es
+`innti-dev+prompt:<prompt_version>`, catálogo 1) es distinta de la fila shadow
+`innti-dev` y decide con qué prompt se percibe: la versión vigente es la que
+publica `modelos_ia`, `neurocnt-percepcion.v3` (lote 146). El adaptador sabe
+enviar `neurocnt-percepcion.v2` y `neurocnt-percepcion.v3`, cada texto fijado
+por su SHA-256; una identidad con otra versión no abre red y el evento la deja
+sin versión ni revisión atribuidas. El v3 fija que los hechos describen solo el
+vehículo objetivo (el protagonista de la escena), que una clave de cardinalidad
+`unico` aparece una sola vez aunque se vean varios vehículos o se entreguen
+varias imágenes, que cada hecho lleva como máximo un soporte por evidencia (una
+caja que contiene las zonas del hecho) y que la descripción es una frase de
+hasta 160 caracteres sin letreros, textos, placas ni cifras de la imagen.
+Publicar otra versión es una migración de la identidad, como la del evaluador.
+La configuración es
 fail-closed y solo habilita esta frontera visual. El modelo `innti-dev` se
 consume en el gateway OpenAI-compatible de Quipux (LiteLLM,
 `https://litellm.quipux.com/v1`): `litellm.quipux.com` es el único host al que
@@ -34,17 +45,39 @@ antes de enviarla.
 
 Antes de red, el adaptador valida el manifiesto completo, resuelve todas las
 derivadas declaradas (1–20), coteja bytes, MIME y dimensiones y construye un
-único request multimodal. La salida se parsea, normaliza únicamente bbox pixel
-explícita y, para un hecho indeterminado sin región localizable, reemplaza la
-caja degenerada por la **región examinada completa** `[0,0,1,1]`; esa
-normalización solo alcanza hechos indeterminados con una caja de 4 números
-finitos en `[0,1]` sin área, y nunca relaja un hecho determinado, una caja fuera
-de bordes, una coordenada fuera de `[0,1]` ni una lista de soportes vacía. Luego
-pasa por el esquema publicado y por `extraer_hechos`; una respuesta
-parcial o inválida se rechaza íntegramente. Timeout, transporte y HTTP 408/425/
-429/5xx admiten como máximo un segundo intento con la misma traza. El callback
-de observabilidad expone solo versiones, latencias, conteos, trazas y usage
-numérico saneado.
+único request multimodal. La salida se parsea y se normaliza en tres puntos y
+solo en ellos: la bbox pixel explícita pasa a normalizada; en un hecho
+indeterminado sin región localizable la caja degenerada se reemplaza por la
+**región examinada completa** `[0,0,1,1]` (solo cajas de 4 números finitos en
+`[0,1]` sin área); y un hecho con `indeterminado=true` y un valor escalar de
+relleno lleva valor nulo, contado en el evento como
+`valores_indeterminados_anulados`. Ninguna normalización vuelve determinado un
+hecho ni relaja un hecho determinado, una caja fuera de bordes, una coordenada
+fuera de `[0,1]`, un valor objeto o lista ni una lista de soportes vacía. Luego
+pasa por el esquema publicado y por `extraer_hechos`, que exige además un
+soporte por evidencia y por hecho (`hechos_evidencias` se identifica por hecho y
+evidencia); una respuesta parcial o inválida se rechaza íntegramente. Timeout,
+transporte y HTTP 408/425/429/5xx admiten como máximo un segundo intento con la
+misma traza. El callback de observabilidad expone solo versiones, latencias,
+conteos, trazas y usage numérico saneado; un rechazo añade hasta cinco
+`motivos`: la forma del sobre (`contenido_no_json`, `contenido_truncado`,
+`contenido_con_cerco_markdown`…), la ruta y palabra clave del esquema o el
+nombre de la guarda de contenido y la ruta de la descripción, nunca un valor ni
+texto del proveedor. La operación durable emite los mismos motivos para un
+rechazo del núcleo. `neurocnt_ejecuciones.error_detalle` es nulo por contrato,
+así que el diagnóstico vive en el evento.
+
+Si la base rechaza el cierre de una llamada (la transacción se deshace, también
+cuando la guarda diferida `neurocnt_validar_cierre` falla en el COMMIT), la
+operación la cierra como `fallida` en otra transacción antes de finalizar la
+ejecución; el cierre `invalida` de una extracción rechazada tiene el mismo
+respaldo. Una violación de integridad (SQLSTATE 23) en un cierre con salida se
+registra como `neurocnt_worker_persistencia_rechazada` y una guarda de cierre con
+su propio código, las dos sin reintento. Si también falla el respaldo, la llamada
+sigue abierta, `finalizar` la ve pendiente y la operación informa
+`sin_finalizar` (`neurocnt_worker_sin_finalizar`, con la ejecución en el log):
+nunca un estado terminal que la base no registró. La corrida reintenta el
+análisis y la recuperación por lease vencido del lote 147 cierra esa ejecución.
 
 El smoke `worker:neurocnt-vlm:smoke` es opt-in, usa una imagen sintética en
 memoria y acredita interoperabilidad mínima, no precisión. Un rechazo semántico
@@ -221,9 +254,13 @@ repositorio en `adaptadores/persistencia/neurocnt.py` y su CLI en
   puede repetir la llamada: se registra como invocación nueva con su consumo.
 - **Omisiones de proceso.** `frontera_deshabilitada`,
   `sin_derivadas_procesables`, `hecho_ausente`, `sin_vehiculo`,
-  `sin_digito_restriccion`, `sin_contexto` (núcleo), `sin_fuentes_habilitadas`,
-  `sin_soporte_normativo` y `sin_catalogo_habilitado`, en orden
-  `CLAVES_CAPACIDADES` y sin duplicados. La lista de lo no juzgado por el
+  `sin_digito_restriccion`, `sin_contexto`, `vehiculo_contradictorio` (núcleo),
+  `sin_fuentes_habilitadas`, `sin_soporte_normativo` y `sin_catalogo_habilitado`,
+  en orden `CLAVES_CAPACIDADES` y sin duplicados. `vehiculo_contradictorio` omite
+  las cuatro capacidades visuales cuando un `vehiculo.tipo` determinado contradice
+  el tipo del vehículo del caso en la distinción moto frente a no moto (un lado
+  `otro`, ausente o indeterminado no cuenta): esos hechos describen otro vehículo
+  y no producen candidatas. La lista de lo no juzgado por el
   evaluador permanece en `respuesta_canonica` y nunca se copia a la del proceso.
 - **Cierre.** `completada ⇔ 0 omitidas` (con evaluación `con_candidatas` o
   `sin_coincidencias`); `completada_con_omisiones ⇔ ≥1`. La operación no escribe
@@ -306,14 +343,20 @@ La idempotencia identifica el trabajo y sus pasos lógicos. El worker asigna un 
 | Operación de persistencia | Contrato |
 |---|---|
 | `registrar_neurocnt` | Análisis en proceso, reporte y pipeline fijados; clave idempotente, versión y presupuesto de intentos |
-| `tomar_neurocnt_de` | Reclama una ejecución concreta por id con `SKIP LOCKED`, rota token e incrementa intento; recupera su posesión vencida; cero filas si no es tomable. La usa la corrida PixelGuard |
+| `tomar_neurocnt_de` | Reclama una ejecución concreta por id con `SKIP LOCKED`, rota token e incrementa intento; recupera su posesión vencida cerrando las llamadas del intento perdido con `neurocnt_cerrar_llamadas_abiertas`; cero filas si no es tomable. La usa la corrida PixelGuard |
 | `tomar_neurocnt` | Reclama el trabajo tomable más antiguo de la cola; lo usa la recuperación operativa del CLI `neurocnt_corrida_cli` |
+| `neurocnt_cerrar_llamadas_abiertas` | Cierra como `fallida` las llamadas abiertas de un intento perdido con las filas que su cierre exige, tomadas de su `entrada_canonica`: `extraccion_evidencias` de la extracción, `evaluacion_hechos` y `evaluacion_consultas` de la evaluación; la consulta queda con `lease_expirado`. Sin EXECUTE para ningún rol: la llaman las dos tomas y la recuperación con la posesión ya tomada |
+| `recuperar_neurocnt_colgados` | Job `neurocnt_recuperar_colgados` de `pg_cron`, cada 5 minutos: cierra las ejecuciones con el lease vencido y los subtrabajos vivos de un análisis que ya no puede retomarlos |
 | `latido_neurocnt` | Renueva la posesión del token vigente antes de vencer los diez minutos |
 | Escritura de fase | `SET LOCAL qtpillo.neurocnt_token` dentro de la transacción; IDs de paso estables; cierre junto a hijos |
 | `finalizar_neurocnt` | Estado terminal del intento, motivo de error u omisiones explícitas; construye respuesta desde las filas persistidas |
 | `completar_analisis` | Cierre transversal existente; los subtrabajos registrados deben haber terminado satisfactoriamente |
 
 El presupuesto predeterminado es tres intentos y admite entre uno y diez. No hay broker externo. El runtime controla la espera y el presupuesto de proveedores entre intentos; el lease es una protección de posesión, no una política de backoff de red.
+
+**Recuperación.** El worker abre cada llamada antes de la red y escribe sus filas hijas al cerrarla, en la misma transacción que la salida; una llamada abierta no tiene `extraccion_evidencias` ni `evaluacion_hechos`. Un worker que muere a mitad de una llamada (un redespliegue, por ejemplo) deja la ejecución `en_proceso` con esa llamada abierta hasta que vence su lease de 10 minutos. Desde entonces la cierran la toma siguiente (`tomar_neurocnt_de` de la corrida que la retoma) o el job `neurocnt_recuperar_colgados`, lo que ocurra antes, con `neurocnt_cerrar_llamadas_abiertas`: la llamada queda `fallida` con las filas que su entrada declara, que es lo que el cierre diferido exige. El job deja la ejecución en `fallida_reintentable` con `neurocnt_lease_expirado` si le quedan intentos y su análisis está `pendiente` o `en_proceso` con consumidor `worker`, y en `fallida_definitiva` con el mismo código si no; un subtrabajo `pendiente` o `fallida_reintentable` cuyo análisis ya no puede retomarlo (cerrado, o reservado para el simulador, que no ejecuta NeuroCNT) pasa a `fallida_definitiva` con `neurocnt_analisis_cerrado`, de modo que no queda trabajo vivo sin dueño. Cada cambio de estado deja `neurocnt_estado` en la custodia.
+
+Mientras el lease sigue vivo, la corrida que retoma el análisis no puede tomar su subtrabajo y lo cierra con `reintentar_analisis(…, 'neurocnt_ejecucion_no_tomada', …)`. La base espera entonces al vencimiento del lease (más 30 s) en vez del backoff de 120 s y 240 s, que es más corto que el lease, y el primer `neurocnt_ejecucion_no_tomada` de una racha no consume el intento del análisis (la custodia lo registra como `analisis_reintentado` con `resultado: pospuesto`); uno seguido sí lo consume, así que una posesión que nunca vence agota el análisis como cualquier otro fallo ([modelo-datos.md](modelo-datos.md) §7.2).
 
 Estado vigente: el worker implementa este flujo como operación durable (registro
 idempotente, reclamo con token y lease, tres fases reanudables, omisiones de
@@ -390,7 +433,7 @@ Todas las tablas NeuroCNT viven en `public`; referencian `reportes`, `analisis`,
 - Hecho determinado: exactamente un `valor_texto`, `valor_numero` o `valor_booleano`, del tipo y dominio de su catálogo. Indeterminado: todos nulos.
 - Confianza perceptiva en 0..1; no expresa confianza jurídica.
 - Cardinalidad única se verifica por extracción/clave; hechos múltiples conservan orden e identidad.
-- Soporte visual pertenece a una imagen de la extracción y al reporte. Caja `x,y,ancho,alto` normalizada, con tamaño positivo y sin exceder bordes. Un hecho indeterminado sin región localizable usa la región examinada completa `[0,0,1,1]`; una caja de área cero nunca es válida.
+- Soporte visual pertenece a una imagen de la extracción y al reporte; un hecho tiene a lo sumo un soporte por imagen. Caja `x,y,ancho,alto` normalizada, con tamaño positivo y sin exceder bordes. Un hecho indeterminado sin región localizable usa la región examinada completa `[0,0,1,1]`; una caja de área cero nunca es válida.
 - Extracción válida sin hechos es un resultado posible; entrada queda registrada. Extracción inválida/fallida no produce hechos normalizados.
 
 ### Invariantes normativas

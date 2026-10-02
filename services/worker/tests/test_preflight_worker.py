@@ -16,6 +16,7 @@ from contextlib import contextmanager, redirect_stdout
 from unittest import mock
 
 import qtpillo_worker.__main__ as entrypoint
+from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import PROMPT_VERSION_NEUROCNT_VLM
 from qtpillo_worker.adaptadores.inferencia.neuralmask_disponibilidad import (
     NeuralMaskNoDisponible,
     comprobar_neuralmask,
@@ -257,7 +258,7 @@ class TestNeuroCNTReadiness(unittest.TestCase):
         identidades = {
             entrypoint.CLAVE_MODELO_NEUROCNT_VLM: {
                 "id": uuid.UUID(self._VLM), "activo": True, "tipo": "vlm",
-                "prompt_version": entrypoint.PROMPT_VERSION_NEUROCNT_VLM},
+                "prompt_version": PROMPT_VERSION_NEUROCNT_VLM},
             entrypoint.CLAVE_MODELO_NEUROCNT_EVALUADOR: {
                 "id": uuid.UUID(self._EVALUADOR), "activo": True, "tipo": "llm",
                 "prompt_version": entrypoint.PROMPT_VERSION_NEUROCNT_EVALUADOR},

@@ -325,7 +325,7 @@ select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_lega
           'el aviso vigente cita la Ley 1581 de 2012');
 
 -- ── Jobs y claves ───────────────────────────────────────────────────────────
-select is((select count(*)::int from cron.job), 9, 'nueve jobs, sin duplicados tras reaplicar');
+select is((select count(*)::int from cron.job), 10, 'diez jobs, sin duplicados tras reaplicar');
 select is((select count(*)::int
              from public.claves_firma k
             where not exists (select 1

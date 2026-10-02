@@ -6203,6 +6203,10 @@ export type Database = {
         Returns: string
       }
       neurocnt_casos_referencia_vigente: { Args: never; Returns: Json }
+      neurocnt_cerrar_llamadas_abiertas: {
+        Args: { p_ejecucion_id: string }
+        Returns: undefined
+      }
       neurocnt_es_anonimizacion: {
         Args: { p_anterior: Json; p_nuevo: Json; p_tabla: string }
         Returns: boolean
@@ -6337,6 +6341,7 @@ export type Database = {
         Args: { p_silencio?: string }
         Returns: number
       }
+      recuperar_neurocnt_colgados: { Args: never; Returns: number }
       registrar_acceso_evidencia: {
         Args: { p_evidencia_id: string; p_motivo?: string }
         Returns: {

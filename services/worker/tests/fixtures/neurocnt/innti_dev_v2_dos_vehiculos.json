@@ -1,0 +1,29 @@
+{
+ "descripcion": "Respuesta del gateway LiteLLM de Quipux (modelo innti-dev) al adaptador NeuroCNTVLMInntiDev, capturada el 2026-10-02 con una imagen SINTETICA generada con PIL (calle dibujada: carro rojo, bicicleta o moto azul con conductor sin casco), 1920x1080 JPEG. Sin datos personales. El contenido y finish_reason son verbatim; solo se sustituyo el evidencia_id aleatorio por uno fijo. Del sobre se conservan las claves observadas (provider_specific_fields va vacio: el adaptador no lo lee).",
+ "prompt_version": "neurocnt-percepcion.v2",
+ "evidencia": {
+  "evidencia_id": "5e1d0c4a-0000-4000-8000-000000000001",
+  "mime_type": "image/jpeg",
+  "longitud_px": 1920,
+  "altura_px": 1080
+ },
+ "sobre": {
+  "model": "innti-dev",
+  "choices": [
+   {
+    "index": 0,
+    "finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"hechos\":[{\"clave\":\"conductor.casco\",\"valor\":\"ausente\",\"indeterminado\":false,\"soportes\":[{\"evidencia_id\":\"5e1d0c4a-0000-4000-8000-000000000001\",\"bbox\":[0.585,0.555,0.075,0.115],\"descripcion\":\"Conductor de la bicicleta sin casco visible; se observa cabeza con cabello y rostro sin elemento de protección.\"}],\"confianza\":0.9,\"catalogo_version\":1},{\"clave\":\"vehiculo.tipo\",\"valor\":\"automovil\",\"indeterminado\":false,\"soportes\":[{\"evidencia_id\":\"5e1d0c4a-0000-4000-8000-000000000001\",\"bbox\":[0.060,0.380,0.470,0.260],\"descripcion\":\"Vehículo rojo de cuatro ruedas con cabina y caja trasera, característico de un automóvil.\"}],\"confianza\":0.95,\"catalogo_version\":1},{\"clave\":\"vehiculo.tipo\",\"valor\":\"bicicleta\",\"indeterminado\":false,\"soportes\":[{\"evidencia_id\":\"5e1d0c4a-0000-4000-8000-000000000001\",\"bbox\":[0.560,0.620,0.220,0.180],\"descripcion\":\"Vehículo de dos ruedas con cuadro azul y ruedas negras, conducido por una persona.\"}],\"confianza\":0.9,\"catalogo_version\":1},{\"clave\":\"vehiculo.posicion\",\"valor\":\"calzada\",\"indeterminado\":false,\"soportes\":[{\"evidencia_id\":\"5e1d0c4a-0000-4000-8000-000000000001\",\"bbox\":[0.060,0.380,0.470,0.260],\"descripcion\":\"Automóvil rojo ubicado sobre la superficie gris de la vía, junto a la línea blanca de carril.\"}],\"confianza\":0.9,\"catalogo_version\":1},{\"clave\":\"vehiculo.posicion\",\"valor\":\"calzada\",\"indeterminado\":false,\"soportes\":[{\"evidencia_id\":\"5e1d0c4a-0000-4000-8000-000000000001\",\"bbox\":[0.560,0.620,0.220,0.180],\"descripcion\":\"Bicicleta ubicada sobre la superficie gris de la vía, entre las líneas discontinuas de carril.\"}],\"confianza\":0.9,\"catalogo_version\":1},{\"clave\":\"calzada.bloqueada\",\"valor\":false,\"indeterminado\":false,\"soportes\":[{\"evidencia_id\":\"5e1d0c4a-0000-4000-8000-000000000001\",\"bbox\":[0.000,0.500,1.000,0.500],\"descripcion\":\"La vía se observa despejada; los vehículos están en movimiento sobre la calzada sin obstrucciones.\"}],\"confianza\":0.85,\"catalogo_version\":1},{\"clave\":\"personas.cantidad\",\"valor\":1,\"indeterminado\":false,\"soportes\":[{\"evidencia_id\":\"5e1d0c4a-0000-4000-8000-000000000001\",\"bbox\":[0.585,0.555,0.075,0.115],\"descripcion\":\"Se observa una persona conduciendo la bicicleta; no se distingue conductor dentro del automóvil.\"}],\"confianza\":0.8,\"catalogo_version\":1}]\n, \"schema_version\": \"neurocnt_hechos_visuales.v1\"}",
+     "provider_specific_fields": {}
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 989,
+   "completion_tokens": 785,
+   "total_tokens": 1774
+  }
+ }
+}

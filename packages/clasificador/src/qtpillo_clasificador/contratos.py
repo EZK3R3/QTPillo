@@ -80,7 +80,13 @@ MOTIVOS: tuple[str, ...] = (
     "sin_vehiculo",
     "sin_digito_restriccion",
     "sin_contexto",
+    "vehiculo_contradictorio",
 )
+
+#: Motivo de omisión de las capacidades visuales cuando la percepción contradice al vehículo del caso.
+VEHICULO_CONTRADICTORIO = "vehiculo_contradictorio"
+#: Capacidades que dependen de los hechos visuales del vehículo objetivo.
+_CAPACIDADES_VISUALES: tuple[str, ...] = ("hechos_visuales", "casco", "estacionamiento", "bloqueo_calzada")
 
 #: Versión de la tabla de prerrequisitos por capacidad (Q5).
 VERSION_REGLAS = "capacidades.v1"
@@ -355,6 +361,25 @@ def _existe_hecho(hechos: Sequence[Mapping[str, Any]], clave: str) -> bool:
     return any(hecho.get("clave") == clave for hecho in hechos)
 
 
+def tipo_visual_contradice(hechos: Sequence[Mapping[str, Any]], vehiculo: Mapping[str, Any] | None) -> bool:
+    """`True` si un `vehiculo.tipo` determinado contradice claramente el tipo del vehículo del caso.
+
+    Solo la distinción conservadora moto frente a no moto: un lado `otro`, un tipo ausente o un hecho
+    indeterminado nunca cuentan como contradicción, y dos tipos distintos que no son moto tampoco.
+    """
+    tipo_caso = vehiculo.get("tipo") if isinstance(vehiculo, Mapping) else None
+    if not isinstance(tipo_caso, str) or tipo_caso in ("", "otro"):
+        return False
+    caso_es_moto = tipo_caso == "motocicleta"
+    for hecho in hechos:
+        valor = hecho.get("valor")
+        if (hecho.get("clave") == "vehiculo.tipo" and hecho.get("indeterminado") is False
+                and isinstance(valor, str) and valor not in ("", "otro")
+                and (valor == "motocicleta") != caso_es_moto):
+            return True
+    return False
+
+
 def particionar_capacidades(
     *,
     hechos: Sequence[Mapping[str, Any]],
@@ -362,15 +387,23 @@ def particionar_capacidades(
     vehiculo: Mapping[str, Any] | None,
     derivadas_procesables: bool,
 ) -> tuple[tuple[str, ...], tuple[dict[str, str], ...]]:
-    """Aplica las reglas `capacidades.v1` (Q5): cada capacidad evaluable u omitida con motivo cerrado."""
+    """Aplica las reglas `capacidades.v1` (Q5): cada capacidad evaluable u omitida con motivo cerrado.
+
+    Si la percepción ve una moto donde el caso tiene otro vehículo (o al revés), los hechos visuales no
+    describen el vehículo objetivo: las capacidades visuales se omiten con `vehiculo_contradictorio`
+    y no producen candidatas. El resto de las reglas no cambia.
+    """
     evaluables: list[str] = []
     omitidas: list[dict[str, str]] = []
+    contradictorio = tipo_visual_contradice(hechos, vehiculo)
 
     def omitir(capacidad: str, motivo: str) -> None:
         omitidas.append({"capacidad": capacidad, "motivo": motivo})
 
     for capacidad in CLAVES_CAPACIDADES:
-        if capacidad == "hechos_visuales":
+        if contradictorio and capacidad in _CAPACIDADES_VISUALES:
+            omitir(capacidad, VEHICULO_CONTRADICTORIO)
+        elif capacidad == "hechos_visuales":
             if derivadas_procesables:
                 evaluables.append(capacidad)
             else:
@@ -445,6 +478,7 @@ __all__ = [
     "SCHEMA_VERSION_SOLICITUD_EVALUACION_V1",
     "SCHEMA_VERSION_SOLICITUD_EVALUACION_V2",
     "SCHEMA_VERSION_SOLICITUD_EVALUACION_V3",
+    "VEHICULO_CONTRADICTORIO",
     "VERSION_REGLAS",
     "CapacidadesInvalidas",
     "ConsultaInvalida",
@@ -460,6 +494,7 @@ __all__ = [
     "describir_errores",
     "diagnostico_seguro",
     "particionar_capacidades",
+    "tipo_visual_contradice",
     "ruta_esquemas",
     "validador",
     "validar_contrato",

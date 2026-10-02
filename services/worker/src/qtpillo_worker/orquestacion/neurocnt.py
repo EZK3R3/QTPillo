@@ -66,11 +66,14 @@ from ..adaptadores.inferencia.neurocnt_vlm import (
     CATALOGO_VERSION_NEUROCNT_VLM,
     CLAVE_MODELO_NEUROCNT_VLM,
     CLAVES_CATALOGO,
-    PROMPT_VERSION_NEUROCNT_VLM,
+    LARGO_MOTIVO,
+    MAX_MOTIVOS,
+    PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS,
     SCHEMA_SALIDA_NEUROCNT_VLM,
 )
 from ..adaptadores.persistencia.neurocnt import PosesionPerdida
 from ..config import ConfiguracionNeuroCNT
+from ..errores import describir_error
 
 log = logging.getLogger(__name__)
 
@@ -139,6 +142,8 @@ MENSAJES_OPERACION: dict[str, str] = {
     "neurocnt_worker_consulta_fallida": "la consulta normativa no pudo completarse",
     "neurocnt_worker_fase_fallida": "una fase de la operación NeuroCNT falló",
     "neurocnt_worker_registro_fallido": "no se pudo registrar el subtrabajo NeuroCNT",
+    "neurocnt_worker_persistencia_rechazada": "la base rechazó el cierre de una fase NeuroCNT por una restricción",
+    "neurocnt_worker_sin_finalizar": "la ejecución NeuroCNT sigue en_proceso: no se pudo finalizar y la recupera su lease",
     "neurocnt_ejecucion_no_tomada": "el subtrabajo NeuroCNT de la corrida no está disponible ahora",
     "neurocnt_ejecucion_ajena": "la ejecución tomada no pertenece al análisis de la corrida",
 }
@@ -277,6 +282,55 @@ def _codigo_y_reintento(error: BaseException, fase: str) -> tuple[str, bool]:
     return f"neurocnt_worker_{fase}_fallida", True
 
 
+def _motivos_seguros(motivos: object) -> list[str]:
+    """Hasta `MAX_MOTIVOS` diagnósticos acotados: rutas, palabras clave y nombres de guarda."""
+    if isinstance(motivos, str) or not isinstance(motivos, (list, tuple)):
+        return []
+    return [str(motivo)[:LARGO_MOTIVO] for motivo in motivos[:MAX_MOTIVOS]]
+
+
+def _motivos_nucleo(error: HechosInvalidos) -> list[str]:
+    """Motivos de un rechazo del núcleo (`errores` semánticos o `esquema`), nunca valores."""
+    detalle = getattr(error, "detalle", None) or {}
+    crudos = [*(detalle.get("errores") or ()),
+              *(f"esquema {motivo}" for motivo in detalle.get("esquema") or ())]
+    return _motivos_seguros(crudos)
+
+
+def _cerrar_sin_salida(cerrar: Callable[[], Any], *, ejecucion_id: str, llamada: str) -> bool:
+    """Cierra como fallida una llamada cuyo cierre con salida no se pudo confirmar.
+
+    La posesión perdida se propaga (otro ejecutor la tiene). Cualquier otro error se registra con
+    la ejecución y se absorbe: la llamada queda abierta, `finalizar` la verá pendiente y la
+    operación informa `sin_finalizar`; el fallo original sigue siendo el desenlace de la fase.
+    """
+    try:
+        cerrar()
+    except PosesionPerdida:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.warning("neurocnt_cierre_fallida_no_confirmado ejecucion=%s llamada=%s %s",
+                    ejecucion_id, llamada, describir_error(exc))
+        return False
+    return True
+
+
+def _cerrar_con_respaldo(
+    cerrar: Callable[[], Any], respaldo: Callable[[], Any] | None, *, ejecucion_id: str, llamada: str,
+) -> bool:
+    """Cierre de una llamada con un respaldo `fallida` si la base rechaza el primero."""
+    try:
+        cerrar()
+    except PosesionPerdida:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.warning("neurocnt_cierre_no_confirmado ejecucion=%s llamada=%s %s",
+                    ejecucion_id, llamada, describir_error(exc))
+        return respaldo is not None and _cerrar_sin_salida(
+            respaldo, ejecucion_id=ejecucion_id, llamada=llamada)
+    return True
+
+
 def _ordenar_catalogo(filas: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]] | None:
     """Catálogo de percepción exactamente en el orden que exige el adaptador VLM."""
     por_clave = {str(fila["clave"]): fila for fila in filas}
@@ -354,7 +408,10 @@ def _fase_visual(
         estado.fases.append({"fase": "visual", "estado": "reutilizada", "codigo": "valida"})
         return
     identidad = repositorio.identidad_modelo(CLAVE_MODELO_NEUROCNT_VLM)
-    if not _identidad_valida(identidad, "vlm", PROMPT_VERSION_NEUROCNT_VLM):
+    # La identidad de `modelos_ia` decide el prompt: v3 cuando la base la publica; una base con la
+    # identidad v2 sigue percibiendo con v2.
+    if not any(_identidad_valida(identidad, "vlm", version)
+               for version in PROMPT_VERSIONS_NEUROCNT_VLM_ADMITIDAS):
         raise _FalloFase("neurocnt_worker_vlm_identidad_invalida", False, "visual")
     catalogo = _ordenar_catalogo(
         repositorio.catalogo_percepcion(version=CATALOGO_VERSION_NEUROCNT_VLM))
@@ -380,31 +437,60 @@ def _fase_visual(
     try:
         salida = extraer_hechos(solicitud, proveedor=vlm)
     except HechosInvalidos as exc:
-        repositorio.cerrar_extraccion(
-            extraccion_id=extraccion_id, token=estado.token, estado="invalida",
-            respuesta_canonica=dict(_RESPUESTA_VISUAL_VACIA), evidencias=entregadas,
+        _cerrar_con_respaldo(
+            lambda: repositorio.cerrar_extraccion(
+                extraccion_id=extraccion_id, token=estado.token, estado="invalida",
+                respuesta_canonica=dict(_RESPUESTA_VISUAL_VACIA), evidencias=entregadas,
+            ),
+            lambda: repositorio.cerrar_extraccion(
+                extraccion_id=extraccion_id, token=estado.token, estado="fallida",
+                evidencias=entregadas,
+            ),
+            ejecucion_id=estado.ejecucion_id, llamada="extraccion",
         )
         _emitir(observador, {
             "etapa": "visual", "estado": "invalida",
             "codigo": "neurocnt_worker_extraccion_invalida", "evidencias": len(entregadas),
+            "motivos": _motivos_nucleo(exc),
         })
         raise _FalloFase("neurocnt_worker_extraccion_invalida", False, "visual") from exc
     except Exception as exc:  # noqa: BLE001
         codigo, reintentable = _codigo_y_reintento(exc, "visual")
-        repositorio.cerrar_extraccion(
+        _cerrar_sin_salida(lambda: repositorio.cerrar_extraccion(
             extraccion_id=extraccion_id, token=estado.token, estado="fallida",
             evidencias=entregadas,
+        ), ejecucion_id=estado.ejecucion_id, llamada="extraccion")
+        evento: dict[str, Any] = {
+            "etapa": "visual", "estado": "fallida", "codigo": codigo,
+            "reintentable": reintentable, "evidencias": len(entregadas),
+        }
+        motivos = _motivos_seguros(getattr(exc, "motivos", ()))
+        if motivos:
+            evento["motivos"] = motivos
+        _emitir(observador, evento)
+        raise _FalloFase(codigo, reintentable, "visual") from exc
+    try:
+        repositorio.cerrar_extraccion(
+            extraccion_id=extraccion_id, token=estado.token, estado="valida",
+            respuesta_canonica=dict(salida), evidencias=entregadas,
+            hechos=list(salida.get("hechos") or []),
         )
+    except PosesionPerdida:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        # La transacción del cierre válido se deshizo: sin cerrar la llamada como fallida,
+        # finalizar_neurocnt la vería pendiente y la ejecución quedaría en_proceso hasta el lease.
+        codigo, reintentable = _codigo_y_reintento(exc, "visual")
+        _cerrar_sin_salida(lambda: repositorio.cerrar_extraccion(
+            extraccion_id=extraccion_id, token=estado.token, estado="fallida",
+            evidencias=entregadas,
+        ), ejecucion_id=estado.ejecucion_id, llamada="extraccion")
         _emitir(observador, {
             "etapa": "visual", "estado": "fallida", "codigo": codigo,
             "reintentable": reintentable, "evidencias": len(entregadas),
+            "cierre": "persistencia",
         })
         raise _FalloFase(codigo, reintentable, "visual") from exc
-    repositorio.cerrar_extraccion(
-        extraccion_id=extraccion_id, token=estado.token, estado="valida",
-        respuesta_canonica=dict(salida), evidencias=entregadas,
-        hechos=list(salida.get("hechos") or []),
-    )
     estado.hechos = repositorio.hechos_de_ejecucion(
         estado.ejecucion_id, paso_clave=PASO_PRINCIPAL)
     estado.derivadas_procesables = True
@@ -706,14 +792,33 @@ def _fase_evaluacion(
     hechos_ids = [str(hecho["hecho_id"]) for hecho in estado.hechos]
     consultas_ids = [str(consulta["consulta_id"]) for consulta in estado.consultas]
     con_fragmentos = any(consulta.get("resultados") for consulta in estado.consultas)
-    if not con_fragmentos:
+    def _cerrar_evaluacion_fallida() -> None:
         repositorio.cerrar_evaluacion(
-            evaluacion_id=evaluacion_id, token=estado.token, estado="datos_insuficientes",
-            respuesta_canonica=dict(_RESPUESTA_DATOS_INSUFICIENTES),
+            evaluacion_id=evaluacion_id, token=estado.token, estado="fallida",
+            respuesta_canonica=dict(_RESPUESTA_EVALUACION_FALLIDA),
             analisis_id=estado.analisis_id, reporte_id=estado.reporte_id,
             ejecucion_id=estado.ejecucion_id, hechos_ids=hechos_ids,
             consultas_ids=consultas_ids,
         )
+
+    if not con_fragmentos:
+        try:
+            repositorio.cerrar_evaluacion(
+                evaluacion_id=evaluacion_id, token=estado.token, estado="datos_insuficientes",
+                respuesta_canonica=dict(_RESPUESTA_DATOS_INSUFICIENTES),
+                analisis_id=estado.analisis_id, reporte_id=estado.reporte_id,
+                ejecucion_id=estado.ejecucion_id, hechos_ids=hechos_ids,
+                consultas_ids=consultas_ids,
+            )
+        except PosesionPerdida:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            codigo, reintentable = _codigo_y_reintento(exc, "evaluacion")
+            _cerrar_sin_salida(_cerrar_evaluacion_fallida,
+                               ejecucion_id=estado.ejecucion_id, llamada="evaluacion")
+            _emitir(observador, {"etapa": "evaluacion", "estado": "fallida", "codigo": codigo,
+                                 "reintentable": reintentable, "cierre": "persistencia"})
+            raise _FalloFase(codigo, reintentable, "evaluacion") from exc
         _omitir_por_evaluacion_omitida(estado, pendientes)
         estado.fases.append({"fase": "evaluacion", "estado": "datos_insuficientes",
                              "codigo": SIN_SOPORTE_NORMATIVO})
@@ -724,36 +829,38 @@ def _fase_evaluacion(
     try:
         depurado = evaluar_normativo(solicitud, proveedor=deps["evaluador"])
     except EvaluacionInvalida as exc:
-        repositorio.cerrar_evaluacion(
-            evaluacion_id=evaluacion_id, token=estado.token, estado="fallida",
-            respuesta_canonica=dict(_RESPUESTA_EVALUACION_FALLIDA),
-            analisis_id=estado.analisis_id, reporte_id=estado.reporte_id,
-            ejecucion_id=estado.ejecucion_id, hechos_ids=hechos_ids,
-            consultas_ids=consultas_ids,
-        )
+        _cerrar_sin_salida(_cerrar_evaluacion_fallida,
+                           ejecucion_id=estado.ejecucion_id, llamada="evaluacion")
         raise _FalloFase("neurocnt_worker_evaluacion_invalida", False, "evaluacion") from exc
     except Exception as exc:  # noqa: BLE001
         codigo, reintentable = _codigo_y_reintento(exc, "evaluacion")
-        repositorio.cerrar_evaluacion(
-            evaluacion_id=evaluacion_id, token=estado.token, estado="fallida",
-            respuesta_canonica=dict(_RESPUESTA_EVALUACION_FALLIDA),
-            analisis_id=estado.analisis_id, reporte_id=estado.reporte_id,
-            ejecucion_id=estado.ejecucion_id, hechos_ids=hechos_ids,
-            consultas_ids=consultas_ids,
-        )
+        _cerrar_sin_salida(_cerrar_evaluacion_fallida,
+                           ejecucion_id=estado.ejecucion_id, llamada="evaluacion")
         _emitir(observador, {"etapa": "evaluacion", "estado": "fallida",
                              "codigo": codigo, "reintentable": reintentable})
         raise _FalloFase(codigo, reintentable, "evaluacion") from exc
     resultado = dict(depurado.resultado)
     estado_evaluacion = str(resultado.get("estado"))
     candidatas = [dict(candidata) for candidata in (resultado.get("candidatas") or [])]
-    repositorio.cerrar_evaluacion(
-        evaluacion_id=evaluacion_id, token=estado.token, estado=estado_evaluacion,
-        respuesta_canonica=resultado, analisis_id=estado.analisis_id,
-        reporte_id=estado.reporte_id, ejecucion_id=estado.ejecucion_id,
-        hechos_ids=hechos_ids, consultas_ids=consultas_ids, candidatas=candidatas,
-        **_traza_evaluacion(deps["evaluador"], evaluacion_id),
-    )
+    try:
+        repositorio.cerrar_evaluacion(
+            evaluacion_id=evaluacion_id, token=estado.token, estado=estado_evaluacion,
+            respuesta_canonica=resultado, analisis_id=estado.analisis_id,
+            reporte_id=estado.reporte_id, ejecucion_id=estado.ejecucion_id,
+            hechos_ids=hechos_ids, consultas_ids=consultas_ids, candidatas=candidatas,
+            **_traza_evaluacion(deps["evaluador"], evaluacion_id),
+        )
+    except PosesionPerdida:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        # Mismo criterio que la percepción: la llamada se cierra fallida para que la ejecución
+        # pueda finalizar en lugar de quedar en_proceso hasta el lease.
+        codigo, reintentable = _codigo_y_reintento(exc, "evaluacion")
+        _cerrar_sin_salida(_cerrar_evaluacion_fallida,
+                           ejecucion_id=estado.ejecucion_id, llamada="evaluacion")
+        _emitir(observador, {"etapa": "evaluacion", "estado": "fallida", "codigo": codigo,
+                             "reintentable": reintentable, "cierre": "persistencia"})
+        raise _FalloFase(codigo, reintentable, "evaluacion") from exc
     if estado_evaluacion == "fallida":
         _emitir(observador, {"etapa": "evaluacion", "estado": "fallida",
                              "codigo": "neurocnt_worker_candidatas_rechazadas",
@@ -817,16 +924,34 @@ def _finalizar_fallo(
             estado.ejecucion_id, estado.intento, tuple(estado.fases), (),
         )
     except Exception as exc:  # noqa: BLE001
-        # La ejecución queda recuperable por lease; no se declara cerrada.
-        _emitir(observador, {
-            "etapa": "cierre", "estado": "sin_finalizar",
-            "codigo": getattr(exc, "codigo", "neurocnt_worker_cierre_fallido"),
-        })
-    else:
-        _emitir(observador, {"etapa": "cierre", "estado": estado_terminal,
-                             "codigo": fallo.codigo})
+        return _sin_finalizar(estado, exc, observador, causa=fallo.codigo)
+    _emitir(observador, {"etapa": "cierre", "estado": estado_terminal,
+                         "codigo": fallo.codigo})
     return ResultadoOperacion(
         estado_terminal, fallo.codigo, fallo.mensaje,
+        estado.ejecucion_id, estado.intento, tuple(estado.fases), (),
+    )
+
+
+def _sin_finalizar(
+    estado: _Estado, error: BaseException,
+    observador: Callable[[Mapping[str, Any]], None] | None, *, causa: str,
+) -> ResultadoOperacion:
+    """`finalizar` falló: la ejecución sigue en_proceso y eso es lo que se informa.
+
+    Nunca se declara un estado terminal que la base no registró; el lease vencido (y la
+    recuperación de ejecuciones colgadas) la cierra, y la corrida reintenta el análisis.
+    """
+    codigo = getattr(error, "codigo", None)
+    if not isinstance(codigo, str) or not _PATRON_CODIGO.fullmatch(codigo):
+        codigo = "neurocnt_worker_cierre_fallido"
+    log.warning("neurocnt_sin_finalizar ejecucion=%s causa=%s %s",
+                estado.ejecucion_id, causa, describir_error(error))
+    _emitir(observador, {"etapa": "cierre", "estado": "sin_finalizar", "codigo": codigo,
+                         "causa": causa, "ejecucion_id": estado.ejecucion_id})
+    return ResultadoOperacion(
+        "sin_finalizar", "neurocnt_worker_sin_finalizar",
+        MENSAJES_OPERACION["neurocnt_worker_sin_finalizar"],
         estado.ejecucion_id, estado.intento, tuple(estado.fases), (),
     )
 
@@ -986,15 +1111,7 @@ def procesar_ejecucion_neurocnt(
                 estado.ejecucion_id, estado.intento, tuple(estado.fases), (),
             )
         except Exception as exc:  # noqa: BLE001
-            codigo = getattr(exc, "codigo", "neurocnt_worker_cierre_fallido")
-            if not isinstance(codigo, str) or not _PATRON_CODIGO.fullmatch(codigo):
-                codigo = "neurocnt_worker_cierre_fallido"
-            _emitir(observador, {"etapa": "cierre", "estado": "fallo", "codigo": codigo})
-            return ResultadoOperacion(
-                "fallida_definitiva", codigo,
-                MENSAJES_OPERACION.get(codigo, MENSAJES_OPERACION["neurocnt_worker_fase_fallida"]),
-                estado.ejecucion_id, estado.intento, tuple(estado.fases), (),
-            )
+            return _sin_finalizar(estado, exc, observador, causa="completada")
 
 
 def construir_dependencias_neurocnt(

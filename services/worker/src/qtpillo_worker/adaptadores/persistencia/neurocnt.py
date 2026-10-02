@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterator, Protocol, Sequence
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from ...errores import ErrorClasificado, traducir_error_sql
+from ...errores import ErrorClasificado, sqlstate_de, traducir_error_sql
 
 #: Zona local canónica del contexto (`America/Bogota`, sin horario de verano).
 _ZONA_BOGOTA = ZoneInfo("America/Bogota")
@@ -27,6 +27,11 @@ CODIGO_POSESION_INVALIDA = "neurocnt_posesion_invalida"
 
 #: Guardias de la base cuyo mensaje es un código determinístico de contrato.
 _PATRON_GUARDIA = ("neurocnt_", "modelo_publicado_inmutable", "corpus_cnt_")
+
+#: Cierres de fase con salida: una violación de integridad (SQLSTATE 23xxx) al cerrarlos es
+#: determinística para esa salida; no es un fallo de E/S que un reintento vaya a superar.
+_FASES_CIERRE_CON_SALIDA = frozenset({"neurocnt_cerrar_extraccion", "neurocnt_cerrar_evaluacion"})
+CODIGO_PERSISTENCIA_RECHAZADA = "neurocnt_worker_persistencia_rechazada"
 
 #: Presupuesto de intentos por defecto del trabajo (1..10).
 MAX_INTENTOS_DEFECTO = 3
@@ -167,7 +172,9 @@ def _guardia_deterministica(error: BaseException) -> str | None:
     return None
 
 
-def _traducir(error: BaseException, *, fase: str = "persistencia") -> BaseException:
+def _traducir(
+    error: BaseException, *, fase: str = "persistencia", operacion: str | None = None,
+) -> BaseException:
     if isinstance(error, PosesionPerdida):
         return error
     if _es_posesion(error):
@@ -175,6 +182,8 @@ def _traducir(error: BaseException, *, fase: str = "persistencia") -> BaseExcept
     guardia = _guardia_deterministica(error)
     if guardia is not None:
         return ErrorClasificado(guardia, fase, False)
+    if operacion in _FASES_CIERRE_CON_SALIDA and sqlstate_de(error).startswith("23"):
+        return ErrorClasificado(CODIGO_PERSISTENCIA_RECHAZADA, fase, False)
     return traducir_error_sql(error, fase=fase)
 
 
@@ -727,9 +736,19 @@ class RepositorioNeuroCNTPostgres:
                 conexion.rollback()
                 if isinstance(exc, ValueError):
                     raise
-                raise _traducir(exc, fase="persistencia") from exc
+                raise _traducir(exc, fase="persistencia", operacion=nombre) from exc
             else:
-                conexion.commit()
+                try:
+                    conexion.commit()
+                except Exception as exc:  # noqa: BLE001
+                    # Las guardas diferidas (`neurocnt_validar_cierre`: snapshot de hechos y
+                    # soportes, soporte mínimo) y las restricciones diferidas fallan aquí, no en
+                    # el execute: pasan por la misma traducción que cualquier error de la fase.
+                    try:
+                        conexion.rollback()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    raise _traducir(exc, fase="persistencia", operacion=nombre) from exc
             finally:
                 close = getattr(cursor, "close", None)
                 if close:
