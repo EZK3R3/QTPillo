@@ -6099,6 +6099,15 @@ export type Database = {
         }[]
       }
       metadatos_captura_anonimizados: { Args: { p: Json }; Returns: Json }
+      metricas_concordancia_evaluador: {
+        Args: {
+          p_ciudad_id?: string
+          p_desde: string
+          p_hasta: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: Json
+      }
       metricas_evaluacion_continua: {
         Args: {
           p_ciudad_id?: string
@@ -6194,6 +6203,7 @@ export type Database = {
         Args: { p_modelo_id: string; p_original_id: string }
         Returns: string
       }
+      neurocnt_casos_referencia_vigente: { Args: never; Returns: Json }
       neurocnt_es_anonimizacion: {
         Args: { p_anterior: Json; p_nuevo: Json; p_tabla: string }
         Returns: boolean

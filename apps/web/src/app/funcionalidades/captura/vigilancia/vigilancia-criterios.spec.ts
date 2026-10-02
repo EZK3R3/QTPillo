@@ -294,22 +294,29 @@ describe('vigilancia — criterios de aceptación del CA', () => {
   });
 
   it('criterio 8 — un clip no reproducible se informa y no se presenta como éxito', async () => {
+    let dobleGrabador: GrabadorFalso | null = null;
     TestBed.configureTestingModule({
       providers: [
         GrabadorClipService,
         { provide: SOPORTA_MIME, useValue: () => true },
         {
           provide: CREAR_MEDIARECORDER,
-          useValue: (_stream: MediaStream, opciones: MediaRecorderOptions) => new GrabadorFalso(opciones) as unknown as MediaRecorder,
+          useValue: (_stream: MediaStream, opciones: MediaRecorderOptions) => {
+            dobleGrabador = new GrabadorFalso(opciones);
+            return dobleGrabador as unknown as MediaRecorder;
+          },
         },
         { provide: MEDIR_REPRODUCIBLE, useValue: async () => false },
       ],
     });
     const grabador = TestBed.inject(GrabadorClipService);
     grabador.iniciarAnillo({} as MediaStream);
+    // Con trozos pero sin gate reproducible: el fallo es «no_reproducible», distinto del trozo vacío («sin_trozos»).
+    dobleGrabador!.emitir(new Blob(['x'], { type: MIMES_CLIP[0] }));
     const resultado = await grabador.dispararClip({ maxPostS: 0, seguirVisible: () => true });
     expect(esFalloClip(resultado)).toBe(true);
     if (!esFalloClip(resultado)) return;
+    expect(resultado.codigo).toBe('no_reproducible');
     expect(resultado.mensaje).toBe(MENSAJE_NO_REPRODUCIBLE);
   });
 

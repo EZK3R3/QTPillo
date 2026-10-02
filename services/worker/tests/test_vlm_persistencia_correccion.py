@@ -8,6 +8,7 @@ trazabilidad. Sin red ni base real.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from types import SimpleNamespace
@@ -184,23 +185,32 @@ class TestRegistrarDetecciones:
         resultado = repo.registrar_detecciones_vlm("rep-1", "ev-1", detecciones, "vlm-innti-dev")
 
         assert resultado == {"estado": "registradas", "n": 1}
-        sql = _sentencias(cursor)
-        assert "delete from public.vehiculos_reporte" in sql
-        assert "es_objetivo = false" in sql
-        inserts = [s for s, _ in cursor.sentencias if "insert into public.vehiculos_reporte" in s.lower()]
-        assert len(inserts) == 1
-        assert "false" in inserts[0].lower()
-        assert "true" not in inserts[0].lower().replace("es_objetivo", "")
+        # Una sola sentencia, sin DELETE: qtpillo_worker no tiene ese privilegio.
+        assert len(cursor.sentencias) == 1
+        sql, params = cursor.sentencias[0]
+        assert "delete" not in sql.lower()
+        assert "insert into public.vehiculos_reporte" in sql.lower()
+        assert "not exists" in sql.lower() and "es_objetivo = false" in sql.lower()
+        assert json.loads(params[2]) == [{"tipo": "moto", "bbox": [0.1, 0.2, 0.3, 0.4]}]
         assert conexion.commits == 1
 
-    def test_lista_vacia_borra_previas_y_no_inserta(self):
+    def test_reintento_conserva_las_previas(self):
+        repo, cursor, _conexion = _repo()
+        cursor.rowcount = 0  # (reporte, evidencia) ya tenía no-objetivo: el not exists no inserta
+
+        resultado = repo.registrar_detecciones_vlm(
+            "rep-1", "ev-1", [{"clase": "bus", "bbox": [0.1, 0.1, 0.2, 0.2]}], None,
+        )
+
+        assert resultado == {"estado": "registradas", "n": 0, "previas_conservadas": True}
+
+    def test_lista_vacia_no_escribe(self):
         repo, cursor, _conexion = _repo()
 
         resultado = repo.registrar_detecciones_vlm("rep-1", "ev-1", [], "vlm-innti-dev")
 
         assert resultado == {"estado": "registradas", "n": 0}
-        assert "delete from public.vehiculos_reporte" in _sentencias(cursor)
-        assert "insert into public.vehiculos_reporte" not in _sentencias(cursor)
+        assert cursor.sentencias == []
 
     def test_detecciones_no_lista_descarta(self):
         repo, cursor, _conexion = _repo()

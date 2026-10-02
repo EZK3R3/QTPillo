@@ -85,6 +85,7 @@ describe('límites diarios de vigilancia', () => {
     const datos = new Map<string, string>([
       [claveSesiones('2026-09-30'), '3'],
       [claveClips('2026-09-30'), '9'],
+      ['qtpillo.vigilancia.sesiones.2026-09-29', '2'],
       ['otra-app.dato', 'x'],
     ]);
     const storage: AlmacenVigilancia = {

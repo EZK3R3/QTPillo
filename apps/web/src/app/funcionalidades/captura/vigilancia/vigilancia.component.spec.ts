@@ -328,4 +328,63 @@ describe('qx-vigilancia', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     expect(d.grabador.reanudarAnillo).toHaveBeenCalledTimes(1);
   });
+
+  it('con la cámara interrumpida muestra el aviso propio y el botón reintenta', async () => {
+    const d = await montar();
+    d.camara.estado.set('interrumpida');
+    await fixture.whenStable();
+    expect(q('camara-no-disponible')).not.toBeNull();
+    expect(q('camara-no-disponible')!.textContent).toContain('La cámara se interrumpió');
+    const encendidosAntes = d.camara.iniciar.mock.calls.length;
+    q<HTMLButtonElement>('btn-reintentar-camara')!.click();
+    await fixture.whenStable();
+    expect(d.camara.iniciar.mock.calls.length).toBeGreaterThan(encendidosAntes);
+  });
+
+  it('si la cámara se interrumpe durante la vigilancia descarta el clip, detiene el anillo y la reenciende', async () => {
+    const d = await montar();
+    let resolver: (r: ResultadoClip) => void = () => undefined;
+    d.grabador.dispararClip.mockReturnValue(
+      new Promise<ResultadoClip>((res) => {
+        resolver = res;
+      }),
+    );
+    await iniciarSesion();
+    await tocar();
+    const encendidosAntes = d.camara.iniciar.mock.calls.length;
+
+    d.camara.estado.set('interrumpida');
+    await fixture.whenStable();
+
+    expect(d.grabador.detenerAnillo).toHaveBeenCalled();
+    expect(d.camara.iniciar.mock.calls.length).toBeGreaterThan(encendidosAntes);
+    expect(q('fallo-clip')!.textContent).toContain('No se conserva lo grabado');
+    // El doble deja la cámara activa: el anillo de pre-roll vuelve a arrancar.
+    expect(d.grabador.iniciarAnillo).toHaveBeenCalled();
+
+    resolver(clipFalso());
+    await fixture.whenStable();
+    expect(d.sesion.registrarClip).not.toHaveBeenCalled();
+  });
+
+  it('distingue las causas del fallo de clip y las expone para diagnóstico', async () => {
+    const d = await montar();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await iniciarSesion();
+
+    d.grabador.dispararClip.mockResolvedValue({ codigo: 'sin_trozos', mensaje: 'La grabación quedó vacía.' } as ResultadoClip);
+    await tocar();
+    expect(q('fallo-clip')!.getAttribute('data-causa')).toBe('sin_trozos');
+
+    d.grabador.dispararClip.mockResolvedValue({ codigo: 'no_reproducible', mensaje: 'No pudimos completar la captura.' } as ResultadoClip);
+    await tocar();
+    expect(q('fallo-clip')!.getAttribute('data-causa')).toBe('no_reproducible');
+
+    d.grabador.dispararClip.mockRejectedValue(new Error('el recorder se cayó'));
+    await tocar();
+    expect(q('fallo-clip')!.getAttribute('data-causa')).toBe('inesperado');
+    expect(error).toHaveBeenCalled();
+
+    error.mockRestore();
+  });
 });

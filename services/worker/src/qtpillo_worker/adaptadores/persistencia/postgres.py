@@ -996,9 +996,12 @@ class PostgresRepositorio:
 
         Solo las clases vehiculares del enum se insertan; clases no vehiculares
         (p. ej. ``persona``) o bboxes no utilizables se omiten con un conteo, sin
-        exponer la clase cruda. La idempotencia ante reintento borra primero las
-        no-objetivo previas de (reporte, evidencia); JAMÁS toca ``es_objetivo=true``
-        (propiedad del camino de lectura de placa).
+        exponer la clase cruda. ``qtpillo_worker`` no tiene DELETE sobre
+        ``vehiculos_reporte``: la idempotencia ante reintento es «la primera
+        escritura gana», en una sola sentencia cuyo ``not exists`` se evalúa con la
+        instantánea previa al INSERT (entran todas las filas la primera vez y
+        ninguna si (reporte, evidencia) ya tiene no-objetivo). JAMÁS toca
+        ``es_objetivo=true`` (propiedad del camino de lectura de placa).
         """
         del modelo_clave  # la trazabilidad viaja en la etapa `deteccion`
         reporte_id = _normalizar_identificador(reporte_id)
@@ -1030,24 +1033,29 @@ class PostgresRepositorio:
             filas.append((tipo, bbox))
         if omitidas:
             log.info("detecciones_vlm_omitidas n=%d", omitidas)
+        if not filas:
+            return {"estado": "registradas", "n": 0}
+        lote = [{"tipo": tipo, "bbox": bbox} for tipo, bbox in filas]
         try:
             with self._fase("registrar_detecciones_vlm") as cur:
                 self._ejecutar(cur, """
-                    delete from public.vehiculos_reporte
-                     where reporte_id = %s and evidencia_id = %s
-                       and es_objetivo = false
-                """, (reporte_id, evidencia_id))
-                for tipo, bbox in filas:
-                    self._ejecutar(cur, """
-                        insert into public.vehiculos_reporte
-                          (reporte_id, evidencia_id, es_objetivo, bbox, tipo_vehiculo)
-                        values (%s, %s, false, %s::jsonb, %s)
-                    """, (reporte_id, evidencia_id, _json(bbox), tipo))
+                    insert into public.vehiculos_reporte
+                      (reporte_id, evidencia_id, es_objetivo, bbox, tipo_vehiculo)
+                    select %s::uuid, %s::uuid, false, d.bbox, d.tipo::public.tipo_vehiculo
+                      from jsonb_to_recordset(%s::jsonb) as d(tipo text, bbox jsonb)
+                     where not exists (
+                       select 1 from public.vehiculos_reporte v
+                        where v.reporte_id = %s::uuid and v.evidencia_id = %s::uuid
+                          and v.es_objetivo = false)
+                """, (reporte_id, evidencia_id, _json(lote), reporte_id, evidencia_id))
+                insertadas = getattr(cur, "rowcount", -1)
         except Exception as exc:  # noqa: BLE001 — rechazo de la base = descartada
             log.warning(
                 "detecciones_vlm_no_persistidas clase=%s", type(exc).__name__,
             )
             return {"estado": "descartada", "motivo": "persistencia_rechazada"}
+        if insertadas == 0:
+            return {"estado": "registradas", "n": 0, "previas_conservadas": True}
         return {"estado": "registradas", "n": len(filas)}
 
     def preparar_benchmark_recaptura(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
