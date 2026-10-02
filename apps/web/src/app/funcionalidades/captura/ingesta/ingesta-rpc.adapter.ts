@@ -36,6 +36,8 @@ export function aArgumentosCrearReporte(p: IngestaReporteV1): ArgumentosCrearRep
     ...(p.cliente_version !== undefined && { p_cliente_version: p.cliente_version }),
     ...(p.fingerprint_dispositivo !== undefined && { p_fingerprint_dispositivo: p.fingerprint_dispositivo }),
     ...(p.reporte_externo_id !== undefined && { p_reporte_externo_id: p.reporte_externo_id }),
+    // La exclusión del entrenamiento viaja solo si la persona la eligió; sin ella aplica el `default false`.
+    ...(p.excluir_fotos_entrenamiento === true && { p_excluir_fotos_entrenamiento: true }),
     // Sin nulls: los metadatos se omiten si no vienen (una entrada antigua de la cola no los trae).
     ...(p.metadatos_captura !== undefined && { p_metadatos_captura: p.metadatos_captura as unknown as ArgumentosCrearReporte['p_metadatos_captura'] }),
   };

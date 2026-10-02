@@ -53,6 +53,13 @@ describe('aArgumentosCrearReporte (ingesta_reporte.v1 → p_*)', () => {
       ['p_aviso_legal_id', 'p_consentimiento_hash', 'p_evidencias', 'p_origen_captura', 'p_reporte_id', 'p_ubicacion'].sort(),
     );
   });
+
+  it('la exclusión del entrenamiento pasa a p_excluir_fotos_entrenamiento solo cuando es true (false no viaja: default)', () => {
+    expect(aArgumentosCrearReporte({ ...payload, excluir_fotos_entrenamiento: true }).p_excluir_fotos_entrenamiento).toBe(true);
+    expect('p_excluir_fotos_entrenamiento' in aArgumentosCrearReporte({ ...payload, excluir_fotos_entrenamiento: false })).toBe(false);
+    expect('excluir_fotos_entrenamiento' in payload).toBe(false);
+    expect('p_excluir_fotos_entrenamiento' in aArgumentosCrearReporte(payload)).toBe(false);
+  });
 });
 
 function clienteRpc(rpc: ReturnType<typeof vi.fn>, filaVista: { reporte_id: string; estado: string } | null) {

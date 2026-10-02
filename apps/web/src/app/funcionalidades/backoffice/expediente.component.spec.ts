@@ -405,10 +405,14 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       },
     };
     const { porTestid, refrescar } = await montar(expediente(), { transporte });
-    await vi.waitFor(async () => {
-      await refrescar();
-      expect(porTestid('btn-retro-tarjeta-infraccion')).not.toBeNull();
-    });
+    // La lectura de la retroalimentación y la validación de su esquema (import diferido) tardan más con la suite completa.
+    await vi.waitFor(
+      async () => {
+        await refrescar();
+        expect(porTestid('btn-retro-tarjeta-infraccion')).not.toBeNull();
+      },
+      { timeout: 10_000 },
+    );
     expect(new Set(llamadas)).toEqual(new Set(['retroalimentaciones_reporte', 'casos_parecidos']));
     expect(porTestid('retro-vacia')).not.toBeNull();
   });
