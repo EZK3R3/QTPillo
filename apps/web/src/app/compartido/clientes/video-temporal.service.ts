@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 
-import { ApiCustodiaCliente } from '../../../compartido/clientes/api-custodia.cliente';
-import { ErrorApi } from '../../../compartido/clientes/api-custodia.logica';
+import { ApiCustodiaCliente } from './api-custodia.cliente';
+import { ErrorApi } from './api-custodia.logica';
 
 /** Un fotograma anonimizado de la secuencia; `t_ms` es la posición temporal (`null` en las recibidas). */
 export interface FotogramaSecuencia {

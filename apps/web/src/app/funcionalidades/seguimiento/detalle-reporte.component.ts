@@ -10,7 +10,7 @@ import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component
 import { HashComponent } from '../../compartido/ui/hash.component';
 import { QrCodigoComponent } from '../../compartido/ui/qr-codigo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
-import { VideoTemporalService } from '../backoffice/servicios/video-temporal.service';
+import { VideoTemporalService } from '../../compartido/clientes/video-temporal.service';
 import { formatearFechaHora } from '../captura/formato';
 import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
 import { InvitacionCuentaComponent } from '../cuenta/invitacion-cuenta.component';
