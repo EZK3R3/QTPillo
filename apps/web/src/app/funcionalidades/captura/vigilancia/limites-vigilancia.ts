@@ -33,7 +33,13 @@ export interface AlmacenVigilancia {
   readonly length?: number;
 }
 
-const PREFIJOS_DIA = ['qtpillo.vigilancia.sesiones.', 'qtpillo.vigilancia.clips.'] as const;
+/** Contadores por día que se podan: los `v2` de otros días y los `v1`, que ya no se leen. */
+const PREFIJOS_DIA = [
+  'qtpillo.vigilancia.v2.sesiones.',
+  'qtpillo.vigilancia.v2.clips.',
+  'qtpillo.vigilancia.sesiones.',
+  'qtpillo.vigilancia.clips.',
+] as const;
 
 export interface ContadoresVigilancia {
   readonly sesiones: number;
