@@ -449,7 +449,7 @@ def test_la_huella_de_materia_de_la_base_vuelve_tal_cual_al_registrar():
     assert por_reporte[REPORTE_B]["huella_caso"] != "h" * 64
 
 
-# --- persistencia (lote 119) con una conexión falsa ------------------------------
+# --- persistencia (lote 134) con una conexión falsa ------------------------------
 class _Cursor:
     def __init__(self, registro, filas, columnas, error):
         self.registro, self._filas, self._error = registro, filas, error
@@ -565,3 +565,33 @@ def test_validadores_por_defecto_usan_el_contrato_publicado():
         with pytest.raises(ex.ErrorConfiguracionExportacion) as error:
             ex.validadores_por_defecto()
         assert error.value.codigo == "contrato_no_publicado"
+
+
+class _Sonda:
+    bucket = "qtpillo-dataset-pruebas"
+
+    def __init__(self, respuesta):
+        self.respuesta, self.sondeados = respuesta, []
+
+    def sondear_bucket(self, bucket, clave, contenido):
+        self.sondeados.append((bucket, clave))
+        return self.respuesta
+
+
+@pytest.mark.parametrize("respuesta, ajeno, esperado", [
+    ((403, "AccessDenied"), None, "bucket"),
+    ((404, "NoSuchBucket"), None, "cuenta"),
+    ((200, None), None, "cuenta"),
+    ((404, None), None, "inconcluso"),
+    ((400, "InvalidArgument"), None, "inconcluso"),
+    ((403, "AccessDenied"), "qtpillo-alcance-temporal", "bucket"),
+    ((200, None), "qtpillo-alcance-temporal", "cuenta"),
+    ((404, "NoSuchBucket"), "qtpillo-alcance-temporal", "inconcluso"),
+])
+def test_comprobar_alcance_interpreta_los_errores_de_r2(respuesta, ajeno, esperado):
+    sonda = _Sonda(respuesta)
+    resultado = ex.comprobar_alcance(sonda, bucket_ajeno=ajeno, reloj=lambda: AHORA)
+    assert resultado["alcance"] == esperado and resultado["estado_http"] == respuesta[0]
+    bucket, clave = sonda.sondeados[0]
+    assert clave.startswith("comprobaciones/")
+    assert bucket == ajeno if ajeno else (bucket.startswith("qtpillo-alcance-") and len(bucket) == 48)

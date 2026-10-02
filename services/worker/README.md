@@ -313,7 +313,7 @@ Sellos de tiempo: el worker consulta `sellos_tiempo` en estado `pendiente` y los
 | Firma | `adaptadores/objetos/sigv4.py` | AWS Signature V4 propia con `hmac` y `hashlib` (sin boto3); probada con los vectores oficiales de AWS |
 | Cliente R2 | `adaptadores/objetos/r2.py` | PUT, HEAD, GET y DELETE sobre httpx en `https://<cuenta>.r2.cloudflarestorage.com/<bucket>/<clave>`, región `auto`; firma el SHA-256 del cuerpo y lo deja en `x-amz-meta-sha256`; sin redirecciones; tres reintentos con espera exponencial ante red, 429 o 5xx |
 | Reglas y corrida | `exportacion_entrenamiento.py` | seudónimo, claves, composición, minimización, manifiesto y la orquestación sobre tres puertos (repositorio, objetos, Storage); no abre red ni base |
-| Persistencia | `adaptadores/persistencia/entrenamiento.py` | las funciones del lote 119 y `registrar_acceso_evidencia`, una transacción por llamada |
+| Persistencia | `adaptadores/persistencia/entrenamiento.py` | las funciones del lote 134 y `registrar_acceso_evidencia`, una transacción por llamada |
 | CLI | `exportar_dataset_cli.py` | entorno, guardas, `--dry-run`, `--limite`, `--solo-retiros`, `--comprobar`; códigos 0/1/2 |
 
 Qué publica:
@@ -342,7 +342,7 @@ QTPILLO_EXPORTACION_HABILITADA=1 python -m uv run --frozen python -m qtpillo_wor
 python -m uv run --frozen python -m pytest --import-mode=prepend -m "not integracion" services/worker/tests/test_sigv4_r2.py services/worker/tests/test_cliente_r2.py services/worker/tests/test_exportacion_entrenamiento.py services/worker/tests/test_exportar_dataset_cli.py -q
 ```
 
-Las pruebas no usan red ni base: `tests/r2_falso.py` es un R2 sobre `httpx.MockTransport` que recalcula la firma de cada solicitud y exige el SHA-256 del cuerpo, y `tests/entrenamiento_dobles.py` trae el repositorio del lote 119, Storage y un almacén de objetos en memoria.
+Las pruebas no usan red ni base: `tests/r2_falso.py` es un R2 sobre `httpx.MockTransport` que recalcula la firma de cada solicitud y exige el SHA-256 del cuerpo, y `tests/entrenamiento_dobles.py` trae el repositorio del lote 134, Storage y un almacén de objetos en memoria.
 
 ## Identidad
 

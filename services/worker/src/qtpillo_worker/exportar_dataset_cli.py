@@ -7,7 +7,7 @@ Garantías
 - Encendida, valida todo antes de la red: variables, forma de la cuenta y del bucket, sal de al menos 32 bytes,
   límite y que ``caso_entrenamiento.v1`` y ``manifiesto_entrenamiento.v1`` estén publicados en
   ``qtpillo_contratos``.
-- Conecta a la base como ``qtpillo_worker`` y solo llama a las funciones del lote 119 y a
+- Conecta a la base como ``qtpillo_worker`` y solo llama a las funciones del lote 134 y a
   ``registrar_acceso_evidencia``; ``SUPABASE_SERVICE_ROLE_KEY`` solo descarga la derivada redactada de Storage
   después de registrar el acceso. Ninguna transacción queda abierta durante una llamada de red.
 - Idempotente: claves deterministas, HEAD antes de escribir y DELETE que tolera el ausente; repetir una corrida
@@ -26,8 +26,12 @@ token de objetos), ``R2_SECRET_ACCESS_KEY`` (SHA-256 del valor del token), ``QTP
 ``QTPILLO_DATABASE_URL``, ``SUPABASE_URL``, ``SUPABASE_SERVICE_ROLE_KEY``; opcional ``QTPILLO_EXPORTACION_LIMITE``
 (casos por corrida, defecto 200). Local: ``source scripts/entorno.sh worker``.
 
+``--comprobar`` mide además el alcance del token con un PUT a otro bucket (``--bucket-ajeno`` para la prueba
+concluyente con un bucket temporal): un token que puede operar fuera de ``R2_BUCKET`` termina con 2.
+
 Códigos de salida: 0 hecho, sin trabajo, desactivada o dry-run sin hallazgos · 1 fallo remoto (R2, Storage o la
-base) o casos que no se exportaron · 2 configuración o uso (sin red).
+base), casos que no se exportaron o alcance inconcluso · 2 configuración o uso (sin red) o token con alcance de
+cuenta.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import IO, Any
 
+from .adaptadores.objetos.r2 import PATRON_BUCKET
 from .config import ConfiguracionExportacion, ConfiguracionInvalida, cargar_configuracion_exportacion, \
     validar_limite_exportacion
 from .exportacion_entrenamiento import (
@@ -50,6 +55,7 @@ from .exportacion_entrenamiento import (
     ErrorRemotoExportacion,
     Resumen,
     Validador,
+    comprobar_alcance,
     comprobar_r2,
     ejecutar_exportacion,
     validadores_por_defecto,
@@ -70,7 +76,11 @@ def construir_argumentos() -> argparse.ArgumentParser:
     parser.add_argument("--limite", default=None, help="casos pendientes por corrida (1-5000)")
     parser.add_argument("--solo-retiros", action="store_true", help="aplica los retiros y no exporta casos")
     parser.add_argument("--comprobar", action="store_true",
-                        help="PUT, HEAD y DELETE de un objeto de prueba en comprobaciones/ (no exige la bandera)")
+                        help="PUT, HEAD y DELETE de un objeto de prueba en comprobaciones/ y alcance del token "
+                        "(no exige la bandera)")
+    parser.add_argument("--bucket-ajeno", default=None,
+                        help="con --comprobar: bucket temporal ajeno que SÍ existe, para la prueba concluyente de "
+                        "alcance (403 = token limitado; 2xx = alcance de cuenta)")
     return parser
 
 
@@ -116,7 +126,7 @@ def _estado_exportacion(configuracion: ConfiguracionExportacion) -> str:
 
 
 def _comprobar(configuracion: ConfiguracionExportacion, registrar: Callable[[str], None], *, transporte: Any,
-               reloj: Any, dormir: Any) -> dict[str, Any]:
+               reloj: Any, dormir: Any, bucket_ajeno: str | None = None) -> dict[str, Any]:
     faltan = configuracion.faltantes_r2()
     if faltan:
         raise ErrorConfiguracionExportacion(f"faltan variables de entorno: {' '.join(faltan)}")
@@ -131,6 +141,9 @@ def _comprobar(configuracion: ConfiguracionExportacion, registrar: Callable[[str
     registrar(f"comprobando el bucket {configuracion.bucket} con un objeto de prueba en comprobaciones/")
     with _construir_objetos(configuracion, transporte, reloj, dormir) as objetos:
         resultado = comprobar_r2(objetos, reloj=reloj, sal=sal)
+        registrar("comprobando el alcance del token con un PUT a otro bucket "
+                  + ("(bucket temporal indicado)" if bucket_ajeno else "(bucket inexistente aleatorio)"))
+        resultado["alcance"] = comprobar_alcance(objetos, bucket_ajeno=bucket_ajeno, reloj=reloj)
     resultado.setdefault("sal", estado_sal)
     resultado["exportacion"] = _estado_exportacion(configuracion)
     return resultado
@@ -177,10 +190,28 @@ def main(
             return CODIGO_OK if exc.code in (0, None) else CODIGO_CONFIGURACION
         configuracion = cargar_configuracion_exportacion(entorno)
 
+        if args.bucket_ajeno is not None and not args.comprobar:
+            raise ErrorConfiguracionExportacion("--bucket-ajeno solo se usa con --comprobar")
         if args.comprobar:
             if args.dry_run or args.solo_retiros or args.limite is not None:
                 raise ErrorConfiguracionExportacion("--comprobar se usa sola")
-            emitir(_comprobar(configuracion, registrar, transporte=transporte_r2, reloj=reloj, dormir=dormir))
+            if args.bucket_ajeno is not None and (not PATRON_BUCKET.match(args.bucket_ajeno)
+                                                  or args.bucket_ajeno == configuracion.bucket):
+                raise ErrorConfiguracionExportacion("--bucket-ajeno debe ser otro nombre de bucket de R2 válido")
+            resultado = _comprobar(configuracion, registrar, transporte=transporte_r2, reloj=reloj, dormir=dormir,
+                                   bucket_ajeno=args.bucket_ajeno)
+            emitir(resultado)
+            alcance = resultado["alcance"]
+            if alcance["alcance"] == "cuenta":
+                registrar(f"alcance: el token de objetos puede operar fuera de {configuracion.bucket} (HTTP "
+                          f"{alcance['estado_http']} {alcance['codigo_s3'] or ''}). Recrear en el panel un token "
+                          f"«Object Read & Write» limitado al bucket {configuracion.bucket}, actualizar "
+                          "R2_ACCESS_KEY_ID y R2_SECRET_ACCESS_KEY y revocar el anterior")
+                return CODIGO_CONFIGURACION
+            if alcance["alcance"] != "bucket":
+                registrar(f"alcance inconcluso (HTTP {alcance['estado_http']}): repetir con --bucket-ajeno y un "
+                          "bucket temporal creado con el MCP (infra/cloudflare-r2/README.md)")
+                return CODIGO_FALLO
             return CODIGO_OK
 
         if not configuracion.habilitada:

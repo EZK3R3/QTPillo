@@ -39,6 +39,9 @@
 --      preferencia_entrenamiento.v1. A cualquier otro, 42501 exclusion_no_autorizada.
 -- =============================================================================
 begin;
+-- Un candado ocupado aborta la migración en 10 s en lugar de dejarla esperando detrás del
+-- tráfico de producción.
+set local lock_timeout = '10s';
 
 -- -----------------------------------------------------------------------------
 -- 1. Cierre del aviso vigente (solo vigente_hasta)

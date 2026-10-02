@@ -45,6 +45,9 @@
 --      entrenamiento.exportacion en auditoria_log, sin ids de casos.
 -- =============================================================================
 begin;
+-- Un candado ocupado aborta la migración en 10 s en lugar de dejarla esperando detrás del
+-- tráfico de producción.
+set local lock_timeout = '10s';
 
 -- -----------------------------------------------------------------------------
 -- 1. Enums
@@ -343,6 +346,9 @@ begin
                           then jsonb_build_object('vehiculo_posicion', v_posiciones -> (r.valor_corregido ->> 'vehiculo_id')) end
                    when r.valor_corregido ? 'placa' then
                      case when p_nivel = 'completo' then r.valor_corregido end
+                   -- La marca corregida es texto semilibre: como la observada, solo en completo.
+                   when r.valor_corregido ? 'marca' then
+                     case when p_nivel = 'completo' then r.valor_corregido end
                    when r.valor_corregido ? 'valor' then
                      case when jsonb_typeof(r.valor_corregido -> 'valor') <> 'string'
                             or r.valor_corregido ->> 'valor' ~ '^[a-z0-9_]{1,60}$' then r.valor_corregido end
@@ -532,6 +538,15 @@ begin
         message = 'exportacion_caso_invalido: cada caso lleva reporte_id, nivel, huella_caso, huella_materia y fotos_exportadas validos';
     end if;
 
+    -- Carrera con la purga o la exclusión: trg_entrenamiento_retiro solo marca casos ya
+    -- registrados. El reporte se lee FOR SHARE ANTES de escribir el caso (el mismo orden de
+    -- candados que la purga y la exclusión, que bloquean reportes y luego el caso): si se
+    -- purgó o se excluyeron sus fotos mientras el worker lo subía, el retiro queda pedido abajo.
+    select rp.estado, rp.entrenamiento_fotos_excluidas into v_estado, v_excluido
+      from public.reportes rp
+     where rp.id = (c ->> 'reporte_id')::uuid
+       for share;
+
     insert into public.casos_entrenamiento_exportados as ce (
       reporte_id, nivel, huella_caso, huella_materia, fotos_exportadas,
       primera_exportacion_id, ultima_exportacion_id, exportado_en)
@@ -546,13 +561,6 @@ begin
           ultima_exportacion_id = excluded.ultima_exportacion_id,
           exportado_en = excluded.exportado_en;
 
-    -- Carrera con la purga o la exclusión: trg_entrenamiento_retiro solo marca casos ya
-    -- registrados. Si el reporte se purgó o se excluyeron sus fotos mientras el worker subía
-    -- este caso, el retiro queda pedido aquí. FOR SHARE espera a la transacción que lo cambia.
-    select rp.estado, rp.entrenamiento_fotos_excluidas into v_estado, v_excluido
-      from public.reportes rp
-     where rp.id = (c ->> 'reporte_id')::uuid
-       for share;
     update public.casos_entrenamiento_exportados ce
        set retiro_solicitado_en = case when v_estado = 'purgado'
                                        then coalesce(ce.retiro_solicitado_en, clock_timestamp())

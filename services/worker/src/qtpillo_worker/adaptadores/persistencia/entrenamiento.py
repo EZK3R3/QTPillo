@@ -1,4 +1,4 @@
-"""Persistencia de la exportación del dataset (lote 119) como ``qtpillo_worker``: solo funciones autorizadas.
+"""Persistencia de la exportación del dataset (lote 134) como ``qtpillo_worker``: solo funciones autorizadas.
 
 Cada método abre su conexión, ejecuta una función, confirma y cierra: ninguna transacción queda abierta mientras
 el exportador habla con R2 o con Storage. Las funciones son SECURITY DEFINER y solo ``qtpillo_worker`` puede

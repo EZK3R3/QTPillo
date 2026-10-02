@@ -93,6 +93,20 @@ Al crear el token de objetos el panel muestra una sola vez sus credenciales S3; 
 entorno de la app del worker en Dokploy; nunca en el repositorio. Para rotarlo: crear el nuevo, actualizar Dokploy y el
 archivo local, comprobar con `--comprobar-s3` y revocar el anterior en el panel.
 
+### Alcance del token (paso obligatorio antes de encender la exportación)
+
+`python -m qtpillo_worker.exportar_dataset_cli --comprobar` hace, después del PUT, HEAD y DELETE en `comprobaciones/`, un PUT a **otro** bucket y clasifica la respuesta según la [referencia de errores de R2](https://developers.cloudflare.com/r2/api/error-codes/) (`AccessDenied` = 403, permisos insuficientes; `NoSuchBucket` = 404, el bucket no existe):
+
+| método | respuesta | alcance | código de salida |
+|---|---|---|---|
+| por defecto: bucket inexistente `qtpillo-alcance-<hex>` | 403 `AccessDenied` | `bucket` (limitado) | 0 |
+| por defecto | 404 `NoSuchBucket` (R2 llegó a evaluar el bucket ajeno) o 2xx | `cuenta` | 2 |
+| `--bucket-ajeno <bucket temporal>` | 403 `AccessDenied` | `bucket` | 0 |
+| `--bucket-ajeno <bucket temporal>` | 2xx (el objeto de prueba se borra) | `cuenta` | 2 |
+| cualquiera | otra respuesta | `inconcluso` | 1 |
+
+La documentación no fija en qué orden R2 evalúa permisos y existencia para un token limitado, así que la prueba concluyente es la del bucket temporal: con el MCP (`cloudflare-bindings` → `r2_bucket_create`) se crea `qtpillo-alcance-<fecha>`, se corre `exportar_dataset_cli --comprobar --bucket-ajeno qtpillo-alcance-<fecha>` y se borra el bucket (`r2_bucket_delete`). Con `cuenta` no se enciende la exportación: se recrea el token limitado al bucket y se repite la comprobación.
+
 `QTPILLO_DATASET_SAL` (al menos 32 bytes, p. ej. `python -c "import secrets; print(secrets.token_hex(32))"`) va en el
 mismo archivo y en Dokploy. Es fija: los seudónimos y los retiros dependen de ella, y el exportador se detiene si no
 coincide con la huella de `control/v1/sal.json`. Cambiarla exige vaciar el bucket.

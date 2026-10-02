@@ -178,9 +178,10 @@ class ClienteR2:
         extra: Mapping[str, str] | None = None,
         aceptados: tuple[int, ...] = (200,),
         ausente_es_valido: bool = False,
+        bucket: str | None = None,
     ) -> httpx.Response | None:
         validar_clave(clave)
-        ruta = f"/{self._configuracion.bucket}/{clave}"
+        ruta = f"/{bucket or self._configuracion.bucket}/{clave}"
         url = ruta_canonica(ruta)
         intento = 0
         while True:
@@ -261,6 +262,23 @@ class ClienteR2:
     def borrar(self, clave: str) -> None:
         """DELETE idempotente: un objeto que ya no existe (404) no es error."""
         self._solicitar("DELETE", clave, aceptados=(200, 204), ausente_es_valido=True)
+
+    def sondear_bucket(self, bucket: str, clave: str, contenido: bytes) -> tuple[int, str | None]:
+        """PUT a OTRO bucket para medir el alcance del token: devuelve (estado HTTP, código S3) sin lanzar por 4xx.
+
+        Con un token limitado a ``R2_BUCKET`` debe responder 403 ``AccessDenied``. Si la escritura llega a hacerse
+        (2xx: el token alcanza ese bucket), el objeto de prueba se borra antes de volver. Red caída o 5xx tras los
+        reintentos → ``ErrorR2``.
+        """
+        if not PATRON_BUCKET.match(bucket or "") or bucket == self._configuracion.bucket:
+            raise ValueError("el bucket sondeado debe ser otro nombre de bucket válido")
+        cuatro = tuple(estado for estado in range(400, 500) if estado not in ESTADOS_REINTENTABLES)
+        respuesta = self._solicitar("PUT", clave, cuerpo=contenido, bucket=bucket,
+                                    extra={"content-type": "text/plain"}, aceptados=(200, 201, 204, *cuatro))
+        assert respuesta is not None
+        if 200 <= respuesta.status_code < 300:
+            self._solicitar("DELETE", clave, bucket=bucket, aceptados=(200, 204), ausente_es_valido=True)
+        return respuesta.status_code, _codigo_s3(respuesta)
 
 
 def describir(objeto: Any) -> str:

@@ -38,6 +38,9 @@
 --      cuántos con el confirmado entre las candidatas y cuántos sin candidatas.
 -- =============================================================================
 begin;
+-- Un candado ocupado aborta la migración en 10 s en lugar de dejarla esperando detrás del
+-- tráfico de producción.
+set local lock_timeout = '10s';
 
 -- -----------------------------------------------------------------------------
 -- 1. Contrato de entrada de la evaluación: v1, v2 o v3

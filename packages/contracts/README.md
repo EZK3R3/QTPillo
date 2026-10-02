@@ -112,6 +112,7 @@ packages/contracts/
 - Los `CHECK` inline en SQL son copia literal del JSON de este paquete; `$ref` entre archivos (`pipeline.v1` → `senal_condicion.v1`,
   `resultado_antifraude.v1` → `senal_detalle.v1`) se resuelven inlinando el esquema referido cuando se copia al SQL.
 - Un esquema que se copia a un `CHECK` usa solo lo que aplica `pg_jsonschema` en Supabase, que evalúa con semántica draft-7 (DA-37): las tuplas de longitud fija se expresan con `items` de un solo esquema más `minItems` y `maxItems`, sin `prefixItems` ni `items` booleano. `check_contracts.py --check` rechaza esas palabras clave (`incompatibilidades_pg_jsonschema`) y la validación posicional que el esquema no expresa la hace SQL.
+- Las copias literales de los contratos del expediente del validador en las migraciones y pruebas pgTAP 130–135 las vigila `literales_expediente_contracts.py --check` (en `pnpm verify`): cada copia debe ser, como JSON, el esquema expandido vigente; `--write` recopia solo las pruebas pgTAP.
 - Una migración aplicada no se regenera: si otra migración reemplaza uno de sus CHECK, el esquema con el que se generó queda en `congelados/`.
 - La implementación v7 de recaptura es forward-only (migraciones 62–65). Las menciones
   a `recaptura-fft-gb` en documentación, seeds o schemas históricos son historia y

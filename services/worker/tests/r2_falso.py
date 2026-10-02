@@ -18,7 +18,7 @@ from qtpillo_worker.adaptadores.objetos import sigv4
 CUENTA = "0123456789abcdef0123456789abcdef"
 BUCKET = "qtpillo-dataset-pruebas"
 ID_CLAVE = "id-de-token-de-prueba"
-SECRETO = "secreto-r2-de-prueba-que-nunca-debe-salir"
+SECRETO = "secreto-r2-sintetico-que-nunca-debe-salir"
 HOST = f"{CUENTA}.r2.cloudflarestorage.com"
 _AUTORIZACION = re.compile(
     r"^AWS4-HMAC-SHA256 Credential=([^/]+)/(\d{8})/([^/]+)/([^/]+)/aws4_request, "
@@ -38,6 +38,11 @@ class ServidorR2Falso:
     llamadas: list[tuple[str, str]] = field(default_factory=list)
     fallos: list[object] = field(default_factory=list)  # int (estado HTTP) o una excepción httpx
     secreto: str = SECRETO
+    # Alcance del token: «bucket» (limitado a BUCKET: otro bucket responde 403 AccessDenied) o «cuenta» (otro
+    # bucket inexistente responde 404 NoSuchBucket; uno de buckets_ajenos acepta la escritura).
+    alcance: str = "bucket"
+    buckets_ajenos: set[str] = field(default_factory=set)
+    ajenas: list[tuple[str, str, str]] = field(default_factory=list)
 
     def transporte(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._atender)
@@ -65,12 +70,19 @@ class ServidorR2Falso:
                                 region="auto", servicio="s3", momento=momento)
         if not esperada.autorizacion.endswith(f"Signature={firma}"):
             raise AssertionError("SignatureDoesNotMatch")
-        prefijo = f"/{BUCKET}/"
-        assert ruta.startswith(prefijo), "estilo de ruta con el bucket esperado"
-        return ruta[len(prefijo):]
+        bucket, _, clave = ruta.lstrip("/").partition("/")
+        assert bucket and clave, "estilo de ruta /<bucket>/<clave>"
+        return bucket, clave
 
     def _atender(self, request: httpx.Request) -> httpx.Response:
-        clave = self._verificar_firma(request)
+        bucket, clave = self._verificar_firma(request)
+        if bucket != BUCKET:
+            self.ajenas.append((request.method, bucket, clave))
+            if self.alcance == "bucket":
+                return httpx.Response(403, text="<Error><Code>AccessDenied</Code></Error>")
+            if bucket not in self.buckets_ajenos:
+                return httpx.Response(404, text="<Error><Code>NoSuchBucket</Code></Error>")
+            return httpx.Response(204 if request.method == "DELETE" else 200)
         self.llamadas.append((request.method, clave))
         if self.fallos:
             fallo = self.fallos.pop(0)

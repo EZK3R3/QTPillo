@@ -12,7 +12,7 @@ from qtpillo_adaptadores.jwt import CODE_AUTENTICACION_NO_DISPONIBLE, Verificado
 from qtpillo_dominio.errores import ErrorDominio
 
 EMISOR = "http://127.0.0.1:54321/auth/v1"
-TOKEN = "eyJhbGciOiJFUzI1NiIsImtpZCI6ImsxIn0.e30.c2ln"
+TOKEN = "eyJhbGciOiJFUzI1NiIsImtpZCI6ImsxIn0.e30.c2ln"  # gitleaks:allow (JWT sintético; la prueba fija su forma)
 
 
 class JwksQueFalla:

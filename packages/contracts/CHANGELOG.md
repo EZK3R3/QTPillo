@@ -23,7 +23,8 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
     `fotos/v1/<seudonimo>/<orden>.jpg` y `placa`; nivel reducido sin esas claves ni una placa corregida.
   - `preferencia_entrenamiento.v1` (lote 133): la exclusión de las fotos vista por el autor.
   Pruebas: `test_retroalimentacion_esquemas.py`, `test_casos_parecidos_esquema.py`, `test_neurocnt_v3_esquemas.py` y
-  `test_entrenamiento_esquemas.py`.
+  `test_entrenamiento_esquemas.py`. `literales_expediente_contracts.py --check` (con `test_literales_expediente_esquemas.py`)
+  exige que las copias literales de las migraciones y pgTAP 130–135 sean el esquema expandido vigente.
 - Códigos y cabeceras de la API (change `reto1-seguridad-escalabilidad`); `problema.v1` no cambia (su `code` es
   abierto) y ningún JSON Schema cambia. `openapi/qtpillo-api.yaml` declara 429 `limite_originales` en
   `recibirOriginal`, 429 `limite_verificacion` en `verificarExpediente`, 409 `evidencia_no_subida` en `crearReporte` y

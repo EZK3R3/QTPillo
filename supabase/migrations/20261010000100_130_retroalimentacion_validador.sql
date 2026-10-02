@@ -56,6 +56,9 @@
 --      rechaza cualquier otro UPDATE y todo DELETE.
 -- =============================================================================
 begin;
+-- Un candado ocupado aborta la migración en 10 s en lugar de dejarla esperando detrás del
+-- tráfico de producción.
+set local lock_timeout = '10s';
 
 -- -----------------------------------------------------------------------------
 -- 1. Enums

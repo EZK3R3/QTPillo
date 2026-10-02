@@ -26,7 +26,8 @@ from entrenamiento_dobles import (
     jpeg,
     VALIDADORES,
 )
-from r2_falso import BUCKET, CUENTA, ID_CLAVE, SECRETO, ServidorR2Falso
+from r2_falso import BUCKET, CUENTA, ID_CLAVE, ServidorR2Falso
+from r2_falso import SECRETO
 
 CLAVE_SERVICIO = "clave-de-servicio-que-no-debe-salir"
 CONTRASENA_DB = "contrasena-db-que-no-debe-salir"
@@ -248,3 +249,46 @@ def test_modulo_ejecutable_apagado_sin_entorno():
                                env={"PATH": "", "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", "")})
     assert resultado.returncode == 0, resultado.stderr
     assert json.loads(resultado.stdout) == {"estado": "desactivada"}
+
+
+def test_comprobar_falla_con_dos_si_el_token_alcanza_la_cuenta():
+    ejecucion = _Ejecucion(servidor=ServidorR2Falso(alcance="cuenta"))
+    codigo, salida, errores = ejecucion(["--comprobar"], _entorno(QTPILLO_EXPORTACION_HABILITADA=None))
+    resultado = json.loads(salida)
+    assert codigo == 2 and resultado["comprobacion"] == "ok"
+    assert resultado["alcance"]["alcance"] == "cuenta" and resultado["alcance"]["estado_http"] == 404
+    assert resultado["alcance"]["bucket_sondeado"].startswith("qtpillo-alcance-")
+    assert "limitado al bucket" in errores and "R2_ACCESS_KEY_ID" in errores
+    _sin_secretos(salida, errores)
+
+
+def test_comprobar_con_token_limitado_sale_cero_y_lo_informa():
+    ejecucion = _Ejecucion(servidor=ServidorR2Falso(alcance="bucket"))
+    codigo, salida, _ = ejecucion(["--comprobar"], _entorno())
+    alcance = json.loads(salida)["alcance"]
+    assert codigo == 0 and alcance["alcance"] == "bucket" and alcance["codigo_s3"] == "AccessDenied"
+    assert alcance["metodo"] == "bucket_inexistente"
+
+
+def test_comprobar_con_bucket_temporal_es_concluyente():
+    servidor = ServidorR2Falso(alcance="cuenta", buckets_ajenos={"qtpillo-alcance-temporal"})
+    codigo, salida, _ = _Ejecucion(servidor=servidor)(["--comprobar", "--bucket-ajeno", "qtpillo-alcance-temporal"],
+                                                     _entorno())
+    alcance = json.loads(salida)["alcance"]
+    assert codigo == 2 and alcance["alcance"] == "cuenta" and alcance["metodo"] == "bucket_temporal"
+    assert [m for m, _, _ in servidor.ajenas] == ["PUT", "DELETE"]  # el objeto de prueba no queda
+    servidor = ServidorR2Falso(alcance="bucket")
+    codigo, _, _ = _Ejecucion(servidor=servidor)(["--comprobar", "--bucket-ajeno", "qtpillo-alcance-temporal"],
+                                                 _entorno())
+    assert codigo == 0
+    codigo, salida, errores = _Ejecucion(servidor=ServidorR2Falso(alcance="cuenta"))(
+        ["--comprobar", "--bucket-ajeno", "qtpillo-alcance-no-existe"], _entorno())
+    assert codigo == 1 and json.loads(salida)["alcance"]["alcance"] == "inconcluso" and "--bucket-ajeno" in errores
+
+
+@pytest.mark.parametrize("argv", [["--bucket-ajeno", "qtpillo-alcance-x"], ["--comprobar", "--bucket-ajeno", BUCKET],
+                                  ["--comprobar", "--bucket-ajeno", "Mal_Nombre"]])
+def test_bucket_ajeno_mal_usado_sale_dos_sin_red(argv):
+    ejecucion = _Ejecucion()
+    codigo, _, _ = ejecucion(argv, _entorno())
+    assert codigo == 2 and ejecucion.servidor.llamadas == [] and ejecucion.servidor.ajenas == []

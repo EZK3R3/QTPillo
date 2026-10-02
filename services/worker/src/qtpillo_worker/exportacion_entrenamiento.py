@@ -1,7 +1,7 @@
 """Exportación del dataset de entrenamiento a Cloudflare R2 (DA-91, DA-92; RD-06 a RD-09).
 
 Reglas puras (seudónimo, claves, composición, minimización, manifiesto) y la orquestación de una corrida sobre
-tres puertos inyectados: el repositorio (funciones del lote 119, solo ``qtpillo_worker``), el almacén de objetos
+tres puertos inyectados: el repositorio (funciones del lote 134, solo ``qtpillo_worker``), el almacén de objetos
 (R2) y Storage (la derivada redactada). Este módulo no abre red ni base: cada puerto llama y vuelve, de modo que
 ninguna llamada de red ocurre dentro de una transacción.
 
@@ -746,6 +746,36 @@ def _simular(repositorio: PuertoRepositorio, sal: bytes, limite: int, validar_ca
             log.warning("exportacion_caso_invalido reporte=%s codigo=%s", caso.reporte_id, exc.codigo)
             resumen.contar_error(exc.codigo)
     return resumen
+
+
+PREFIJO_BUCKET_ALCANCE = "qtpillo-alcance-"
+
+
+def comprobar_alcance(objetos: Any, *, bucket_ajeno: str | None = None,
+                      reloj: Callable[[], datetime] | None = None) -> dict[str, Any]:
+    """Mide si el token de objetos puede operar fuera de ``R2_BUCKET`` con un PUT a otro bucket.
+
+    Referencia de errores de R2 (https://developers.cloudflare.com/r2/api/error-codes/): ``AccessDenied`` = 403
+    «Insufficient permissions for the requested operation»; ``NoSuchBucket`` = 404 «The specified bucket does not
+    exist». Sin ``bucket_ajeno`` se sondea un bucket inexistente ``qtpillo-alcance-<hex>``: 403 = el token no alcanza
+    otros buckets; 404 = R2 evaluó la existencia del bucket, es decir, el token tiene alcance de cuenta. La
+    documentación no fija en qué orden R2 evalúa permisos y existencia para un token limitado, así que la prueba
+    concluyente es ``bucket_ajeno`` = un bucket temporal que sí existe (creado y borrado con el MCP): 403 = limitado;
+    2xx = alcance de cuenta (el objeto de prueba se borra). Cualquier otra respuesta queda «inconcluso».
+    """
+    momento = (reloj or (lambda: datetime.now(UTC)))()
+    temporal = bucket_ajeno is not None
+    bucket = bucket_ajeno or f"{PREFIJO_BUCKET_ALCANCE}{secrets.token_hex(16)}"
+    clave = clave_comprobacion(momento, "alcance")
+    estado, codigo = objetos.sondear_bucket(bucket, clave, f"qtpillo alcance {iso_utc(momento)}\n".encode("ascii"))
+    if estado == 403:
+        alcance = "bucket"
+    elif 200 <= estado < 300 or (estado == 404 and codigo == "NoSuchBucket" and not temporal):
+        alcance = "cuenta"
+    else:
+        alcance = "inconcluso"
+    return {"alcance": alcance, "metodo": "bucket_temporal" if temporal else "bucket_inexistente",
+            "bucket_sondeado": bucket, "estado_http": estado, "codigo_s3": codigo}
 
 
 def comprobar_r2(objetos: PuertoObjetos, *, reloj: Callable[[], datetime] | None = None,

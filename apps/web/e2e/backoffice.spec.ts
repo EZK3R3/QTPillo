@@ -110,8 +110,11 @@ test.describe('backoffice (E8a, E8b, E9)', () => {
     const estado = await esperarBandeja(page);
     test.skip(estado === 'vacia', 'El remoto no tiene expedientes en revisión: cubierto por decision.component.spec.ts');
 
+    // Vista Detallada (DA-87): los apartados abiertos dejan a la vista la cadena y la evaluación.
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), ['qtpillo.backoffice.vista-expediente', '{"esquema":1,"modo":"detallada"}'] as const);
     await page.getByTestId('fila-bandeja-0').click();
     await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+    await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'detallada');
     await expect(page.getByTestId('evidence-viewer')).toBeVisible();
     await expect(page.getByTestId('tab-original')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getByTestId('chain-timeline')).toBeVisible();

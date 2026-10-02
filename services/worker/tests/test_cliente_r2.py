@@ -14,7 +14,8 @@ from qtpillo_worker.adaptadores.objetos.r2 import (
     ErrorR2,
     validar_clave,
 )
-from r2_falso import BUCKET, CUENTA, ID_CLAVE, SECRETO, ServidorR2Falso
+from r2_falso import BUCKET, CUENTA, ID_CLAVE, ServidorR2Falso
+from r2_falso import SECRETO
 
 
 def _cliente(servidor: ServidorR2Falso, esperas: list[float] | None = None, **opciones) -> ClienteR2:
@@ -126,3 +127,24 @@ def test_configuracion_valida_formas_y_nunca_muestra_credenciales():
         ConfiguracionR2(CUENTA, BUCKET, "", SECRETO)
     with pytest.raises(ConfiguracionR2Invalida):
         ConfiguracionR2(CUENTA, BUCKET, ID_CLAVE, "con espacio")
+
+
+@pytest.mark.parametrize("alcance, ajenos, esperado", [
+    ("bucket", set(), (403, "AccessDenied")),
+    ("cuenta", set(), (404, "NoSuchBucket")),
+    ("cuenta", {"qtpillo-alcance-temporal"}, (200, None)),
+])
+def test_sondear_otro_bucket_devuelve_estado_y_codigo_sin_lanzar(alcance, ajenos, esperado):
+    servidor = ServidorR2Falso(alcance=alcance, buckets_ajenos=ajenos)
+    with _cliente(servidor) as cliente:
+        assert cliente.sondear_bucket("qtpillo-alcance-temporal", "comprobaciones/a.txt", b"x") == esperado
+    metodos = [m for m, _, _ in servidor.ajenas]
+    assert metodos == (["PUT", "DELETE"] if esperado[0] == 200 else ["PUT"])
+    assert servidor.claves() == []
+
+
+def test_sondear_exige_otro_bucket_valido():
+    with _cliente(ServidorR2Falso()) as cliente:
+        for bucket in (BUCKET, "Mal_Nombre", ""):
+            with pytest.raises(ValueError):
+                cliente.sondear_bucket(bucket, "comprobaciones/a.txt", b"x")
