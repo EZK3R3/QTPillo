@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 /**
- * Vista del expediente (DA-87): «Simplificada» (por defecto: la mesa de decisión y los apartados plegados) o
+ * Vista del expediente (DA-88): «Simplificada» (por defecto: la mesa de decisión y los apartados plegados) o
  * «Detallada» (todos los apartados abiertos y el resumen del caso). La preferencia es del navegador del personal y se
  * guarda en `localStorage` como `{ esquema: 1, modo }`; se lee con fallo cerrado: cualquier otra forma, o un
  * almacenamiento inaccesible, deja la Simplificada (y un valor con otra forma se borra).

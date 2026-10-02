@@ -2,7 +2,7 @@
 
 Piezas del expediente del backoffice (`/backoffice/:id`). El orquestador es `../expediente.component.ts` (estilos en
 `../expediente.component.css`): carga con `ExpedienteService`, verifica las firmas Ed25519 con `import()` de
-`compartido/custodia/verificador-firma.ts` y compone la mesa de decisión (DA-87). Objetivo: decidir el caso del día
+`compartido/custodia/verificador-firma.ts` y compone la mesa de decisión (DA-88). Objetivo: decidir el caso del día
 con el mínimo desplazamiento —la evidencia, lo que afirma el sistema y la decisión en el primer pliegue— y profundizar
 solo cuando hace falta, abriendo el apartado que corresponde.
 
@@ -72,7 +72,7 @@ placa, color y marca → `vehiculo`, o el tipo declarado → `reporte` con `obje
 `hecho`; evaluación → `score`) y su `sistema`, que solo precarga el editor; la cadena, la confirmación humana, la línea
 de registro y el pico y placa no llevan objetivo.
 
-## Retroalimentación del equipo (DA-88)
+## Retroalimentación del equipo (DA-89)
 
 `RetroalimentacionEstado` (lo provee `qx-expediente`) lee al abrir `retroalimentaciones_reporte(p_reporte_id)` —una
 lectura, ninguna escritura— y habilita opinar si la función está disponible y el reporte no es propio. Con eso, cada
@@ -86,7 +86,7 @@ leer la lista). El apartado 7 (`qx-retroalimentacion-equipo`) lista lo opinado c
 sin ids. Una corrección propia vigente de la infracción precarga el código de la decisión (`codigoSugerido`), sin
 confirmarlo ni enviarlo. Las funciones llegan por `TRANSPORTE_CONTRATO` (`compartido/clientes/rpc-contrato.ts`).
 
-## Casos parecidos (DA-90)
+## Casos parecidos (DA-91)
 
 `qx-casos-parecidos`, en «Infracción y contexto», lee `casos_parecidos(p_reporte_id, p_origen)` la primera vez que se
 abre el apartado (origen de la corrida vigente) y lo presenta como «Antecedentes del equipo · no es evidencia»: «En N

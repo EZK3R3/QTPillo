@@ -1,7 +1,7 @@
 """Firma AWS Signature Version 4 propia, con ``hmac`` y ``hashlib``, para la API S3 de Cloudflare R2.
 
 Implementa el algoritmo publicado por AWS (solicitud canónica → cadena a firmar → clave derivada → firma) sin
-dependencias nuevas (DA-92: sin boto3). Las pruebas lo contrastan con los vectores oficiales del conjunto
+dependencias nuevas (DA-93: sin boto3). Las pruebas lo contrastan con los vectores oficiales del conjunto
 ``aws4_testsuite`` de AWS y con los ejemplos de firma de la API de S3.
 
 Reglas que fija el algoritmo y que este módulo respeta:

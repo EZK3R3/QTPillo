@@ -30,7 +30,7 @@ const ICONO: Readonly<Record<TipoTarjeta, string>> = {
 };
 
 /**
- * Una tarjeta del panel de afirmaciones (DA-87): título corto con ícono, «Ver detalle» que abre el apartado donde vive
+ * Una tarjeta del panel de afirmaciones (DA-88): título corto con ícono, «Ver detalle» que abre el apartado donde vive
  * el detalle, y cada afirmación como valor destacado —placa en `qx-plate-tag` en claro (solo backoffice), medidor del
  * score con los umbrales del card— con su descripción, su fuente, su confianza estimada (barra y cifra, rotulada para
  * lectores de pantalla) y sus avisos cortos. Sin dato dice «Sin propuesta» y por qué; nunca desaparece. El tono es

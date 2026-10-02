@@ -575,7 +575,7 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
   });
 });
 
-test.describe('expediente: la mesa de decisión cabe en el primer pliegue (RA-03, RA-04, DA-87)', () => {
+test.describe('expediente: la mesa de decisión cabe en el primer pliegue (RA-03, RA-04, DA-88)', () => {
   test.skip(() => !configurado, 'Falta PUBLIC_SUPABASE_URL (la clave del almacenamiento de la sesión sale de ahí)');
   test.skip(() => !CON_BACKOFFICE, 'La superficie portal no tiene rutas del backoffice (salen a su origen)');
 

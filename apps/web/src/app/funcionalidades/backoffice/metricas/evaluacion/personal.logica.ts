@@ -7,7 +7,7 @@ import { ETIQUETA_CAMPO } from '../../expediente/retroalimentacion.logica';
 import { fraccion, sufijoNPequeno, textoFraccion, type Fraccion } from '../estadistica.logica';
 
 /**
- * Métricas según el personal (DA-89, RB-16, RE-04): la base entrega conteos (`metricas_retroalimentacion.v1` y
+ * Métricas según el personal (DA-90, RB-16, RE-04): la base entrega conteos (`metricas_retroalimentacion.v1` y
  * `metricas_concordancia_evaluador.v1`) y aquí se calculan las proporciones con su IC de Wilson al 95 % y el chip
  * «n pequeño» (n < 30). La precisión según el personal es correctos / (correctos + incorrectos + parciales): un parcial
  * no cuenta como acierto y lo no evaluable queda fuera del denominador. Mide solo lo que el equipo revisó y quiso opinar

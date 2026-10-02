@@ -1,7 +1,7 @@
 -- =============================================================================
 -- QTPillo · lote 140 · retroalimentación del equipo sobre las sugerencias del sistema
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.7 decisión humana y retroalimentación) ·
---         docs/arquitectura/decisiones.md (DA-17 RPC auditada, DA-88 retroalimentación
+--         docs/arquitectura/decisiones.md (DA-17 RPC auditada, DA-89 retroalimentación
 --         append-only por RPC, lectura sin ids y valor del sistema copiado por el servidor) ·
 --         packages/contracts/schemas/retroalimentacion_solicitud.v1.json y
 --         retroalimentacion_expediente.v1.json · Ley 1581 de 2012 (retención)

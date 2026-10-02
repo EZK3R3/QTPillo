@@ -1,4 +1,4 @@
-"""Exportación del dataset de entrenamiento a Cloudflare R2 (DA-91, DA-92; RD-06 a RD-09).
+"""Exportación del dataset de entrenamiento a Cloudflare R2 (DA-92, DA-93; RD-06 a RD-09).
 
 Reglas puras (seudónimo, claves, composición, minimización, manifiesto) y la orquestación de una corrida sobre
 tres puertos inyectados: el repositorio (funciones del lote 144, solo ``qtpillo_worker``), el almacén de objetos

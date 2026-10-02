@@ -267,7 +267,7 @@ def test_ingesta_clip_422_metadatos_incoherentes_sin_tocar_la_base(cliente: Test
     assert mundo.repo.llamadas == []
 
 
-# --------------------------------------------------------------------- exclusion del entrenamiento (DA-93)
+# --------------------------------------------------------------------- exclusion del entrenamiento (DA-94)
 
 
 def _enviar_clip_con(cliente: TestClient, mundo, extra: dict):  # noqa: ANN001, ANN202

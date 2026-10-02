@@ -7,7 +7,7 @@ import type { NombreEsquema } from '../../../compartido/contratos/validador-esqu
 import { ErrorContratoRetro } from '../expediente/retroalimentacion.logica';
 
 /**
- * Retroalimentación del expediente (DA-88) contra la base: `registrar_retroalimentacion(p_solicitud)` y
+ * Retroalimentación del expediente (DA-89) contra la base: `registrar_retroalimentacion(p_solicitud)` y
  * `retroalimentaciones_reporte(p_reporte_id)`, ambas solo para validación y administración con cuenta (la base es la
  * barrera). La solicitud se valida contra `retroalimentacion_solicitud.v1` antes de salir y cada respuesta contra
  * `retroalimentacion_expediente.v1` antes de pintarse (fallo cerrado: `RET-CONTRATO`). El validador de JSON Schema se

@@ -59,7 +59,7 @@ export const AVISO_SIN_FIRMA =
   'Decisión registrada sin firma ni sello porque este entorno no usa la API de custodia. Las decisiones exigen la API: pide a administración activar el adaptador api.';
 
 /**
- * Decisión humana (E8c), siempre visible bajo el expediente en una barra compacta de una fila (DA-87): el título, los
+ * Decisión humana (E8c), siempre visible bajo el expediente en una barra compacta de una fila (DA-88): el título, los
  * avisos como chips cortos («Regla sin cotejar», reporte propio, estado sin decisiones; el texto completo en su globo
  * o como texto accesible) y las cuatro acciones con el mismo peso visual. Al elegir una acción, el formulario se abre
  * en la barra (validado con las reglas de la base, con «Cancelar»); resumen en un diálogo que avisa que la decisión

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 145 · NeuroCNT v3 con casos de referencia y concordancia del evaluador
--- Cubre RE-01, RE-02 y RE-04 (sdd/reto1-expediente-validador/spec; DA-67, DA-94) · valida lote 145
+-- Cubre RE-01, RE-02 y RE-04 (sdd/reto1-expediente-validador/spec; DA-67, DA-95) · valida lote 145
 -- Garantia: el CHECK neurocnt_evaluacion_entrada_esquema admite las tres generaciones de la
 -- solicitud (v1, v2 y v3); neurocnt-evaluador-innti-dev avanza en la misma fila (misma clave,
 -- un solo modelo) al prompt neurocnt-evaluacion.v3 con el esquema de entrada v3, y

@@ -34,7 +34,7 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
   (`reiniciar()`, `CicloSesionService`); `conteos()` llama una vez a `conteos_bandeja()` con el tipo generado (`conteosDesdeFilas`) y, en una base local que aún no tiene la función (`PGRST202`), cae a los nueve `count: 'exact'`;
   el score se une desde `antifraude.scores` en el cliente. El resumen «El piloto en cifras» ya no vive aquí: el
   acceso a Métricas queda en la navegación del backoffice.
-- **Expediente** (`expediente.service.ts`; mesa de decisión en [`expediente/`](expediente/README.md), DA-87): vista
+- **Expediente** (`expediente.service.ts`; mesa de decisión en [`expediente/`](expediente/README.md), DA-88): vista
   Simplificada (por defecto) o Detallada, guardada en `localStorage` (`qtpillo.backoffice.vista-expediente`); cabecera
   en una línea (número con copiar, estado del personal, verificación pública como ícono, origen de la captura, ciudad,
   tipo declarado y «recibido» como datos con ícono —el rótulo en el nombre accesible y el globo—, chip de desfase solo

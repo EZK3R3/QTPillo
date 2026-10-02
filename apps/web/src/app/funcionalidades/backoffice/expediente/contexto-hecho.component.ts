@@ -9,7 +9,7 @@ const ICONO: Readonly<Partial<Record<string, string>>> = { via: qxVia, barrio: q
 
 /**
  * Contexto del hecho (T14): vía aproximada, barrio y comuna, hora local, tipo de día, luz y clima como datos con
- * ícono (el rótulo, obvio con el valor, queda en el nombre accesible y en el globo; DA-87), con la procedencia de los
+ * ícono (el rótulo, obvio con el valor, queda en el nombre accesible y en el globo; DA-88), con la procedencia de los
  * datos (fuentes reales frente a simuladas). Lo que falta dice «No disponible»; nada se rellena.
  */
 @Component({

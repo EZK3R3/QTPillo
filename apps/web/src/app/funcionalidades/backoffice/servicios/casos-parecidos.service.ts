@@ -14,7 +14,7 @@ export class ErrorContratoCasos extends Error {
 }
 
 /**
- * Casos parecidos del expediente (DA-90): `casos_parecidos(p_reporte_id, p_origen)` con la sesión del personal (la base
+ * Casos parecidos del expediente (DA-91): `casos_parecidos(p_reporte_id, p_origen)` con la sesión del personal (la base
  * exige validación o administración). Solo lee; la respuesta se valida contra `casos_parecidos.v1` y su origen contra
  * el pedido antes de pintarse (fallo cerrado).
  */

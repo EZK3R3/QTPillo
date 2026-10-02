@@ -1,4 +1,4 @@
-"""Contratos del dataset de entrenamiento y de la exclusión de las fotos (DA-91, DA-93; RD-03, RD-06): el caso por
+"""Contratos del dataset de entrenamiento y de la exclusión de las fotos (DA-92, DA-94; RD-03, RD-06): el caso por
 nivel, el manifiesto de la corrida, la preferencia del autor y el campo opcional de ingesta_reporte.v1. Ningún nivel
 admite el original, coordenadas, relato, comentarios, motivos, rutas ni ids reales; el reducido tampoco fotos ni placa."""
 import copy

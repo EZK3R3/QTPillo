@@ -1,7 +1,7 @@
 -- =============================================================================
 -- QTPillo · test 140 · retroalimentacion del equipo sobre las sugerencias del sistema
 -- Cubre RB-03, RB-04, RB-05, RB-06, RB-07, RB-08, RB-09, RB-10, RB-11, RB-12 y RB-13
--- (sdd/reto1-expediente-validador/spec; DA-88) · valida lote 140
+-- (sdd/reto1-expediente-validador/spec; DA-89) · valida lote 140
 -- Garantia: public.retroalimentaciones tiene RLS sin politicas y no concede ningun privilegio a
 -- los roles de cliente ni de conexion: se escribe solo con registrar_retroalimentacion(jsonb) y
 -- se lee solo con retroalimentaciones_reporte(uuid), dos RPC SECURITY DEFINER con search_path

@@ -157,7 +157,7 @@ def argumentos_crear_reporte(cuerpo: IngestaReporteV1, evidencias: Sequence[dict
     `p_metadatos_captura` viaja sin claves nulas: el CHECK de la base valida la copia literal de `metadatos_captura.v1`,
     que no admite `null` en ningún campo opcional (una clave `camara: null` rompería la regla vía ⇔ camara/archivo).
     `p_excluir_fotos_entrenamiento` viaja solo cuando la persona excluyó sus fotos (`true`): ausente y `false` equivalen
-    al `default false` de la base (DA-93).
+    al `default false` de la base (DA-94).
     """
     argumentos: dict[str, object] = {
         "p_reporte_id": cuerpo.reporte_id,

@@ -14,7 +14,7 @@ import {
   traducirErrorCasos,
 } from './casos-parecidos.logica';
 
-/** Casos parecidos (DA-90, RC-02): referencia del equipo, nunca evidencia; k, nivel y supresión a la vista. */
+/** Casos parecidos (DA-91, RC-02): referencia del equipo, nunca evidencia; k, nivel y supresión a la vista. */
 
 const CASOS = CasosValidos.value as CasosParecidosV1;
 const SUPRIMIDA: CasosParecidosV1 = { ...CASOS, suprimido: true, motivo_supresion: 'casos_insuficientes', nivel: null, firma: null, casos: null, resultados: [], otros: 0 };

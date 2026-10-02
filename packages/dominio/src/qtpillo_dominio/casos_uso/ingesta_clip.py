@@ -173,7 +173,7 @@ def argumentos_crear_reporte_clip(
     """Mapeo 1:1 de `ingesta_clip.v1` a los argumentos `p_*` de `crear_reporte_clip`; los opcionales solo si vienen.
 
     `p_excluir_fotos_entrenamiento` viaja solo cuando el ciudadano excluyó sus fotos y fotogramas (`true`), como en
-    `crear_reporte`: ausente y `false` equivalen al `default false` de la base (DA-93).
+    `crear_reporte`: ausente y `false` equivalen al `default false` de la base (DA-94).
     """
     argumentos: dict[str, object] = {
         "p_reporte_id": cuerpo.reporte_id,

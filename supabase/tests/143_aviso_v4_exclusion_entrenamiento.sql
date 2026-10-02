@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 143 · aviso 2026-10-v4 y exclusion de las fotos del entrenamiento
--- Cubre RD-01, RD-03, RD-04 y RD-05 (sdd/reto1-expediente-validador/spec; DA-68, DA-91, DA-93)
+-- Cubre RD-01, RD-03, RD-04 y RD-05 (sdd/reto1-expediente-validador/spec; DA-68, DA-92, DA-94)
 -- · valida lote 143
 -- Garantia: 2026-10-v4 es el unico aviso vigente, con el titulo y el texto revisado byte a
 -- byte (su huella es la de referencia), y 2026-09-v3 queda cerrado sin borrarse, sin intervalo

@@ -12,7 +12,7 @@ import type { Fuente } from './mapa-evidencia.logica';
 import { COLUMNAS_ACUERDO, COLUMNAS_COBERTURA, COLUMNAS_PRECISION, SESGO_RETRO, presentarRetro } from './personal.logica';
 
 /**
- * Subpestaña «Según el personal» (DA-89, RB-16): precisión de cada sugerencia del sistema según la retroalimentación
+ * Subpestaña «Según el personal» (DA-90, RB-16): precisión de cada sugerencia del sistema según la retroalimentación
  * vigente del equipo, por dato y fuente, con IC de Wilson al 95 % y el chip «n pequeño» (n < 30); cobertura de la
  * retroalimentación entre los reportes revisados, auditoría de los descartes de la IA y acuerdo entre personas. Declara
  * el sesgo de verificación (`met-retro-sesgo`). Con `simulado`, sufijo en cada bloque.

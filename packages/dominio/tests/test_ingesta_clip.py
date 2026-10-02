@@ -287,7 +287,7 @@ def test_ingerir_cantidad_de_recibos_de_foto_incoherente(repo, servicio, recibos
     assert repo.llamadas == []
 
 
-# --------------------------------------------------------------------------- exclusion del entrenamiento (DA-93)
+# --------------------------------------------------------------------------- exclusion del entrenamiento (DA-94)
 
 
 def _ingerir_clip_con(repo, recibos, auditor, extra: dict) -> dict:  # noqa: ANN001

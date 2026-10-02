@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 142 · casos parecidos ya decididos por el equipo
--- Cubre RC-01 (sdd/reto1-expediente-validador/spec; DA-66, DA-67, DA-90) · valida lote 142
+-- Cubre RC-01 (sdd/reto1-expediente-validador/spec; DA-66, DA-67, DA-91) · valida lote 142
 -- Garantia: casos_parecidos(reporte, origen default real) es SECURITY DEFINER, STABLE, con
 -- search_path vacio y una sola firma; la ejecutan authenticated y qtpillo_worker, y dentro solo
 -- validacion y administracion con cuenta o el rol de conexion qtpillo_worker pasan (42501

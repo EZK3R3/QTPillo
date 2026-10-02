@@ -94,7 +94,7 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(page.getByTestId('resumen-respaldo')).toContainText('Respaldo disponible: 2 evidencias');
     await expect(page.getByTestId('resumen-que')).toContainText('Propuesta automática; verifica el código con la evidencia');
 
-    // Mesa de decisión (DA-87, RA-08, RA-12): sin índice sticky; siete apartados con su encabezado, su atajo y su ancla;
+    // Mesa de decisión (DA-88, RA-08, RA-12): sin índice sticky; siete apartados con su encabezado, su atajo y su ancla;
     // en la vista Detallada (la que siembra `interceptar`) todos abiertos y el resumen del caso a la vista.
     await expect(page.getByTestId('indice-expediente')).toHaveCount(0);
     await expect(page.getByTestId('expediente')).toHaveAttribute('data-vista', 'detallada');

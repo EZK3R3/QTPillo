@@ -1,8 +1,8 @@
 -- =============================================================================
 -- QTPillo · lote 145 · evaluador NeuroCNT con casos de referencia del equipo
 -- Fuente: docs/arquitectura/neurocnt.md (evaluación normativa) ·
---         docs/arquitectura/decisiones.md (DA-17 publicación auditada, DA-67, DA-72, DA-90,
---         DA-94 casos de referencia activos con interruptor en configuraciones) ·
+--         docs/arquitectura/decisiones.md (DA-17 publicación auditada, DA-67, DA-72, DA-91,
+--         DA-95 casos de referencia activos con interruptor en configuraciones) ·
 --         packages/contracts/schemas/neurocnt_solicitud_evaluacion_normativa.v3.json,
 --         neurocnt_casos_referencia.v1.json y metricas_concordancia_evaluador.v1.json
 -- Depende de: 04 (configuraciones, modelos_ia, trg_modelo_publicado_inmutable), 28 y 29
@@ -125,7 +125,7 @@ alter table public.configuraciones add constraint config_neurocnt_casos_referenc
 insert into public.configuraciones (clave, version, valor, descripcion, creado_por)
 select 'neurocnt_casos_referencia', 1,
        '{"schema_version":"neurocnt_casos_referencia.v1","habilitado":true,"max_casos":3}'::jsonb,
-       'Casos de referencia del evaluador NeuroCNT (DA-94). Con habilitado = true la solicitud de '
+       'Casos de referencia del evaluador NeuroCNT (DA-95). Con habilitado = true la solicitud de '
        'evaluación lleva, como dato no confiable, hasta max_casos resultados de casos_parecidos(); '
        'con false sale sin el apartado. Rige en la corrida siguiente, sin redespliegue.', null
  where not exists (
@@ -271,7 +271,7 @@ end;
 $$;
 
 comment on function public.metricas_concordancia_evaluador(public.origen_dato, date, date, text) is
-  'QTPillo: metricas_concordancia_evaluador.v1 de un solo origen (DA-67, DA-94): por '
+  'QTPillo: metricas_concordancia_evaluador.v1 de un solo origen (DA-67, DA-95): por '
   'prompt_version del evaluador NeuroCNT, los aprobados con evaluación cerrada del análisis '
   'vigente, cuántos con la candidata principal igual al código confirmado, con el confirmado '
   'entre las candidatas y sin candidatas. Solo conteos y versiones. Solo validador y '

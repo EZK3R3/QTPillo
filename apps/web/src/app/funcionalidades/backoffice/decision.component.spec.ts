@@ -378,7 +378,7 @@ describe('DecisionComponent', () => {
     expect(porTestid('formulario-decision')).not.toBeNull();
   });
 
-  describe('barra compacta y hoja móvil (DA-87)', () => {
+  describe('barra compacta y hoja móvil (DA-88)', () => {
     it('avisos como chips cortos en la fila: «Regla sin cotejar» con su explicación completa en el globo', async () => {
       const { fixture, porTestid, refrescar, raiz } = await montar();
       fixture.componentRef.setInput('reglaSinCotejar', true);

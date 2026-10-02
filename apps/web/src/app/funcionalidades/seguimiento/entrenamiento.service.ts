@@ -14,7 +14,7 @@ export class ErrorContratoEntrenamiento extends Error {
 }
 
 /**
- * Uso de las fotos de un reporte para entrenar (DA-93, RD-05) con la sesión de quien reportó, incluida la anónima:
+ * Uso de las fotos de un reporte para entrenar (DA-94, RD-05) con la sesión de quien reportó, incluida la anónima:
  * `preferencia_entrenamiento(p_reporte_id)` lee y `excluir_reporte_entrenamiento(p_reporte_id)` excluye (irreversible e
  * idempotente; la base solo deja al autor). Ambas responden `preferencia_entrenamiento.v1`, que se valida antes de
  * pintarse. `excluir` solo corre por la acción confirmada de la persona.

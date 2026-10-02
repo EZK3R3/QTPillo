@@ -68,7 +68,7 @@ const PASO_DESPLAZAMIENTO = 40;
  * con botones, rueda, arrastre y teclado; overlays en `<canvas>` desde las cajas normalizadas, redibujados al
  * redimensionar. La imagen se muestra sin filtros ni recortes. Sobre la imagen hay una sola barra (pestañas y
  * herramientas; «Capas» y «¿Cómo usar el visor?» con su texto como nombre accesible y en `title`); las capas, los
- * hallazgos y el aviso del original van debajo, así la imagen empieza arriba (DA-87). La altura máxima del visor sale
+ * hallazgos y el aviso del original van debajo, así la imagen empieza arriba (DA-88). La altura máxima del visor sale
  * de `--qx-visor-alto` cuando el anfitrión la fija.
  */
 @Component({

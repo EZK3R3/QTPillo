@@ -28,7 +28,7 @@ import {
   type ObjetivoRetro,
 } from './retroalimentacion.logica';
 
-/** Lógica pura de la retroalimentación del validador (DA-88): veredictos, editores, solicitud, lista y errores RET-*. */
+/** Lógica pura de la retroalimentación del validador (DA-89): veredictos, editores, solicitud, lista y errores RET-*. */
 
 const REPORTE = '5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b';
 const VEHICULO = '0b6f8e1a-3c2d-4e5f-8a9b-1c2d3e4f5a6b';

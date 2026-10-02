@@ -17,7 +17,7 @@ interface Eco {
 }
 
 /**
- * Métricas según el personal (DA-89, RE-04) con la sesión del personal (la base exige validación o administración):
+ * Métricas según el personal (DA-90, RE-04) con la sesión del personal (la base exige validación o administración):
  * `metricas_retroalimentacion(p_origen, p_desde, p_hasta, p_ciudad_id)` y `metricas_concordancia_evaluador(…)` por
  * `TRANSPORTE_CONTRATO`. El filtro se valida antes de llamar (`MET-RANGO`, `MET-FILTRO`); la respuesta, contra su
  * JSON Schema y contra el origen, el periodo y la ciudad pedidos (`MET-CONTRATO`, fallo cerrado, DA-12). Sin la

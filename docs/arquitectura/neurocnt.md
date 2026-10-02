@@ -120,7 +120,7 @@ evaluaciones v1 y v2 históricas siguen siendo legibles y atribuibles.
 
 La solicitud v3 admite un segundo apartado opcional, `casos_referencia`, hermano
 del relato y nunca dentro del caso canónico: los antecedentes agregados del
-equipo de validación para casos con una firma parecida (DA-90, DA-94). La
+equipo de validación para casos con una firma parecida (DA-91, DA-95). La
 orquestación lo arma así, siempre con lecturas de base fuera de la llamada al
 proveedor:
 
