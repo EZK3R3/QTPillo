@@ -182,6 +182,20 @@ def test_clip_ingesta_rechaza_duracion_24() -> None:
     assert not _validador_clip("ingesta_clip.v1").is_valid(payload)
 
 
+def test_clip_ingesta_excluir_fotos_es_opcional_booleano_y_compatible() -> None:
+    documento = json.loads((SCHEMAS / "ingesta_clip.v1.json").read_text(encoding="utf-8"))
+    assert documento["properties"]["excluir_fotos_entrenamiento"]["type"] == "boolean"
+    assert "excluir_fotos_entrenamiento" not in documento["required"]
+    validador = _validador_clip("ingesta_clip.v1")
+    assert validador.is_valid(_ingesta_clip_con(1))
+    for valor in (True, False):
+        assert validador.is_valid(_ingesta_clip_con(1, excluir_fotos_entrenamiento=valor))
+    for valor in ("true", 1, 0, None, "false"):
+        assert not validador.is_valid(_ingesta_clip_con(1, excluir_fotos_entrenamiento=valor)), valor
+    ts = (Path(__file__).parent / "generated/ts/ingesta_clip.v1.ts").read_text(encoding="utf-8")
+    assert "excluir_fotos_entrenamiento?: boolean;" in ts
+
+
 def test_clip_recibo_valido_y_rechaza_mime_de_foto() -> None:
     validador = _validador_clip("recibo_clip_original.v1")
     recibo = {

@@ -266,6 +266,11 @@ class IngestaClipV1(ContratoValidado):
         max_length=80,
         min_length=1,
     )
+    excluir_fotos_entrenamiento: (
+        bool | None
+    ) = (
+        Field(None, description='Eleccion del ciudadano en la tarjeta de consentimiento (casilla «Excluir mis fotos del entrenamiento»), estampada en el envio al crearlo. true excluye del dataset de entrenamiento sus fotos y los fotogramas del clip (el reporte se exporta en el nivel reducido) y es irreversible; ausente equivale a false: las fotos quedan incluidas. Llega a public.crear_reporte_clip() como p_excluir_fotos_entrenamiento.')
+    )
     metadatos_captura: MetadatosCaptura | None = Field(
         None,
         description='Metadatos de la captura que la PWA declara junto al reporte: via (camara en vivo o archivo de galeria), plataforma y modelo del dispositivo por UA Client Hints (nunca el User-Agent completo), ajustes de la pista de camara (track.getSettings()), formato del archivo de origen (nunca su nombre), espejo de las etiquetas EXIF que la PWA escribio en el JPEG y la procedencia de cada dato. Sin coordenadas: la ubicacion viaja solo en ingesta_reporte.v1.ubicacion; exif_escrito.gps dice unicamente si el JPEG lleva GPS. Coherencia: via camara exige camara y excluye archivo; via galeria exige archivo y excluye camara (if/then/else, aplicado por pg_jsonschema). Sin placa, correo, nombre, documento, IP ni coordenadas. dispositivo.modelo y exif_escrito.make/model identifican el telefono del autor: la retencion los elimina al purgar el expediente.',

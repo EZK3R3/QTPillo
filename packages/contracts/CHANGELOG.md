@@ -7,6 +7,7 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `ingesta_clip.v1`: campo opcional `excluir_fotos_entrenamiento` (booleano; ausente = fotos y fotogramas incluidos), ampliacion compatible de v1 con el precedente de `ingesta_reporte.v1`; la API lo pasa a `crear_reporte_clip()` como `p_excluir_fotos_entrenamiento` solo cuando es true (DA-93, lote 143). Pydantic, TS y `qtpillo-api.yaml` regenerados.
 - Diez contratos del change `reto1-expediente-validador` (DA-88 a DA-94), con pareja de ejemplos `.valido`/`.invalido`
   (el inválido falla por dos motivos o más), lint `pg_jsonschema` limpio y semánticas 2020-12 y draft-7 iguales. Tipos TS
   publicados (`PUBLICADOS`, 45) y modelos Pydantic (`PUBLICADOS_PY`, 36). Las ramas de `allOf` llevan `$comment`, no

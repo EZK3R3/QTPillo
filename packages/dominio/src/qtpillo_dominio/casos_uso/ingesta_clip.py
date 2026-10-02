@@ -170,7 +170,11 @@ def recibir_clip_original(
 def argumentos_crear_reporte_clip(
     cuerpo: IngestaClipV1, evidencias: Sequence[dict[str, object]], clip: dict[str, object]
 ) -> dict[str, object]:
-    """Mapeo 1:1 de `ingesta_clip.v1` a los argumentos `p_*` de `crear_reporte_clip`; los opcionales solo si vienen."""
+    """Mapeo 1:1 de `ingesta_clip.v1` a los argumentos `p_*` de `crear_reporte_clip`; los opcionales solo si vienen.
+
+    `p_excluir_fotos_entrenamiento` viaja solo cuando el ciudadano excluyó sus fotos y fotogramas (`true`), como en
+    `crear_reporte`: ausente y `false` equivalen al `default false` de la base (DA-93).
+    """
     argumentos: dict[str, object] = {
         "p_reporte_id": cuerpo.reporte_id,
         "p_ubicacion": {"lat": cuerpo.ubicacion.lat, "lon": cuerpo.ubicacion.lon},
@@ -194,6 +198,8 @@ def argumentos_crear_reporte_clip(
         ),
     }
     argumentos.update({clave: valor for clave, valor in opcionales.items() if valor is not None})
+    if cuerpo.excluir_fotos_entrenamiento is True:
+        argumentos["p_excluir_fotos_entrenamiento"] = True
     return argumentos
 
 

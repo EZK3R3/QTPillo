@@ -1674,6 +1674,10 @@ _TEXTOS = {
       "type": "array",
       "uniqueItems": true
     },
+    "excluir_fotos_entrenamiento": {
+      "description": "Eleccion del ciudadano en la tarjeta de consentimiento (casilla «Excluir mis fotos del entrenamiento»), estampada en el envio al crearlo. true excluye del dataset de entrenamiento sus fotos y los fotogramas del clip (el reporte se exporta en el nivel reducido) y es irreversible; ausente equivale a false: las fotos quedan incluidas. Llega a public.crear_reporte_clip() como p_excluir_fotos_entrenamiento.",
+      "type": "boolean"
+    },
     "fingerprint_dispositivo": {
       "description": "Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa envios del mismo dispositivo para la senal de rafaga.",
       "pattern": "^[0-9a-f]{16,64}$",

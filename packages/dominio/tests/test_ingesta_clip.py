@@ -285,3 +285,37 @@ def test_ingerir_cantidad_de_recibos_de_foto_incoherente(repo, servicio, recibos
         )
     assert (excinfo.value.code, excinfo.value.detalle) == ("recibo_original_invalido", {"motivo": "cantidad"})
     assert repo.llamadas == []
+
+
+# --------------------------------------------------------------------------- exclusion del entrenamiento (DA-93)
+
+
+def _ingerir_clip_con(repo, recibos, auditor, extra: dict) -> dict:  # noqa: ANN001
+    repo.reporte_clip = _reporte(True)
+    cuerpo = IngestaClipV1.model_validate(d.cuerpo_ingesta_clip() | extra)
+    ingerir_reporte_clip(
+        repo=repo, verificador=recibos, reloj=d.RelojFijo(), auditor=auditor,
+        usuario=Usuario(uid=d.UID, anonimo=False, jwt="x", claims={}), cuerpo=cuerpo,
+        recibo_clip=recibos.emitir(d.datos_recibo_clip()), recibos=[recibos.emitir(d.datos_recibo())],
+    )
+    return repo.llamadas[-1][2]
+
+
+def test_clip_con_fotos_excluidas_del_entrenamiento_envia_p_excluir_fotos_entrenamiento(repo, servicio, recibos, auditor) -> None:
+    argumentos = _ingerir_clip_con(repo, recibos, auditor, {"excluir_fotos_entrenamiento": True})
+    assert argumentos["p_excluir_fotos_entrenamiento"] is True
+
+
+@pytest.mark.parametrize("extra", [{}, {"excluir_fotos_entrenamiento": False}])
+def test_clip_sin_exclusion_o_con_false_no_envia_el_parametro(repo, servicio, recibos, auditor, extra) -> None:
+    argumentos = _ingerir_clip_con(repo, recibos, auditor, extra)
+    assert "p_excluir_fotos_entrenamiento" not in argumentos
+
+
+@pytest.mark.parametrize("valor", ["true", 1, None, 0, "false"])
+def test_clip_exclusion_no_booleana_se_rechaza_en_el_contrato_sin_coercion(repo, valor) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        IngestaClipV1.model_validate(d.cuerpo_ingesta_clip() | {"excluir_fotos_entrenamiento": valor})
+    assert repo.llamadas == []
