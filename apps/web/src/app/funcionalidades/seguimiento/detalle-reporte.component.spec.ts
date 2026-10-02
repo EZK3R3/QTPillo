@@ -7,7 +7,7 @@ import type { FilaMisReportes } from './reportes.service';
 import { ReportesService, type DetalleReporte } from './reportes.service';
 import { DetalleReporteComponent } from './detalle-reporte.component';
 import { SesionService } from '../../compartido/clientes/sesion.service';
-import { VideoTemporalService } from '../backoffice/servicios/video-temporal.service';
+import { VideoTemporalService } from '../../compartido/clientes/video-temporal.service';
 
 /**
  * T8 — derivada a demanda del clip: sin derivada se muestra el mensaje de procesamiento (nunca una imagen

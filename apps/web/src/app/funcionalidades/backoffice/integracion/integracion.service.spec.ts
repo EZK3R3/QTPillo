@@ -1,9 +1,11 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LIMITE_PETICION_MS } from '../../../compartido/clientes/red';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { COLUMNAS_EXCLUIDAS_AUDITORIA, TAMANO_PAGINA_AUDITORIA, TAMANO_PAGINA_AUDITORIA_INTEGRACION } from '../admin/auditoria.logica';
 import { clienteSupabaseFalso, filas, type ConsultaFalsa, type ResponderFalso } from '../admin/cliente-supabase.fixtures';
+import { mensajeCodigo } from './integracion.logica';
 import { CLAVE_MODO_DEMO, FILTRO_ACCIONES_INTEGRACION, IntegracionService, leerModoDemo, sondearServicio } from './integracion.service';
 
 
@@ -184,5 +186,51 @@ describe('sondeo de salud', () => {
       peticion: async () => respuestaOk({}),
     });
     expect(lento.estado).toBe('degradado');
+  });
+});
+
+describe('consola de avisos: peticiones con límite de tiempo y códigos de error', () => {
+  function conApi() {
+    const { servicio } = montar(() => filas([]));
+    Object.defineProperty(servicio, 'apiUrl', { value: 'https://api.qtpillo.test' });
+    return servicio;
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('cada petición lleva una señal con límite; una API colgada termina en transporte_tiempo_agotado', async () => {
+    vi.useFakeTimers();
+    let senal: AbortSignal | undefined;
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
+      senal = init.signal ?? undefined;
+      return new Promise<Response>((_ok, ko) => init.signal?.addEventListener('abort', () => ko(init.signal?.reason)));
+    }));
+    const servicio = conApi();
+    const promesa = servicio.conteosAvisos('qtp_sintetica', null).catch((e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(LIMITE_PETICION_MS);
+    expect(senal).toBeDefined();
+    expect(await promesa).toBe('transporte_tiempo_agotado');
+  });
+
+  it('409 reporte_purgado y 429 limite_llamadas llegan como su código, con texto propio en la consola', async () => {
+    const respuestas = [
+      new Response(JSON.stringify({ code: 'reporte_purgado' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } }),
+      new Response(JSON.stringify({ code: 'limite_llamadas' }), { status: 429, headers: { 'Content-Type': 'application/problem+json' } }),
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => respuestas.shift()));
+    const servicio = conApi();
+    await expect(servicio.conteosAvisos('qtp_sintetica', null)).rejects.toThrow('reporte_purgado');
+    await expect(servicio.conteosAvisos('qtp_sintetica', null)).rejects.toThrow('limite_llamadas');
+    expect(mensajeCodigo('reporte_purgado')).toContain('se purgó por retención');
+    expect(mensajeCodigo('limite_llamadas')).toContain('cupo de llamadas');
+  });
+
+  it('sin red: transporte_no_disponible', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }));
+    await expect(conApi().conteosAvisos('qtp_sintetica', null)).rejects.toThrow('transporte_no_disponible');
   });
 });

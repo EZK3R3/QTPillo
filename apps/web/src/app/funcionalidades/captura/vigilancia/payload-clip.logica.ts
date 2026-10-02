@@ -57,6 +57,11 @@ export interface EntradaPayloadClip {
   readonly origen_captura: 'live' | 'galeria';
   readonly fingerprint?: string;
   readonly metadatos_captura?: MetadatosCapturaV1;
+  /**
+   * Elección de la casilla «Excluir mis fotos del entrenamiento» del consentimiento. Solo `true` viaja (como
+   * `excluir_fotos_entrenamiento: true`); `false` o ausente no añade el campo, nunca `null`.
+   */
+  readonly excluir_fotos_entrenamiento?: boolean;
 }
 
 export interface ConstruccionPayloadClip {
@@ -121,6 +126,7 @@ export function construirPayloadClip(e: EntradaPayloadClip): ConstruccionPayload
     origen_captura: e.origen_captura,
     ...(e.fingerprint && { fingerprint_dispositivo: e.fingerprint }),
     ...(e.metadatos_captura && { metadatos_captura: e.metadatos_captura }),
+    ...(e.excluir_fotos_entrenamiento === true && { excluir_fotos_entrenamiento: true }),
     clip: {
       ruta_storage: rutaStorageClip(e.uid, e.reporte_id, e.clip.evidencia_id, extension),
       mime: mimeClip,

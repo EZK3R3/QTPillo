@@ -17,8 +17,13 @@ petición, cada uno con su propio `code` de 429.
 | originales | subidas por `sub` del JWT (también anónimo) en una hora | 30 | 429 `limite_originales` + `Retry-After` |
 | originales | subidas por dirección en una hora | 120 | 429 `limite_originales` + `Retry-After` |
 | originales | subidas de todo el proceso por minuto | 300 | 429 `limite_originales` + `Retry-After` |
+| clips de vídeo | subidas por `sub` del JWT (también anónimo) en una hora | 6 | 429 `limite_clips` + `Retry-After` |
+| clips de vídeo | subidas por dirección en una hora | 20 | 429 `limite_clips` + `Retry-After` |
+| clips de vídeo | subidas de todo el proceso por minuto | 20 | 429 `limite_clips` + `Retry-After` |
 | verificación pública | consultas por dirección por minuto | 30 | 429 `limite_verificacion` + `Retry-After` |
 | verificación pública | consultas de todo el proceso por minuto | 600 | 429 `limite_verificacion` + `Retry-After` |
+| avisos salientes | envíos manuales por validador en una ventana deslizante | 200 en 10 min | 429 `limite_llamadas` + `Retry-After` |
+| avisos salientes | envíos manuales de todo el proceso por minuto | 300 | 429 `limite_llamadas` + `Retry-After` |
 
 La concurrencia de la voz no vive aquí: la acota `ColaVoz` (`qtpillo_api.voz.cola`), con su ejecutor propio, una
 espera acotada y un máximo de peticiones en curso por identidad (503 `voz_ocupada`). Los rechazos de api key de
@@ -289,11 +294,27 @@ class LimitadorOriginales(LimitadorVentana):
     CODE_LIMITE = "limite_originales"
 
 
+class LimitadorClips(LimitadorVentana):
+    """Subidas de clips de vídeo por identidad en una ventana deslizante y por todo el proceso por minuto, como
+    `LimitadorOriginales` pero con su propio cupo: un clip pesa hasta 32 MiB y ocupa Storage y ancho de banda veinte
+    veces más que una foto. Dos instancias (por `sub` y por dirección) y `admitir_todas`."""
+
+    CODE_LIMITE = "limite_clips"
+
+
 class LimitadorVerificacion(LimitadorVentana):
     """Consultas de `GET /v1/verificar/{numero}` por dirección por minuto y de todo el proceso por minuto: cada consulta
     que no está en la caché abre una transacción y recorre la cadena del expediente."""
 
     CODE_LIMITE = "limite_verificacion"
+
+
+class LimitadorAvisos(LimitadorVentana):
+    """Envíos manuales de avisos salientes (enviar, reintentar, envío masivo) por validador en una ventana deslizante y
+    de todo el proceso por minuto: cada aviso cuesta 1, así que un lote de 50 cuenta 50. Cada envío es una petición HTTP
+    saliente al destino; el 429 lleva el `code` del catálogo cerrado de integración."""
+
+    CODE_LIMITE = "limite_llamadas"
 
 
 def admitir_todas(limites: Iterable[tuple[LimitadorVentana, str]]) -> None:
@@ -334,6 +355,8 @@ __all__ = [
     "PREFIJO_IPV6",
     "Cupo",
     "LimitadorAsistente",
+    "LimitadorAvisos",
+    "LimitadorClips",
     "LimitadorOriginales",
     "LimitadorVentana",
     "LimitadorVerificacion",

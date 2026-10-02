@@ -42,6 +42,94 @@ _ATRIBUTOS_TEXTO = ("color", "marca", "clase")
 _ATRIBUTOS_CONF = ("color_conf", "marca_conf", "clase_conf")
 _CLAVES_ATRIBUTOS = frozenset(_ATRIBUTOS_TEXTO + _ATRIBUTOS_CONF + ("region",))
 
+#: Vocabulario cerrado del color observado: colores base y modificadores habituales
+#: de la ficha RUNT. Un color con cualquier otra palabra queda ``null`` (el comparador
+#: lo trata como indeterminado): el texto libre del VLM no llega al validador.
+_COLORES_BASE = frozenset({
+    "blanco", "negro", "gris", "plata", "plateado", "rojo", "azul", "verde", "amarillo",
+    "naranja", "cafe", "marron", "beige", "dorado", "vino", "morado", "violeta",
+    "rosado", "fucsia", "turquesa", "bronce", "multicolor",
+})
+_MODIFICADORES_COLOR = frozenset({
+    "tinto", "claro", "oscuro", "perla", "metalizado", "metalico", "mate", "perlado",
+})
+#: "y" solo une dos colores base ("blanco y negro"); nunca va al principio ni al final.
+_CONECTOR_COLOR = "y"
+#: Clases de vehículo admitidas (y los alias que el comparador ya resuelve).
+_CLASES_VEHICULO = frozenset({
+    "automovil", "auto", "carro", "campero", "camioneta", "motocicleta", "moto",
+    "motocarro", "cuatrimoto", "bus", "buseta", "microbus", "camion", "tractocamion",
+    "volqueta", "bicicleta",
+})
+#: Marca (no hay catálogo de marcas en el repositorio): una palabra alfabética, o dos
+#: palabras con mayúscula inicial ("Land Rover") o tipo modelo con dígitos ("i10").
+_MARCA_PALABRA_RE = re.compile(r"^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ-]{0,19}$")
+_MARCA_CAPITAL_RE = re.compile(r"^[A-ZÀ-Þ][A-Za-zÀ-ÿ-]{0,19}$")
+_MARCA_MODELO_RE = re.compile(r"^(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{0,19}$")
+
+
+def _color_valido(tokens: list[str]) -> bool:
+    if not 0 < len(tokens) <= 4 or tokens[0] == _CONECTOR_COLOR or tokens[-1] == _CONECTOR_COLOR:
+        return False
+    if not any(token in _COLORES_BASE for token in tokens):
+        return False
+    for posicion, token in enumerate(tokens):
+        if token == _CONECTOR_COLOR:
+            # Une dos colores base: "blanco y negro".
+            if tokens[posicion + 1] not in _COLORES_BASE:
+                return False
+        elif token not in _COLORES_BASE and token not in _MODIFICADORES_COLOR:
+            return False
+    return True
+
+
+def _marca_valida(valor: object) -> bool:
+    if not isinstance(valor, str):
+        return False
+    tokens = valor.split()
+    if len(tokens) == 1:
+        return bool(_MARCA_PALABRA_RE.match(tokens[0]) or _MARCA_MODELO_RE.match(tokens[0]))
+    if len(tokens) == 2:
+        return all(_MARCA_CAPITAL_RE.match(t) or _MARCA_MODELO_RE.match(t) for t in tokens)
+    return False
+
+
+def _normalizar_texto(valor: object) -> str | None:
+    import unicodedata
+
+    if not isinstance(valor, str):
+        return None
+    texto = "".join(
+        caracter for caracter in unicodedata.normalize("NFKD", valor.strip().lower())
+        if not unicodedata.combining(caracter)
+    )
+    texto = " ".join(texto.split())
+    return texto or None
+
+
+def normalizar_atributos(valor: dict) -> dict:
+    """Atributos observados contra catálogos cerrados (color, clase) y forma acotada (marca).
+
+    Un valor fuera de catálogo pasa a ``null`` junto con su confianza: el
+    comparador lo deja ``indeterminado`` en vez de mostrar texto libre del modelo.
+    """
+    salida = dict(valor)
+    color = _normalizar_texto(valor.get("color"))
+    if color is not None and not _color_valido(color.split()):
+        color = None
+    clase = _normalizar_texto(valor.get("clase"))
+    if clase not in _CLASES_VEHICULO:
+        clase = None
+    # La forma de la marca se juzga sobre el texto original (mayúsculas incluidas).
+    marca_cruda = valor.get("marca")
+    marca = _normalizar_texto(marca_cruda) if _marca_valida(
+        marca_cruda.strip() if isinstance(marca_cruda, str) else None) else None
+    for clave, normalizado in (("color", color), ("clase", clase), ("marca", marca)):
+        salida[clave] = normalizado
+        if normalizado is None and (clave + "_conf") in salida:
+            salida[clave + "_conf"] = None
+    return salida
+
 _CODIGO_RE = re.compile(r"^[A-H][.][0-9]{2}$")
 _LITERAL_RE = re.compile(r"^[a-z]$")
 _FIN_RE = re.compile(r"^[a-z_]{1,20}$")
@@ -229,13 +317,15 @@ def _entrega_atributos(valor: object, ref: str, modelo: str | None) -> dict:
     if not atributos_validos(valor):
         log_neuralmask("vlm_innti", ref, "vlm_salida_invalida etapa=atributos")
         return _entrega_fallida(CODIGO_SALIDA_INVALIDA, False)
+    atributos = normalizar_atributos(valor)
+    # Confianza informada de lo que sí se entrega: un atributo anulado no aporta.
     confianzas = [
-        _numero_01(valor.get(clave)) or 0.0
+        _numero_01(atributos.get(clave)) or 0.0
         for clave in _ATRIBUTOS_CONF
     ]
     entrega = {
         "estado": "entregada",
-        "atributos": valor,
+        "atributos": atributos,
         "confianza_informada": max(confianzas) if confianzas else 0.0,
     }
     if modelo:

@@ -74,7 +74,7 @@ function fotogramas() {
   };
 }
 
-async function montar(opciones: { medida?: unknown; extraidos?: unknown; cola?: ReturnType<typeof colaFalsa> } = {}) {
+async function montar(opciones: { medida?: unknown; extraidos?: unknown; cola?: ReturnType<typeof colaFalsa>; contexto?: ContextoEnvioClip } = {}) {
   const cola = opciones.cola ?? colaFalsa();
   TestBed.configureTestingModule({
     providers: [
@@ -86,7 +86,7 @@ async function montar(opciones: { medida?: unknown; extraidos?: unknown; cola?: 
   });
   const fixture = TestBed.createComponent(EnvioClipComponent);
   fixture.componentRef.setInput('clip', CLIP);
-  fixture.componentRef.setInput('contexto', CONTEXTO);
+  fixture.componentRef.setInput('contexto', opciones.contexto ?? CONTEXTO);
   await fixture.whenStable();
   return { fixture, cola };
 }
@@ -130,5 +130,18 @@ describe('qx-envio-clip', () => {
     expect(cola.procesar).toHaveBeenCalledWith({ ignorarEspera: true });
     expect(q(fixture, 'envio-clip-recibido')?.textContent).toContain('Recibido');
     expect(q(fixture, 'lnk-ver-recibo')).not.toBeNull();
+  });
+
+  it('estampa la exclusión de fotos del entrenamiento del contexto en el payload encolado; sin elegirla no va el campo', async () => {
+    const payloadEncolado = async (contexto: ContextoEnvioClip) => {
+      const { fixture, cola } = await montar({ contexto });
+      q<HTMLButtonElement>(fixture, 'btn-enviar-clip')!.click();
+      await vi.waitFor(() => expect(cola.encolar).toHaveBeenCalledTimes(1));
+      TestBed.resetTestingModule();
+      return cola.encolar.mock.calls[0]![0].payload;
+    };
+    expect((await payloadEncolado({ ...CONTEXTO, excluir_fotos_entrenamiento: true })).excluir_fotos_entrenamiento).toBe(true);
+    expect('excluir_fotos_entrenamiento' in (await payloadEncolado(CONTEXTO))).toBe(false);
+    expect('excluir_fotos_entrenamiento' in (await payloadEncolado({ ...CONTEXTO, excluir_fotos_entrenamiento: false }))).toBe(false);
   });
 });

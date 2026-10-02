@@ -29,7 +29,8 @@ DESCRIPCIONES: Mapping[int, str] = {
     ),
     429: (
         "Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por sesion o por direccion "
-        "(limite_originales) o verificaciones por direccion (limite_verificacion); cabecera Retry-After en segundos."
+        "(limite_originales), clips por sesion o por direccion (limite_clips) o verificaciones por direccion "
+        "(limite_verificacion); cabecera Retry-After en segundos."
     ),
     500: "La salida de la base no cumple el contrato (contrato_salida_invalido).",
     502: "Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).",

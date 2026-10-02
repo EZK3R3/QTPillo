@@ -92,7 +92,7 @@ def _cabeceras() -> dict[str, str]:
 
 
 def _cliente(config, mundo, avisos):  # noqa: ANN001
-    mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="ssdd", scopes=frozenset())
+    mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="ssdd", scopes=frozenset({"expedientes:leer", "expedientes:decidir"}))
     mundo.roles.roles[d.UID] = "validador"
     return TestClient(_app(config, mundo, avisos=avisos), raise_server_exceptions=False)
 

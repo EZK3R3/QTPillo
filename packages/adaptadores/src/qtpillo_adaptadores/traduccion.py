@@ -75,6 +75,15 @@ LISTA_SELLO: ListaBlanca = {
     "sello_prueba_invalida": ("sello_prueba_invalida", "invalido"),
 }
 LISTA_VACIA: ListaBlanca = {}
+# Avisos salientes: la entrega exige el reclamo vigente del aviso y nunca toca un aviso purgado o cerrado.
+LISTA_AVISOS: ListaBlanca = {
+    "aviso_sin_reclamo": ("aviso_ocupado", "conflicto"),
+    "aviso_purgado": ("reporte_purgado", "conflicto"),
+    "aviso_transicion_invalida": ("aviso_no_reenviable", "invalido"),
+    "aviso_cerrado": ("aviso_no_reenviable", "invalido"),
+    "aviso_intentos_agotados": ("aviso_no_reenviable", "invalido"),
+    "aviso_inexistente": ("aviso_no_encontrado", "no_encontrado"),
+}
 
 
 def detalle_limite(detalle_bruto: object) -> dict[str, object]:
@@ -121,8 +130,17 @@ def traducir(
     return ErrorDominio("base_datos_no_disponible", "dependencia")
 
 
+def traducir_excepcion(exc: BaseException, lista: ListaBlanca) -> ErrorDominio:
+    """`traducir` sobre una excepción de psycopg (o cualquiera con `sqlstate` y `diag.message_primary`), para los
+    adaptadores que dejan pasar el error de la base; sin SQLSTATE ni prefijo conocido, `base_datos_no_disponible`."""
+    diag = getattr(exc, "diag", None)
+    mensaje = getattr(diag, "message_primary", None) or str(exc)
+    return traducir(sqlstate=getattr(exc, "sqlstate", None), mensaje=mensaje, lista=lista)
+
+
 __all__ = [
     "LISTA_ACCESO_EVIDENCIA",
+    "LISTA_AVISOS",
     "LISTA_CREAR_REPORTE",
     "LISTA_DECISION",
     "LISTA_FIRMA",
@@ -133,4 +151,5 @@ __all__ = [
     "PATRON_PREFIJO",
     "detalle_limite",
     "traducir",
+    "traducir_excepcion",
 ]

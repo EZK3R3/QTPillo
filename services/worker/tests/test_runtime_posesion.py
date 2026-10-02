@@ -384,3 +384,93 @@ def test_archivo_de_latido_se_toca_y_se_congela_con_una_corrida_colgada():
         del runtime._corridas[1]
         runtime.tocar_latido()
         assert os.path.getmtime(ruta) > 0
+
+
+def test_job_de_avisos_lento_no_retrasa_corridas_ni_latido():
+    with tempfile.TemporaryDirectory() as tmp:
+        ruta = os.path.join(tmp, "latido")
+        en_job, soltar = threading.Event(), threading.Event()
+        tomadas: list[int] = []
+
+        def job():
+            en_job.set()
+            soltar.wait(5)  # pasada lenta: reintentos HTTP, goteo
+            return {}
+
+        runtime = WorkerRuntime(_cfg(archivo_latido=ruta), {
+            "corrida": lambda: {"tomar_analisis": lambda: tomadas.append(1) or None},
+            "job_avisos": job,
+        })
+        try:
+            hilo = threading.Thread(target=runtime.run, kwargs={"max_cycles": 3}, daemon=True)
+            hilo.start()
+            assert en_job.wait(3)
+            hilo.join(3)
+            assert not hilo.is_alive(), "el bucle de corridas no espera al job de avisos"
+            assert len(tomadas) == 3
+            assert os.path.exists(ruta)
+        finally:
+            soltar.set()
+
+
+def test_apagado_espera_al_aviso_en_vuelo_y_no_duplica_el_hilo():
+    from qtpillo_worker.runtime import ESPERA_AVISOS_S
+
+    en_job, terminado = threading.Event(), threading.Event()
+    hilos_avisos: list[str] = []
+
+    def job():
+        hilos_avisos.append(threading.current_thread().name)
+        en_job.set()
+        time.sleep(0.3)  # aviso en vuelo: publicar y registrar
+        terminado.set()
+        return {}
+
+    runtime = WorkerRuntime(_cfg(poll_interval_s=0.05), {
+        "corrida": lambda: {"tomar_analisis": lambda: None}, "job_avisos": job})
+    hilo = threading.Thread(target=runtime.run, daemon=True)
+    hilo.start()
+    assert en_job.wait(3)
+    runtime.solicitar_apagado()
+    hilo.join(5)
+    assert not hilo.is_alive()
+    assert terminado.is_set(), "run() espera al aviso en vuelo antes de volver"
+    assert ESPERA_AVISOS_S <= 2
+
+    # Un segundo run() con el hilo anterior vivo no arranca otro.
+    bloqueo = threading.Event()
+    runtime2 = WorkerRuntime(_cfg(), {"corrida": lambda: {"tomar_analisis": lambda: None},
+                                      "job_avisos": lambda: bloqueo.wait(10) and {}})
+    try:
+        runtime2._arrancar_avisos()
+        primero = runtime2._hilo_avisos
+        runtime2._ready = True
+        assert runtime2._arrancar_avisos() is None and runtime2._hilo_avisos is primero
+    finally:
+        bloqueo.set()
+        runtime2._detener_avisos(esperar=True)
+
+
+def test_despacho_de_video_lento_no_retrasa_corridas_ni_latido():
+    with tempfile.TemporaryDirectory() as tmp:
+        ruta = os.path.join(tmp, "latido")
+        en_video, soltar = threading.Event(), threading.Event()
+        tomadas: list[int] = []
+
+        def job_video():
+            en_video.set()
+            soltar.wait(5)  # ffmpeg + EgoBlur por fotograma
+            return {}
+
+        runtime = WorkerRuntime(_cfg(archivo_latido=ruta), {
+            "corrida": lambda: {"tomar_analisis": lambda: tomadas.append(1) or None},
+            "job_video": job_video,
+        })
+        try:
+            hilo = threading.Thread(target=runtime.run, kwargs={"max_cycles": 3}, daemon=True)
+            hilo.start()
+            assert en_video.wait(3)
+            hilo.join(3)
+            assert not hilo.is_alive() and len(tomadas) == 3 and os.path.exists(ruta)
+        finally:
+            soltar.set()

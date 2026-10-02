@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
-import { ApiCustodiaCliente } from '../../../compartido/clientes/api-custodia.cliente';
-import { ErrorApi } from '../../../compartido/clientes/api-custodia.logica';
+import { ApiCustodiaCliente } from './api-custodia.cliente';
+import { ErrorApi } from './api-custodia.logica';
 import {
   INTERVALO_POLL_MS,
   VideoTemporalService,

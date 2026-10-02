@@ -2,8 +2,8 @@
 
 Cubre: 201/200/400/403/409/413/415/422/502 del recibo de clip, la ingesta write-first con
 cabecera `Qtpillo-Recibo-Clip`, la idempotencia verificada por material (200 con ya_recibido)
-y la cuota de originales compartida con las fotos (429 `limite_originales` por sesión y por IP
-en la ruta real, sin registrar la carga rechazada).
+y la cuota propia de clips (429 `limite_clips` por sesión y por IP en la ruta real, sin registrar la carga
+rechazada); un clip no consume el cupo de las fotos.
 """
 
 from __future__ import annotations
@@ -155,39 +155,39 @@ def test_clip_401_sin_jwt(cliente: TestClient) -> None:
     assert respuesta.status_code == 401 and respuesta.json()["code"] == "token_invalido"
 
 
-# ------------------------------------------------- cuota de originales compartida (misma que fotos)
+# ------------------------------------------------- cuota propia de clips (no la de las fotos)
 
 
 def test_clip_429_por_sesion_sin_tocar_storage(mundo, verificador_jwt) -> None:  # noqa: ANN001
-    config = config_con(QTPILLO_API_ORIGINALES_POR_HORA="2")
+    config = config_con(QTPILLO_API_CLIPS_POR_HORA="2")
     with componer(config, mundo, verificador_jwt) as cliente:
         assert [subir_clip(cliente).status_code for _ in range(2)] == [201, 201]
         tercera = subir_clip(cliente)
     assert tercera.status_code == 429
-    assert tercera.json()["code"] == "limite_originales"
+    assert tercera.json()["code"] == "limite_clips"
     assert 3000 <= int(tercera.headers["retry-after"]) <= 3600
     assert len(mundo.almacen.llamadas) == 2
 
 
 def test_clip_429_por_direccion_aunque_cambie_la_sesion(mundo, verificador_jwt) -> None:  # noqa: ANN001
-    config = config_con(QTPILLO_API_ORIGINALES_POR_HORA_IP="3")
+    config = config_con(QTPILLO_API_CLIPS_POR_HORA_IP="3")
     xff = {"X-Forwarded-For": "198.51.100.20"}
     with componer(config, mundo, verificador_jwt) as cliente:
         for uid in (d.UID, d.OTRO_UID, UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")):
             assert subir_clip(cliente, cabeceras={**da.bearer(da.token(uid)), **xff}).status_code in {200, 201}
         cuarta = subir_clip(cliente, cabeceras={**da.bearer(da.token(d.OTRO_UID)), **xff})
-        assert cuarta.status_code == 429 and cuarta.json()["code"] == "limite_originales"
+        assert cuarta.status_code == 429 and cuarta.json()["code"] == "limite_clips"
         # Cambiar la IP esquiva el límite por dirección (la sesión ya estaba saturada).
         otra = subir_clip(cliente, cabeceras={**da.bearer(da.token(d.OTRO_UID)), "X-Forwarded-For": "198.51.100.21"})
         assert otra.status_code in {200, 201}
 
 
 def test_clip_429_no_registra_carga_exitosa(mundo, verificador_jwt) -> None:  # noqa: ANN001
-    config = config_con(QTPILLO_API_ORIGINALES_POR_HORA="1")
+    config = config_con(QTPILLO_API_CLIPS_POR_HORA="1")
     with componer(config, mundo, verificador_jwt) as cliente:
         assert subir_clip(cliente).status_code == 201
         rechazado = subir_clip(cliente)
-    assert rechazado.status_code == 429 and rechazado.json()["code"] == "limite_originales"
+    assert rechazado.status_code == 429 and rechazado.json()["code"] == "limite_clips"
     # El rechazado no tocó Storage ni dejó constancia: solo cuenta la carga permitida.
     assert len(mundo.almacen.llamadas) == 1
     assert mundo.servicio.llamadas == ["registrar_constancia_clip"]

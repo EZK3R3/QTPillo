@@ -2,6 +2,7 @@ import { InjectionToken, inject } from '@angular/core';
 import type { VozSolicitudV1 } from '@contratos/generated/ts/voz_solicitud.v1';
 
 import { environment } from '../../../environments/environment';
+import { LIMITE_PETICION_MS, senalConLimite } from '../clientes/red';
 import { SupabaseService } from '../clientes/supabase.service';
 import type { VelocidadVoz } from './accesibilidad.logica';
 import { partirEnDos, trocear } from './lector.logica';
@@ -478,6 +479,7 @@ export class MotorQtpillo implements MotorLectura {
         headers: { Accept: 'application/json' },
         credentials: 'omit',
         cache: 'no-store',
+        signal: senalConLimite(LIMITE_PETICION_MS),
       });
       if (!respuesta.ok) return null;
       const valor = await leerJson(respuesta);

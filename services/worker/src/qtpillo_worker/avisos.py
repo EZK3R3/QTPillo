@@ -16,19 +16,28 @@ recibe bytes ya canónicos.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from qtpillo_adaptadores.avisos_salida import AvisoSaliente, asesor_aviso, cuerpo_canonico, es_notificable
+from qtpillo_adaptadores.webhook_destino import entrega_no_intentada
 
 from .errores import describir_error
 
 _log = logging.getLogger(__name__)
 
-LOTE_POR_DEFECTO = 50
+#: Avisos reclamados por pasada. Con un destino lento la pasada entera (lote × timeout)
+#: debe caber holgada en la vigencia del reclamo; un lote corto también acota lo que
+#: queda reclamado sin enviar si el proceso se apaga.
+LOTE_POR_DEFECTO = 10
 CONFIG_POR_DEFECTO: Mapping[str, object] = {"version": 1, "destino": "mock", "timeout_ms": 5000}
+#: Vigencia del reclamo si el repositorio no la expone (la del adaptador Postgres).
+VIGENCIA_RECLAMO_S = 330.0
+#: Margen sobre el timeout del destino para registrar el intento antes de que venza el reclamo.
+MARGEN_ENTREGA_S = 15.0
 
 
 class RepositorioAvisosWorker(Protocol):
@@ -118,12 +127,56 @@ def procesar_avisos_pendientes(
     publicador: PublicadorAviso,
     lote: int = LOTE_POR_DEFECTO,
     log: logging.Logger | None = None,
+    continuar: Callable[[], bool] | None = None,
+    reloj: Callable[[], float] = time.monotonic,
 ) -> dict[str, int]:
-    """Publica los avisos pendientes vencidos y registra cada intento; nunca propaga el fallo de uno a los demás."""
+    """Publica los avisos pendientes vencidos y registra cada intento; nunca propaga el fallo de uno a los demás.
+
+    Antes de cada publicación pregunta al repositorio cuánto le queda al reclamo de ese
+    aviso (``restante_reclamo_s``) y exige, como mínimo, el plazo total de una entrega
+    (timeout del destino + ``MARGEN_ENTREGA_S``): un aviso publicado con el reclamo
+    vencido no se podría registrar y otro proceso lo reenviaría. Los que no caben, los
+    que quedan al apagar (``continuar`` falso) y las entregas que no llegaron a
+    intentarse (``entrega_no_intentada``: cupo de entregas lleno) no registran intento:
+    se libera su reclamo (``liberar``) para que vuelvan a la cola enseguida y cuentan
+    como aplazados.
+    """
     log = log or _log
-    contadores = {"procesados": 0, "enviados": 0, "no_enviados": 0, "errores": 0}
-    destino, url = _destino(repositorio.configuracion())
+    contadores = {"procesados": 0, "enviados": 0, "no_enviados": 0, "errores": 0, "aplazados": 0,
+                  "omitidos": 0}
+    configuracion = {**CONFIG_POR_DEFECTO, **repositorio.configuracion()}
+    destino, url = _destino(configuracion)
+    try:
+        plazo_entrega_s = float(configuracion.get("timeout_ms") or 5000) / 1000.0 + MARGEN_ENTREGA_S
+    except (TypeError, ValueError):
+        plazo_entrega_s = 5.0 + MARGEN_ENTREGA_S
+    restante_de = getattr(repositorio, "restante_reclamo_s", None)
+    # Repositorios sin reclamo por aviso (dobles): se mide desde el reclamo del lote.
+    vigencia_s = float(getattr(repositorio, "segundos_reclamo", None) or VIGENCIA_RECLAMO_S)
+    reclamado_en = reloj()
+
+    def aplazar(aviso_id: UUID) -> None:
+        contadores["aplazados"] += 1
+        _liberar(repositorio, aviso_id, log)
+
     for aviso in repositorio.avisos_pendientes(lote):
+        if callable(restante_de):
+            restante_s = restante_de(aviso.aviso_id)
+        else:
+            restante_s = vigencia_s - (reloj() - reclamado_en)
+        if restante_s is None:
+            # Este proceso no tiene reclamo del aviso: no puede registrar su intento.
+            contadores["aplazados"] += 1
+            continue
+        if restante_s < plazo_entrega_s or (continuar is not None and not continuar()):
+            aplazar(aviso.aviso_id)
+            continue
+        if aviso.firma_b64 is not None and not aviso.hash_cuerpo:
+            # Aviso purgado (sin hash de cuerpo): no hay nada que entregar. Se libera el
+            # reclamo sin registrar intento y se cuenta como omitido.
+            contadores["omitidos"] += 1
+            _liberar(repositorio, aviso.aviso_id, log)
+            continue
         contadores["procesados"] += 1
         try:
             if aviso.firma_b64 is None:
@@ -141,6 +194,12 @@ def procesar_avisos_pendientes(
                     huella=aviso.huella or "",
                     hash_cuerpo=aviso.hash_cuerpo,
                 )
+                if not ok and entrega_no_intentada(error):
+                    # Nada salió (cupo de entregas lleno): no consume intento; se libera
+                    # el reclamo para que el aviso vuelva a la cola enseguida.
+                    contadores["procesados"] -= 1
+                    aplazar(aviso.aviso_id)
+                    continue
                 fila = repositorio.registrar_intento(aviso.aviso_id, status, ok, error)
             if fila.resultado == "enviado":
                 contadores["enviados"] += 1
@@ -150,6 +209,17 @@ def procesar_avisos_pendientes(
             contadores["errores"] += 1
             log.warning("aviso_no_procesado aviso_id=%s causa=%s", aviso.aviso_id, describir_error(exc))
     return contadores
+
+
+def _liberar(repositorio: object, aviso_id: UUID, log: logging.Logger) -> None:
+    """Libera el reclamo sin registrar intento (`liberar_reclamo_aviso`); nunca propaga."""
+    liberar = getattr(repositorio, "liberar", None)
+    if not callable(liberar):
+        return
+    try:
+        liberar(aviso_id)
+    except Exception as exc:  # noqa: BLE001 — si falla, el reclamo vence solo
+        log.warning("aviso_reclamo_no_liberado aviso_id=%s causa=%s", aviso_id, describir_error(exc))
 
 
 def reconciliar_avisos(
@@ -206,10 +276,12 @@ def ejecutar_ciclo_avisos(
     huella: object,
     lote: int = LOTE_POR_DEFECTO,
     log: logging.Logger | None = None,
+    continuar: Callable[[], bool] | None = None,
 ) -> dict[str, int]:
     """Reconcilia lo faltante y luego reintenta lo pendiente; un solo punto de entrada para el loop del worker."""
     recon = reconciliar_avisos(repositorio=repositorio, firmador=firmador, huella=huella, lote=lote, log=log)
-    proceso = procesar_avisos_pendientes(repositorio=repositorio, publicador=publicador, lote=lote, log=log)
+    proceso = procesar_avisos_pendientes(repositorio=repositorio, publicador=publicador, lote=lote, log=log,
+                                         continuar=continuar)
     return {**recon, **proceso}
 
 

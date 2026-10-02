@@ -514,8 +514,10 @@ class TestPreflight(unittest.TestCase):
 
     def test_listo_con_todas_las_sondas(self):
         dinov2 = mock.MagicMock(name="DinoV2Inferencia")
+        # ffmpeg/ffprobe no están en todos los entornos de prueba: la sonda se da por lista.
         with mock.patch.object(entrypoint, "DinoV2Inferencia", return_value=dinov2), \
                 mock.patch.object(entrypoint, "validar_snapshot", return_value={"revision": "ok"}), \
+                mock.patch.object(entrypoint, "comprobar_ffmpeg", return_value=True), \
                 mock.patch.object(entrypoint, "comprobar_neuralmask",
                                   return_value={"ok": True, "fase": "lista", "profundo": True,
                                                 "runtime": dict(_VERSIONES)}) as neuralmask, \

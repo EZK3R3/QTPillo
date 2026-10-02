@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
-import { VideoTemporalService, type FotogramaSecuencia } from '../../servicios/video-temporal.service';
+import { VideoTemporalService, type FotogramaSecuencia } from '../../../../compartido/clientes/video-temporal.service';
 import { INTERVALO_PLAY_MS, VisorSecuenciaComponent } from './visor-secuencia.component';
 
 /**

@@ -65,7 +65,7 @@ import { describirSustento } from './propuestas-video.logica';
     @if (propuesta().sustentoVideo; as sustento) {
       <details open>
         <summary>Sustento temporal ({{ sustento.hechos.length }})</summary>
-        <p class="nota" data-testid="propuesta-revision-humana">Propuesta para revisión humana; no es una sanción.</p>
+        <p class="nota" data-testid="propuesta-revision-humana">Propuesta para revisión humana; la decisión la toma una persona.</p>
         <ul class="sustento">
           @for (h of sustento.hechos; track $index) {
             <li>

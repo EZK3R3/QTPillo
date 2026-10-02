@@ -143,7 +143,7 @@ def _cabeceras_validador() -> dict[str, str]:
 
 
 def _preparar(mundo, *, rol: str = "validador") -> None:
-    mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="ssdd", scopes=frozenset())
+    mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="ssdd", scopes=frozenset({"expedientes:leer", "expedientes:decidir"}))
     mundo.roles.roles[d.UID] = rol
 
 

@@ -1149,6 +1149,32 @@ describe('ReportarComponent', () => {
       expect(conGps.detener).toHaveBeenCalled();
     });
 
+    it('el contexto del clip estampa la exclusión de fotos del consentimiento (solo true; sin elegirla no va)', async () => {
+      const contextoCon = async (excluir: boolean) => {
+        const { fixture } = await montar({
+          sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) },
+          consentimientos: consentimientoSimulado({ aceptado: true, guardado: { ...ACEPTADO, excluir_fotos_entrenamiento: excluir } }),
+          visorFalso: true,
+          vigilanciaFalsa: true,
+          gps: gpsSimulado({ lat: 6.24, lon: -75.58, precision_m: 12 }),
+        });
+        await esperarPaso(fixture, 'captura');
+        porTestid(fixture, 'modo-vigilancia')?.click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const vigilancia = fixture.debugElement.query(By.directive(VigilanciaFalsa)).componentInstance as VigilanciaFalsa;
+        const contexto = vigilancia.contexto() as Record<string, unknown> | null;
+        TestBed.resetTestingModule();
+        return contexto;
+      };
+      const excluido = await contextoCon(true);
+      expect(excluido?.['origen_captura']).toBe('live');
+      expect(excluido?.['excluir_fotos_entrenamiento']).toBe(true);
+      const incluido = await contextoCon(false);
+      expect(incluido?.['origen_captura']).toBe('live');
+      expect(incluido && 'excluir_fotos_entrenamiento' in incluido).toBe(false);
+    });
+
     it('las fotos no se mutan ni se reclasifican al cambiar de modo', async () => {
       const { fixture } = await montar({
         sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) },

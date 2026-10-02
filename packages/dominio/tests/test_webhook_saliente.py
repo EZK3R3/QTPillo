@@ -247,3 +247,15 @@ def test_cuerpo_sin_datos_personales_prohibidos() -> None:
 def test_constantes_de_reintento() -> None:
     assert MAX_INTENTOS == 3
     assert BACKOFF_SEGUNDOS == (60, 300)
+
+
+def test_el_hash_del_cuerpo_admite_none_en_un_aviso_purgado() -> None:
+    import dataclasses
+    import typing
+
+    from qtpillo_dominio.casos_uso import webhook_saliente
+
+    tipos = typing.get_type_hints(webhook_saliente.AvisoSaliente)
+    assert tipos["hash_cuerpo"] == (str | None)
+    campo = {c.name: c for c in dataclasses.fields(webhook_saliente.AvisoSaliente)}["hash_cuerpo"]
+    assert campo.default is dataclasses.MISSING

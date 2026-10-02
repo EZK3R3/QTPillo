@@ -167,7 +167,7 @@ def test_mock_aleatorio(monkeypatch, cliente: TestClient, mundo) -> None:  # noq
 def test_auditoria_requiere_validador(config, mundo) -> None:  # noqa: ANN001
     avisos = AvisosFalso()
     app = _app(config, mundo, avisos=avisos, publicador=PublicadorFalso(), firmador=FirmadorAvisoFalso())
-    mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="ssdd", scopes=frozenset())
+    mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="ssdd", scopes=frozenset({"expedientes:leer"}))
     mundo.roles.roles[d.UID] = "validador"
     with TestClient(app, raise_server_exceptions=False) as cliente:
         solo_api_key = cliente.get("/v1/integracion/avisos", headers=da.bearer(d.API_KEY))

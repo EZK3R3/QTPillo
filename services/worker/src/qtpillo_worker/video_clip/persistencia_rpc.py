@@ -97,9 +97,10 @@ class RepositorioClipsRpc:
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
             return self._connect
-        import psycopg
+        # connect_timeout acotado, como el resto de los adaptadores del worker.
+        from ..adaptadores.postgres import conectar_psycopg
 
-        return psycopg.connect
+        return conectar_psycopg()
 
     @contextmanager
     def _call(self, sql: str, params: tuple[Any, ...] = ()) -> Iterator[Any]:

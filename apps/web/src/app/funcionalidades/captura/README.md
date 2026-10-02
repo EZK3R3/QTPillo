@@ -93,6 +93,11 @@ el payload intacto a `POST /v1/reportes`. La vía `rpc` la pasará a `crear_repo
 cuando `database.types.ts` publique ese argumento: hasta entonces no la transmite, así que la exclusión al reportar
 solo debe habilitarse en producción con `PUBLIC_INGESTA_ADAPTADOR=api` o con ese argumento ya cableado.
 
+En un clip (vigilancia o galería) no hay revisión: `contextoEnvio` toma la elección del consentimiento
+(`excluir_fotos_entrenamiento: true` solo si se excluyó), `qx-envio-clip` la pasa a `construirPayloadClip` y el payload
+`ingesta_clip.v1` guardado en `qtpillo-cola-clips` la conserva en cada reintento. Los clips van solo por la API
+(`POST /v1/reportes` con el payload `ingesta_clip.v1`), que la entrega a `crear_reporte_clip` como `p_excluir_fotos_entrenamiento`.
+
 ## Ingesta por la API (DA-20, DA-21)
 
 Con `PUBLIC_INGESTA_ADAPTADOR=api`, `IngestaApiAdapter.enviar` transporta también los originales; `rpc` queda para entornos sin API.

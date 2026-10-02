@@ -145,7 +145,12 @@ def test_publicador_http_arma_las_cabeceras_del_aviso() -> None:
         capturado["cuerpo"] = peticion.content
         return httpx.Response(200, json={"recibido": True})
 
-    publicador = PublicadorHttp(cliente=httpx.Client(transport=httpx.MockTransport(manejador)))
+    # Sin DNS real: el nombre resuelve a una IP pública fija (la defensa de red exige destino público).
+    publicador = PublicadorHttp(
+        cliente=httpx.Client(transport=httpx.MockTransport(manejador)),
+        resolver=lambda host, puerto, type=0: [(2, 1, 6, "", ("93.184.216.34", puerto))],  # noqa: A006
+        hosts_permitidos=(),
+    )
     ok, status, error = publicador.publicar(
         "https://destino.example/avisos",
         b'{"a":1}',
@@ -164,7 +169,7 @@ def test_demo_http_real_contra_receptor_alcanzable(config, mundo) -> None:  # no
     receptor = ReceptorHttp()
     url = receptor.iniciar()
     avisos = AvisosDemoFalso(almacen={AVISO: _aviso()}, config={"version": 1, "destino": "real", "url_real": url, "timeout_ms": 5000})
-    publicador = PublicadorEnrutado(real=PublicadorHttp(cliente=httpx.Client(timeout=5.0)), mock=PublicadorMock())
+    publicador = PublicadorEnrutado(real=PublicadorHttp(permitir_loopback=True, hosts_permitidos=()), mock=PublicadorMock())
     app = _app(config, mundo, avisos=avisos, publicador=publicador)
     mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="ssdd", scopes=frozenset())
     mundo.roles.roles[d.UID] = "validador"

@@ -18,7 +18,7 @@ import {
   VideoTemporalService,
   type FotogramaSecuencia,
   type VideoTemporalAbierto,
-} from '../../servicios/video-temporal.service';
+} from '../../../../compartido/clientes/video-temporal.service';
 
 type EstadoCarga = 'cargando' | 'listo' | 'sin_fotogramas' | 'error';
 type EstadoVideo = 'inactivo' | 'solicitando' | 'generando' | 'listo' | 'error' | 'vencido';

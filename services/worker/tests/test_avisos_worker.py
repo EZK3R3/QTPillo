@@ -165,7 +165,8 @@ def test_reintento_envia_y_registra_un_intento():
     publicador = PublicadorDoble(ok=True)
     contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
 
-    assert contadores == {"procesados": 1, "enviados": 1, "no_enviados": 0, "errores": 0}
+    assert contadores == {"procesados": 1, "enviados": 1, "no_enviados": 0, "errores": 0, "aplazados": 0,
+                          "omitidos": 0}
     assert repo.intentos == [(AVISO, 200, True, None)]
     assert publicador.llamadas[0]["destino"] == "mock"
     # El cuerpo reenviado es el persistido, serializado a bytes canónicos con el mismo hash.
@@ -265,3 +266,114 @@ def test_instante_z_se_normaliza():
     repo = RepositorioDoble(candidatos=[_candidato(decidido_en="2026-10-01T12:00:00Z")])
     reconciliar_avisos(repositorio=repo, firmador=FirmadorDoble(), huella=HuellaSha256())
     assert "2026-10-01T12:00:00" in repo.creados[0].cuerpo["sobre"]["decidido_en"]
+
+def test_aviso_con_reclamo_por_vencer_no_se_publica():
+    """Publicarlo con el reclamo vencido lo dejaría sin registro y otro proceso lo reenviaría."""
+    repo = RepositorioDoble(pendientes=[_aviso(intentos=1)])
+    repo.segundos_reclamo = 330
+    publicador = PublicadorDoble(ok=True)
+    instantes = iter([0.0, 320.0])  # reclamo a t=0; el aviso llega a t=320 (quedan 10 s)
+    contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador,
+                                            reloj=lambda: next(instantes))
+    assert contadores["aplazados"] == 1 and contadores["procesados"] == 0
+    assert publicador.llamadas == [] and repo.intentos == []
+
+
+def test_al_apagar_no_se_publican_mas_avisos_del_lote():
+    repo = RepositorioDoble(pendientes=[_aviso(intentos=1)])
+    publicador = PublicadorDoble(ok=True)
+    contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador,
+                                            continuar=lambda: False)
+    assert contadores["aplazados"] == 1 and publicador.llamadas == []
+
+
+def test_lote_por_pasada_acotado():
+    from qtpillo_worker.avisos import LOTE_POR_DEFECTO
+
+    assert LOTE_POR_DEFECTO <= 10
+
+
+def test_destino_ocupado_no_consume_intento_y_queda_aplazado():
+    """Cupo de entregas lleno: nada salió, así que no se registra intento."""
+    repo = RepositorioDoble(pendientes=[_aviso(intentos=1)])
+    publicador = PublicadorDoble(ok=False, status=None, error="destino_ocupado")
+    contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
+    assert len(publicador.llamadas) == 1
+    assert repo.intentos == []
+    assert contadores["aplazados"] == 1 and contadores["procesados"] == 0
+
+
+def test_fallo_real_del_destino_si_consume_intento():
+    repo = RepositorioDoble(pendientes=[_aviso(intentos=1)])
+    publicador = PublicadorDoble(ok=False, status=503, error="http_503")
+    procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
+    assert repo.intentos == [(AVISO, 503, False, "http_503")]
+
+
+class RepositorioConReclamo(RepositorioDoble):
+    """Doble con el reclamo por aviso del adaptador Postgres (`restante_reclamo_s`, `liberar`)."""
+
+    def __init__(self, *, restante, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.restante = restante
+        self.liberados: list = []
+
+    def restante_reclamo_s(self, aviso_id):
+        return self.restante
+
+    def liberar(self, aviso_id) -> bool:
+        self.liberados.append(aviso_id)
+        return True
+
+
+def test_reclamo_por_vencer_se_libera_sin_publicar():
+    repo = RepositorioConReclamo(restante=10.0, pendientes=[_aviso(intentos=1)])
+    publicador = PublicadorDoble(ok=True)
+    contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
+    assert publicador.llamadas == [] and repo.intentos == []
+    assert repo.liberados == [AVISO] and contadores["aplazados"] == 1
+
+
+def test_reclamo_vigente_publica_y_registra():
+    repo = RepositorioConReclamo(restante=300.0, pendientes=[_aviso(intentos=1)])
+    publicador = PublicadorDoble(ok=True)
+    procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
+    assert len(publicador.llamadas) == 1 and repo.intentos == [(AVISO, 200, True, None)]
+    assert repo.liberados == []
+
+
+def test_destino_ocupado_libera_el_reclamo():
+    repo = RepositorioConReclamo(restante=300.0, pendientes=[_aviso(intentos=1)])
+    publicador = PublicadorDoble(ok=False, status=None, error="destino_ocupado")
+    contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
+    assert repo.intentos == [] and repo.liberados == [AVISO]
+    assert contadores["aplazados"] == 1
+
+
+def test_sin_reclamo_propio_no_publica_ni_libera():
+    repo = RepositorioConReclamo(restante=None, pendientes=[_aviso(intentos=1)])
+    publicador = PublicadorDoble(ok=True)
+    contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
+    assert publicador.llamadas == [] and repo.liberados == [] and contadores["aplazados"] == 1
+
+
+def test_el_ciclo_del_worker_solo_usa_funciones_con_execute_del_worker():
+    """El worker solo tiene EXECUTE sobre reclamar_avisos, registrar_intento,
+    liberar_reclamo_aviso y crear_aviso: el ciclo no llama a los métodos que usan otras."""
+    from pathlib import Path
+
+    fuente = Path(__file__).resolve().parents[1] / "src" / "qtpillo_worker" / "avisos.py"
+    texto = fuente.read_text(encoding="utf-8")
+    for prohibido in ("marcar_resultado", "reclamar(", "aviso_purgado", "causa_visible_desde", "reporte_purgado"):
+        assert prohibido not in texto
+
+
+def test_aviso_purgado_sin_hash_no_se_publica_y_libera_el_reclamo():
+    from dataclasses import replace
+
+    repo = RepositorioConReclamo(restante=300.0, pendientes=[replace(_aviso(intentos=1), hash_cuerpo=None)])
+    publicador = PublicadorDoble(ok=True)
+    contadores = procesar_avisos_pendientes(repositorio=repo, publicador=publicador)
+    assert publicador.llamadas == [] and repo.intentos == []
+    assert repo.liberados == [AVISO]
+    assert contadores["omitidos"] == 1 and contadores["procesados"] == 0

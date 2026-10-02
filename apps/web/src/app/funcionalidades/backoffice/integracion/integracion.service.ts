@@ -3,6 +3,7 @@ import type { Json } from '@contratos/generated/database.types';
 import type { IntegracionDemoV1 } from '@contratos/generated/ts/integracion_demo.v1';
 
 import { CABECERA_VALIDADOR, ClienteIntegracionBrowser, codigoDeError, leerSaludMcp, type SaludMcp } from '../../../compartido/clientes/integracion-cliente';
+import { fetchConLimite } from '../../../compartido/clientes/red';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { environment } from '../../../../environments/environment';
 import { resolverDato, resolverRespuesta } from '../admin.logica';
@@ -85,6 +86,9 @@ export interface EventoCustodia {
 const SELECT_AUDITORIA_INTEGRACION = `${SELECT_AUDITORIA}, cliente_integracion_id` as const;
 
 const TIEMPO_SALUD_MS = 4000;
+
+/** `fetch` de la consola de avisos con el límite de tiempo común (`red.ts`); lee `globalThis.fetch` en cada llamada. */
+const pedirConLimite = fetchConLimite(() => globalThis.fetch);
 
 /**
  * Datos de la consola de integración con la sesión del backoffice: salud de la API y del servidor MCP,
@@ -316,13 +320,19 @@ export class IntegracionService {
     if (jwtValidador) cabeceras[CABECERA_VALIDADOR] = `Bearer ${jwtValidador}`;
     const cuerpo = opciones.cuerpo === undefined ? undefined : JSON.stringify(opciones.cuerpo);
     if (cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
-    const respuesta = await fetch(url, {
-      method: opciones.metodo ?? 'GET',
-      headers: cabeceras,
-      body: cuerpo,
-      credentials: 'omit',
-      cache: 'no-store',
-    });
+    let respuesta: Response;
+    try {
+      // Con límite de tiempo (`fetchConLimite`): una API colgada no deja la consola esperando para siempre.
+      respuesta = await pedirConLimite(url, {
+        method: opciones.metodo ?? 'GET',
+        headers: cabeceras,
+        body: cuerpo,
+        credentials: 'omit',
+        cache: 'no-store',
+      });
+    } catch (e) {
+      throw new Error(e instanceof DOMException && e.name === 'TimeoutError' ? 'transporte_tiempo_agotado' : 'transporte_no_disponible');
+    }
     const respuestaCuerpo: unknown = await respuesta.json().catch(() => null);
     if (!respuesta.ok) throw new Error(codigoDeError(respuestaCuerpo, respuesta.status));
     return respuestaCuerpo;

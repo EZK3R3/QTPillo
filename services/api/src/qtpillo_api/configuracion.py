@@ -93,12 +93,18 @@ LIMITES_PROTECCION = {
     "QTPILLO_API_ORIGINALES_POR_HORA": (30, 1, 10_000),
     "QTPILLO_API_ORIGINALES_POR_HORA_IP": (120, 1, 100_000),
     "QTPILLO_API_ORIGINALES_GLOBAL_POR_MINUTO": (300, 1, 100_000),
+    "QTPILLO_API_CLIPS_POR_HORA": (6, 1, 1_000),
+    "QTPILLO_API_CLIPS_POR_HORA_IP": (20, 1, 10_000),
+    "QTPILLO_API_CLIPS_GLOBAL_POR_MINUTO": (20, 1, 10_000),
     "QTPILLO_API_VERIFICACION_POR_MINUTO": (30, 1, 10_000),
     "QTPILLO_API_VERIFICACION_GLOBAL_POR_MINUTO": (600, 1, 100_000),
     "QTPILLO_API_VERIFICACION_CACHE_SEGUNDOS": (30, 0, 300),
     "QTPILLO_API_RECHAZOS_POR_VENTANA": (20, 1, 10_000),
     "QTPILLO_API_RECHAZOS_VENTANA_SEGUNDOS": (60, 10, 3_600),
     "QTPILLO_API_RECHAZOS_AUDITADOS_POR_MINUTO": (600, 1, 100_000),
+    "QTPILLO_API_AVISOS_MANUALES_POR_VENTANA": (200, 1, 100_000),
+    "QTPILLO_API_AVISOS_MANUALES_VENTANA_SEGUNDOS": (600, 10, 86_400),
+    "QTPILLO_API_AVISOS_MANUALES_GLOBAL_POR_MINUTO": (300, 1, 100_000),
 }
 
 
@@ -150,22 +156,31 @@ class LimitesProteccion:
     """Límites en memoria del proceso de las rutas que tocan Storage o la base sin otra cuota previa.
 
     Originales: `originales_por_hora` por `sub` del JWT (también anónimo), `originales_por_hora_ip` por dirección y
-    `originales_global_por_minuto` en el proceso (429 `limite_originales`). Verificación pública:
+    `originales_global_por_minuto` en el proceso (429 `limite_originales`). Clips de vídeo, con cupo propio:
+    `clips_por_hora`, `clips_por_hora_ip` y `clips_global_por_minuto` (429 `limite_clips`). Verificación pública:
     `verificacion_por_minuto` por dirección y `verificacion_global_por_minuto` en el proceso (429
     `limite_verificacion`), con una caché de `verificacion_cache_segundos` (0 la apaga) por número de expediente.
     Rechazos de api key en `/v1/integracion/*` (`RegistroRechazos`): `rechazos_por_ventana` por dirección en
     `rechazos_ventana_segundos` antes del 429 `limite_llamadas` y `rechazos_auditados_por_minuto` filas con dirección
-    por minuto en `auditoria_log` (el exceso va a una fila agregada sin dirección)."""
+    por minuto en `auditoria_log` (el exceso va a una fila agregada sin dirección). Avisos salientes:
+    `avisos_manuales_por_ventana` envíos manuales por validador en `avisos_manuales_ventana_segundos` y
+    `avisos_manuales_global_por_minuto` en el proceso (429 `limite_llamadas`)."""
 
     originales_por_hora: int = 30
     originales_por_hora_ip: int = 120
     originales_global_por_minuto: int = 300
+    clips_por_hora: int = 6
+    clips_por_hora_ip: int = 20
+    clips_global_por_minuto: int = 20
     verificacion_por_minuto: int = 30
     verificacion_global_por_minuto: int = 600
     verificacion_cache_segundos: int = 30
     rechazos_por_ventana: int = 20
     rechazos_ventana_segundos: int = 60
     rechazos_auditados_por_minuto: int = 600
+    avisos_manuales_por_ventana: int = 200
+    avisos_manuales_ventana_segundos: int = 600
+    avisos_manuales_global_por_minuto: int = 300
 
 
 @dataclass(frozen=True, repr=False)

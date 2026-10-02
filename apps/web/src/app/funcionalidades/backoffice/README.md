@@ -31,7 +31,7 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
   conservando la selección: con la pestaña oculta no consulta, al volver refresca, y sin cambios (`huellaBandeja`) la
   espera se duplica hasta `FACTOR_MAXIMO_SONDEO_BANDEJA` (4) veces la base; «Actualizar» y `r` la devuelven a la base.
   `BandejaService` guarda filtro, búsqueda, página y selección y los reinicia al salir o cambiar de cuenta
-  (`reiniciar()`, `CicloSesionService`); `conteos()` llama una vez a `conteos_bandeja()` (`llamarConteosBandeja`, punto único de su firma hasta que los tipos generados la declaren; `conteosDesdeFilas`) y, sin la función en la base (`PGRST202`), cae a los nueve `count: 'exact'`;
+  (`reiniciar()`, `CicloSesionService`); `conteos()` llama una vez a `conteos_bandeja()` con el tipo generado (`conteosDesdeFilas`) y, en una base local que aún no tiene la función (`PGRST202`), cae a los nueve `count: 'exact'`;
   el score se une desde `antifraude.scores` en el cliente. El resumen «El piloto en cifras» ya no vive aquí: el
   acceso a Métricas queda en la navegación del backoffice.
 - **Expediente** (`expediente.service.ts`; mesa de decisión en [`expediente/`](expediente/README.md), DA-87): vista

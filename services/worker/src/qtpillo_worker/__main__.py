@@ -27,8 +27,9 @@ from .config import (
     cargar_configuracion_remota,
     cargar_configuracion_runt,
     cargar_configuracion_vlm_innti,
+    video_original_autorizado,
 )
-from .adaptadores.postgres import PostgresWorker
+from .adaptadores.postgres import PostgresWorker, conectar_psycopg
 from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.persistencia.neurocnt import RepositorioNeuroCNTPostgres
 from .adaptadores.storage import SupabaseStorage
@@ -280,6 +281,48 @@ class RuntimeVideoNoDisponible(RuntimeError):
         self.motivo = motivo
 
 
+def construir_motor_video(
+    config_vlm: Any,
+    repo_motor: Any,
+    *,
+    autorizado: bool,
+    cliente: Any = None,
+    analizar: Any = None,
+) -> Callable[[str], Any]:
+    """Motor de video posterior al clip, con la puerta de envío del original.
+
+    Al VLM de video va el clip ORIGINAL (rostros y placas sin redactar) hacia un tercero.
+    Solo se construye el cliente si el VLM está habilitado Y
+    `NEUROCNT_VIDEO_ORIGINAL_AUTORIZADO=1`. Sin la autorización no se descarga ni se
+    envía el clip: el motor responde `no_completado` (`video_vlm_no_autorizado`), igual
+    que cuando no hay VLM, sin escribir nada; el clip conserva su estado `procesado`, sin
+    propuesta de video y sin reintentos.
+    """
+    if cliente is None:
+        from .adaptadores.inferencia.neurocnt_vlm_video import NeuroCNTVLMVideoInntiDev as cliente
+    if analizar is None:
+        from .video_motor import analizar_clip_video as analizar
+
+    def motor(reporte_id: str):
+        if not autorizado:
+            from .video_motor.analizar_clip import _fallo
+
+            return _fallo(reporte_id, "video_vlm_no_autorizado", "configuracion")
+        vlm = None
+        if config_vlm.habilitado:
+            clip = repo_motor.cargar_clip(reporte_id) or {}
+            if clip.get("contenido"):
+                datos = (clip["contenido"], clip.get("mime"), int(clip.get("duracion_ms") or 0))
+                vlm = cliente(
+                    configuracion=config_vlm,
+                    resolver_clip=lambda _evidencia_id: datos,
+                    transporte=None,
+                )
+        return analizar(reporte_id, repositorio_clip=repo_motor, vlm_video=vlm)
+
+    return motor
+
+
 def comprobar_ffmpeg() -> bool:
     """Preflight/sonda del runtime de video: ffmpeg y ffprobe en el PATH y ejecutables.
 
@@ -518,13 +561,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     accesos_corrida = AccesosPorCorrida()
 
-    # Aviso saliente (CA-webhook-saliente-ssdd): reintentos y reconciliación en el
-    # mismo loop del worker, sin broker nuevo. La clave privada de custodia es
+    # Aviso saliente (CA-webhook-saliente-ssdd): reintentos y reconciliación en un
+    # hilo propio del worker (runtime), sin broker nuevo. La clave privada de custodia es
     # opcional: sin ella el aviso se crea sin firma y nunca se transmite.
-    avisos_repo = RepositorioAvisosPostgres(config.database_url)
+    # connect_timeout acotado, como el resto de los adaptadores del worker.
+    avisos_repo = RepositorioAvisosPostgres(config.database_url, conectar=conectar_psycopg())
     firmador_aviso = crear_firmador_aviso(config.firma_privada_path) if config.firma_privada_path else None
     huella_avisos = huella_sha256()
     publicador_avisos = PublicadorEnrutado(real=PublicadorHttp(), mock=PublicadorMock())
+
+    # Runtime del proceso (aún no existe en `--avisos-once`): al apagar, el job deja de
+    # publicar avisos nuevos de su lote; los que no salieron vuelven a ser reclamables.
+    runtime_actual: list[WorkerRuntime] = []
 
     def job_avisos() -> dict[str, int]:
         return ejecutar_ciclo_avisos(
@@ -532,34 +580,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             publicador=publicador_avisos,
             firmador=firmador_aviso,
             huella=huella_avisos,
+            continuar=lambda: not (runtime_actual and runtime_actual[0].estado.apagando),
         )
 
-    def _motor_video():
-        """Motor de análisis posterior de clips (D8): `analizar_clip_video` con puertos reales.
+    video_autorizado = video_original_autorizado()
+    if config_neurocnt_vlm.habilitado and not video_autorizado:
+        log.info("video_vlm_desactivado motivo=sin_autorizacion_envio_original "
+                 "variable=NEUROCNT_VIDEO_ORIGINAL_AUTORIZADO")
 
-        Si el VLM de video no está habilitado, se inyecta `None`: el motor cierra como
-        `no_completado` y audita `clip.analisis_fallo`, sin revertir el clip ya procesado.
-        """
-        from .adaptadores.inferencia.neurocnt_vlm_video import NeuroCNTVLMVideoInntiDev
-        from .video_motor import analizar_clip_video
+    def _motor_video():
+        """Motor de análisis posterior de clips (D8) con puertos reales, tras la puerta de autorización."""
         from .video_motor.persistencia import RepositorioVideoMotor
 
-        repo_motor = RepositorioVideoMotor(config.database_url, storage)
-
-        def motor(reporte_id: str):
-            vlm = None
-            if config_neurocnt_vlm.habilitado:
-                clip = repo_motor.cargar_clip(reporte_id) or {}
-                if clip.get("contenido"):
-                    datos = (clip["contenido"], clip.get("mime"), int(clip.get("duracion_ms") or 0))
-                    vlm = NeuroCNTVLMVideoInntiDev(
-                        configuracion=config_neurocnt_vlm,
-                        resolver_clip=lambda _evidencia_id: datos,
-                        transporte=None,
-                    )
-            return analizar_clip_video(reporte_id, repositorio_clip=repo_motor, vlm_video=vlm)
-
-        return motor
+        return construir_motor_video(
+            config_neurocnt_vlm, RepositorioVideoMotor(config.database_url, storage),
+            autorizado=video_autorizado,
+        )
 
     def job_video() -> dict[str, Any]:
         """Ciclo automático de clips + video temporal (CA-worker-clips-automatico T2/T5)."""
@@ -573,6 +609,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         lease_s = int(3 * config.heartbeat_interval_s)
         salida: dict[str, Any] = {}
+
+        def seguir() -> bool:
+            # Al apagar no se reclama otro clip ni otra solicitud de video temporal.
+            return not (runtime_actual and runtime_actual[0].estado.apagando)
+
         try:
             deps_clip = DependenciasDespacho(
                 repositorio=RepositorioClipsRpc(
@@ -584,7 +625,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 limite=max(1, int(config.concurrency)),
                 motor=_motor_video(),
             )
-            salida["clips"] = ciclo_despacho_clips(deps_clip)
+            salida["clips"] = ciclo_despacho_clips(deps_clip, continuar=seguir)
         except Exception as exc:  # noqa: BLE001 - el video no tumba el ciclo de la cola de foto
             log.warning("worker_video_clips_failed %s", describir_error(exc))
         try:
@@ -596,7 +637,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ),
                 heartbeat_interval_s=config.heartbeat_interval_s,
             )
-            salida["video_temporal"] = ciclo_despacho_video_temporal(deps_temporal)
+            salida["video_temporal"] = ciclo_despacho_video_temporal(deps_temporal, continuar=seguir)
         except Exception as exc:  # noqa: BLE001
             log.warning("worker_video_temporal_failed %s", describir_error(exc))
         return salida
@@ -676,6 +717,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if informe["ok"] else 1
     runtime = WorkerRuntime(config, {"readiness_estricta": True, **sondas, "corrida": corrida,
                                      "job_avisos": job_avisos, "job_video": job_video})
+    runtime_actual.append(runtime)
 
     def apagar(numero: int, _marco: Any) -> None:
         # Deja de tomar trabajo; `run` concede WORKER_SHUTDOWN_GRACE_S a la corrida en

@@ -269,7 +269,8 @@ class RepositorioAvisos(Protocol):
 
 @dataclass(frozen=True)
 class AvisoSaliente:
-    """Estado de un aviso persistido; `firma_b64` es la firma detached (nunca la clave privada)."""
+    """Estado de un aviso persistido; `firma_b64` es la firma detached (nunca la clave privada). `hash_cuerpo` es None
+    en un aviso purgado (la retención lo anula): ese aviso no se transmite."""
 
     aviso_id: UUID
     reporte_id: UUID
@@ -278,7 +279,7 @@ class AvisoSaliente:
     estado_notificado: str
     accion: str
     cuerpo: Mapping[str, object]
-    hash_cuerpo: str
+    hash_cuerpo: str | None
     firma_b64: str | None
     kid: str | None
     huella: str | None

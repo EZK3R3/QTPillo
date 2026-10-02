@@ -291,7 +291,10 @@ export class ReportarComponent {
       .catch(() => undefined);
   }
 
-  /** Contexto de envío del clip (Vigilancia `live` o galería `galeria`): sesión + aviso vigente + GPS. */
+  /**
+   * Contexto de envío del clip (Vigilancia `live` o galería `galeria`): sesión + aviso vigente + GPS. La elección de
+   * excluir las fotos del entrenamiento se estampa desde el consentimiento (el clip no tiene paso de revisión).
+   */
   private contextoEnvio(origen: 'live' | 'galeria'): ContextoEnvioClip | null {
     const consentimiento = this.consentimiento();
     const uid = this.sesion.uid();
@@ -306,6 +309,7 @@ export class ReportarComponent {
       precision_m: pos.precision_m,
       capturado_en: new Date().toISOString(),
       origen_captura: origen,
+      ...(consentimiento.excluir_fotos_entrenamiento && { excluir_fotos_entrenamiento: true }),
     };
   }
 

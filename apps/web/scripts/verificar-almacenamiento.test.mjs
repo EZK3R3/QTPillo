@@ -56,6 +56,7 @@ test('registro vigente: forma válida; declara H1, qtpillo.privacidad y qtpillo.
       'qtpillo.consentimiento localStorage necesaria',
       'qtpillo.privacidad localStorage necesaria',
       'qtpillo-cola indexedDB necesaria',
+      'qtpillo-cola-clips indexedDB necesaria',
       'ngsw:* cacheStorage necesaria',
       'qtpillo-cola-envios webLocks coordinacion',
       'qtpillo-cola broadcastChannel coordinacion',
@@ -67,7 +68,6 @@ test('registro vigente: forma válida; declara H1, qtpillo.privacidad y qtpillo.
       'qtpillo.backoffice.vista-expediente localStorage preferencia',
       'qtpillo.vigilancia.sesiones.<fecha> localStorage necesaria',
       'qtpillo.vigilancia.clips.<fecha> localStorage necesaria',
-      'qtpillo-cola-clips indexedDB necesaria',
     ].sort(),
   );
   // La sesión, la cola (fotos y ubicación), las cachés y la coordinación nunca muestran su valor.

@@ -93,6 +93,15 @@ ACCIONES_POR_OPERACION: dict[str, str] = {
     "registrarDecisionIntegracion": ACCION_DECISION,
     "verificarIntegridadIntegracion": ACCION_INTEGRIDAD,
     "estadisticasIntegracion": ACCION_ESTADISTICAS,
+    # Avisos salientes (`rutas/avisos.py`), que también usan `RutaIntegracion`.
+    "mockAvisoSaliente": "integracion.aviso_mock_recibido",
+    "listarAvisosSalientes": "integracion.avisos_listados",
+    "conteosAvisosSalientes": "integracion.avisos_contados",
+    "estadisticasAvisosSalientes": "integracion.avisos_estadisticas_consultadas",
+    "historialAvisoSaliente": "integracion.aviso_historial_consultado",
+    "enviarAvisosMasivo": "integracion.avisos_envio_masivo",
+    "enviarAvisoSaliente": "integracion.aviso_enviado_manual",
+    "reintentarAvisoSaliente": "integracion.aviso_reintentado_manual",
 }
 # La ruta de integridad conserva los textos de la verificación pública; su 429 es el de los rechazos de integración.
 DESCRIPCIONES_INTEGRIDAD = {**DESCRIPCIONES, 429: DESCRIPCIONES_INTEGRACION[429]}
