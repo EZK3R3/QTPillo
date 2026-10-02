@@ -54,6 +54,7 @@ const PUBLICADOS = [
   "territorios_geojson.v1",
   "mapa_territorial.v1",
   "detalle_territorial.v1",
+  "resumen_territorial.v1",
   "metricas_evaluacion_continua.v1",
   "metricas_impacto.v1",
   "voz_solicitud.v1",

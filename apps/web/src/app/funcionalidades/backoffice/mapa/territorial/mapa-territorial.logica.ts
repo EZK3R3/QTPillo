@@ -18,16 +18,16 @@ import type { EstiloTokens } from '../../../../compartido/graficas/tema-graficas
 import { presentarEstado, type EstadoReporte } from '../../../../compartido/ui/estados';
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
 import type { ErrorHumano } from '../../decision.logica';
-import { MAXIMO_DIAS_RANGO, diasEntre, esFechaIso } from '../mapa-calor.logica';
+import { MAXIMO_DIAS_RANGO, diasEntre, esFechaIso } from '../fechas-mapa.logica';
 
 /**
- * Lógica pura del mapa territorial (`/backoffice/mapa`, pestaña «Territorios»; DA-13, DA-15, DA-73). Reportes
- * agregados por municipio, comuna o barrio: nunca llega ni sale un reporte individual. Aquí se decide todo lo que la
- * pantalla muestra: filtros y argumentos exactos de las tres RPC, verificación de las respuestas (JSON Schema más la
- * coherencia de privacidad: una cifra publicada es 0 o al menos k; si no, fallo cerrado), métricas, clases por
- * cuantiles (secuencial ≤ 6) o simétricas (divergente 3 + 1 + 3), leyenda, ranking, KPIs, concentración, cociente de
- * localización, opciones de ECharts, migas, insignias de origen, CSV y errores `MAPT-*`. Lo oculto por privacidad
- * nunca se presenta como 0.
+ * Lógica pura del mapa territorial (`/backoffice/mapa`; DA-13, DA-15, DA-73, DA-97). Reportes agregados por municipio,
+ * comuna o barrio: nunca llega ni sale un reporte individual. Aquí se decide todo lo que la pantalla muestra: filtros y
+ * argumentos exactos de las RPC, verificación de las respuestas (JSON Schema más la coherencia del contrato: una cifra
+ * publicada es 0 o al menos `meta.k_minimo`; si no, fallo cerrado), métricas, clases por cuantiles (secuencial ≤ 6) o
+ * simétricas (divergente 3 + 1 + 3), leyenda, ranking, KPIs, concentración, cociente de localización, opciones de
+ * ECharts, migas, insignias de origen, CSV y errores `MAPT-*`. Una cifra que la base no publique (el contrato lo admite)
+ * se presenta como «No publicado», nunca como 0.
  */
 
 // ── Dominio ─────────────────────────────────────────────────────────────────────────────
@@ -56,8 +56,7 @@ export const AYUDA_ORIGEN: Readonly<Record<OrigenTerritorial, string>> = {
   sin_origen: 'Aún sin análisis vigente',
 };
 export const AVISO_MEZCLA = 'Mezcla de orígenes: no son métricas oficiales';
-export const AVISO_SOLO_REALES =
-  'Solo reportes reales. Con pocos datos reales casi todos los territorios quedan ocultos por privacidad: marca otros orígenes para explorar, sabiendo que no son cifras oficiales.';
+export const AVISO_SOLO_REALES = 'Solo reportes reales del piloto. Marca otros orígenes para explorar más datos, sabiendo que no son cifras oficiales.';
 
 export const NIVELES: readonly NivelTerritorial[] = [1, 2, 3];
 export const NIVEL_POR_DEFECTO: NivelTerritorial = 2;
@@ -66,7 +65,7 @@ export const ETIQUETA_NIVEL: Readonly<Record<NivelTerritorial, string>> = {
   2: 'Comunas y corregimientos',
   3: 'Barrios y veredas',
 };
-/** Singular para frases («1 comuna oculta»); el plural es `ETIQUETA_NIVEL` en minúscula. */
+/** Singular y plural para frases («1 comuna o corregimiento sin reportes»). */
 const UNIDAD_NIVEL: Readonly<Record<NivelTerritorial, readonly [string, string]>> = {
   1: ['municipio', 'municipios'],
   2: ['comuna o corregimiento', 'comunas y corregimientos'],
@@ -121,8 +120,11 @@ export const ETIQUETA_DIA: readonly string[] = ['Lunes', 'Martes', 'Miércoles',
 export const ETIQUETA_DIA_CORTA: readonly string[] = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 export const ETIQUETA_FRANJA: readonly string[] = ['00–06 h', '06–12 h', '12–18 h', '18–24 h'];
 
-export const TEXTO_OCULTO = 'Oculto por privacidad';
-export const TEXTO_OCULTO_CSV = 'oculto por privacidad';
+/** Una cifra que la base no publica (el contrato admite `suprimido`): se dice así, nunca como 0. */
+export const TEXTO_OCULTO = 'No publicado';
+export const TEXTO_OCULTO_CSV = 'no publicado';
+/** Texto corto de una celda o una barra sin cifra publicada. */
+export const TEXTO_OCULTO_CORTO = 'Sin cifra';
 
 const PATRON_TERRITORIO = /^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$/;
 const PATRON_CODIGO = /^[A-Z]\.\d{2}$/;
@@ -193,9 +195,11 @@ export function validarFiltros(filtros: FiltrosTerritoriales): ErrorFiltroTerrit
 
 type FuncionesPublicas = Database['public']['Functions'];
 
-/** Argumentos exactos de las tres RPC, tal como los genera `supabase gen types` (p_nivel smallint → number). */
+/** Argumentos exactos de las RPC, tal como los genera `supabase gen types` (p_nivel smallint → number). */
 export type ArgumentosGeojson = FuncionesPublicas['territorios_geojson']['Args'];
 export type ArgumentosAgregados = FuncionesPublicas['mapa_territorial_reportes']['Args'];
+/** `resumen_territorial_reportes` recibe exactamente los argumentos del agregado (`argumentosAgregados`). */
+export type ArgumentosResumen = FuncionesPublicas['resumen_territorial_reportes']['Args'];
 export type ArgumentosDetalle = FuncionesPublicas['detalle_territorial_reportes']['Args'];
 
 type ArgumentosFiltro = Pick<ArgumentosDetalle, 'p_desde' | 'p_hasta' | 'p_origenes' | 'p_estados' | 'p_codigos' | 'p_tipos_vehiculo'>;
@@ -232,7 +236,7 @@ export function argumentosDetalle(territorioId: string, filtros: FiltrosTerritor
 
 // ── Verificación de las respuestas (fallo cerrado) ──────────────────────────────────────
 
-/** La respuesta no es la del contrato o viola la privacidad: se traduce a `MAPT-FORMA` y no se dibuja nada. */
+/** La respuesta no es la del contrato o no es coherente: se traduce a `MAPT-FORMA` y no se dibuja nada. */
 export class ErrorFormaTerritorial extends Error {
   readonly code = 'MAPT-FORMA';
 
@@ -242,7 +246,7 @@ export class ErrorFormaTerritorial extends Error {
   }
 }
 
-/** Una cifra publicada es 0 o al menos k (la base suprime 1..k-1); cualquier otra cosa es una fuga y se rechaza. */
+/** Una cifra publicada es 0 o al menos k (`meta.k_minimo`); cualquier otra cosa contradice el contrato y se rechaza. */
 export function cifraRespetaK(n: number | null, k: number): boolean {
   return n === null || n === 0 || n >= k;
 }
@@ -271,7 +275,7 @@ export function geojsonCoherente(geo: TerritoriosGeojsonV1): boolean {
 
 /**
  * Una fila suprimida lleva `n` nulo y ninguna derivada; una con el periodo anterior suprimido, `n_anterior` nulo y sin
- * variación. Así una derivada nunca deja deducir la cifra oculta.
+ * variación.
  */
 export function filaCoherente(fila: FilaTerritorio): boolean {
   if (fila.suprimido !== (fila.n === null) || fila.suprimido_anterior !== (fila.n_anterior === null)) return false;
@@ -347,11 +351,11 @@ export type LecturaMetrica =
   | { readonly tipo: 'sin_dato'; readonly motivo: string };
 
 /**
- * Valor de la métrica en una fila. Lo suprimido gana siempre (una derivada de una cifra oculta no existe); un 0 publicado
- * es «Sin reportes» (fuera de la rampa de calor) salvo en la variación, donde cuenta la diferencia con el periodo
- * anterior; una derivada nula es «sin dato» con su motivo, nunca 0.
+ * Valor de la métrica en una fila. Lo no publicado gana siempre (no hay derivada de una cifra sin publicar); un 0
+ * publicado es «Sin reportes» (fuera de la rampa de calor) salvo en la variación, donde cuenta la diferencia con el
+ * periodo anterior; una derivada nula es «sin dato» con su motivo, nunca 0.
  */
-export function lecturaMetrica(fila: FilaTerritorio, metrica: MetricaTerritorial, k: number): LecturaMetrica {
+export function lecturaMetrica(fila: FilaTerritorio, metrica: MetricaTerritorial): LecturaMetrica {
   if (fila.suprimido || fila.n === null) return { tipo: 'suprimido' };
   if (fila.n === 0 && metrica !== 'variacion') return { tipo: 'cero' };
   const sinDato = (motivo: string): LecturaMetrica => ({ tipo: 'sin_dato', motivo });
@@ -362,12 +366,12 @@ export function lecturaMetrica(fila: FilaTerritorio, metrica: MetricaTerritorial
       return fila.densidad_km2 === null ? sinDato('Sin área publicada') : { tipo: 'valor', valor: fila.densidad_km2 };
     case 'variacion':
       if (fila.variacion !== null) return { tipo: 'valor', valor: fila.variacion };
-      if (fila.suprimido_anterior) return sinDato('Periodo anterior oculto por privacidad');
+      if (fila.suprimido_anterior) return sinDato('Periodo anterior no publicado');
       return sinDato(fila.n_anterior === 0 ? 'Sin reportes en el periodo anterior' : 'Sin dato del periodo anterior');
     case 'aprobacion':
-      return fila.tasa_aprobacion === null ? sinDato(`Menos de ${k} decisiones publicadas`) : { tipo: 'valor', valor: fila.tasa_aprobacion };
+      return fila.tasa_aprobacion === null ? sinDato('Sin reportes decididos') : { tipo: 'valor', valor: fila.tasa_aprobacion };
     case 'descarte':
-      return fila.tasa_descarte === null ? sinDato('Descartes ocultos por privacidad') : { tipo: 'valor', valor: fila.tasa_descarte };
+      return fila.tasa_descarte === null ? sinDato('Descarte no publicado') : { tipo: 'valor', valor: fila.tasa_descarte };
   }
 }
 
@@ -553,11 +557,10 @@ function formatoClase(metrica: MetricaTerritorial): (v: number) => string {
 /**
  * Clasifica las filas por la métrica: secuencial (reportes, densidad, tasas) en ≤ 6 clases de calor por cuantiles
  * calculados solo sobre los territorios con reportes (n > 0), o divergente 3 + 1 + 3 (variación) con umbrales
- * simétricos. Los territorios con 0 publicado («Sin reportes»), lo suprimido y lo sin dato quedan fuera de las clases.
+ * simétricos. Los territorios con 0 publicado («Sin reportes»), lo no publicado y lo sin dato quedan fuera de las clases.
  */
 export function clasificar(respuesta: MapaTerritorialV1, metrica: MetricaTerritorial): Clasificacion {
-  const k = respuesta.meta.k_minimo;
-  const lecturas = respuesta.territorios.map((fila) => [fila.id, lecturaMetrica(fila, metrica, k)] as const);
+  const lecturas = respuesta.territorios.map((fila) => [fila.id, lecturaMetrica(fila, metrica)] as const);
   const valores = lecturas.flatMap(([, l]) => (l.tipo === 'valor' ? [l.valor] : []));
   const asignaciones = new Map<string, Asignacion>();
   const cuentas = new Map<string, number>();
@@ -634,27 +637,22 @@ export interface EntradaLeyenda {
   readonly token: TokenMapa;
   readonly etiqueta: string;
   readonly cuenta: number;
-  /** Lo oculto lleva trama además del color. */
+  /** Lo no publicado lleva trama además del color. */
   readonly trama: boolean;
-  /** `escala`: una clase de la rampa; `estado`: «Sin reportes», lo oculto o lo sin dato, que se leen aparte. */
+  /** `escala`: una clase de la rampa; `estado`: «Sin reportes», lo no publicado o lo sin dato, que se leen aparte. */
   readonly grupo: 'escala' | 'estado';
 }
 
 export const TEXTO_SIN_REPORTES = 'Sin reportes';
 
-/** «Oculto por privacidad (n < 5)»: el k efectivo de la respuesta, nunca un literal. */
-export function etiquetaOculto(k: number): string {
-  return `${TEXTO_OCULTO} (n < ${formatearNumero(k, 0)})`;
-}
-
 /**
- * Clases de calor de la escala y, aparte y solo si los hay, «Sin reportes» (0 publicado), lo oculto (con trama) y lo
- * sin dato, cada uno con su cuenta de territorios.
+ * Clases de calor de la escala y, aparte y solo si los hay, «Sin reportes» (0 publicado), lo no publicado (con trama) y
+ * lo sin dato, cada uno con su cuenta de territorios.
  */
-export function leyendaMapa(clasificacion: Clasificacion, k: number): EntradaLeyenda[] {
+export function leyendaMapa(clasificacion: Clasificacion): EntradaLeyenda[] {
   const entradas: EntradaLeyenda[] = clasificacion.clases.map((c) => ({ id: c.id, token: c.token, etiqueta: c.etiqueta, cuenta: c.territorios, trama: false, grupo: 'escala' }));
   if (clasificacion.ceros) entradas.push({ id: 'sin-reportes', token: '--qx-mapa-cero', etiqueta: TEXTO_SIN_REPORTES, cuenta: clasificacion.ceros, trama: false, grupo: 'estado' });
-  if (clasificacion.suprimidos) entradas.push({ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: etiquetaOculto(k), cuenta: clasificacion.suprimidos, trama: true, grupo: 'estado' });
+  if (clasificacion.suprimidos) entradas.push({ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: TEXTO_OCULTO, cuenta: clasificacion.suprimidos, trama: true, grupo: 'estado' });
   if (clasificacion.sinDato) entradas.push({ id: 'sin-dato', token: '--qx-mapa-sin-datos', etiqueta: 'Sin dato', cuenta: clasificacion.sinDato, trama: false, grupo: 'estado' });
   return entradas;
 }
@@ -743,15 +741,15 @@ export function insigniasOrigen(origenes: readonly OrigenTerritorial[]): Insigni
   return { noReal, mezcla: canonicos.length > 1, texto: noReal ? `Origen: ${canonicos.map((o) => ETIQUETA_ORIGEN[o]).join(' + ')}` : null };
 }
 
-/** Cifra de un origen junto a su casilla: «17», «oculto» o nada si el origen no está seleccionado. */
+/** Cifra de un origen junto a su casilla: «17», «no publicado» o nada si el origen no está seleccionado. */
 export function textoCifraOrigen(cifra: Cifra | null): string | null {
   if (cifra === null) return null;
-  return cifra.suprimido ? 'oculto' : formatoEntero(cifra.n);
+  return cifra.suprimido ? TEXTO_OCULTO_CSV : formatoEntero(cifra.n);
 }
 
 // ── Cifras, KPIs, ranking ──────────────────────────────────────────────────────────────
 
-/** «150» o «Oculto por privacidad»: lo suprimido nunca se escribe como 0. */
+/** «150» o «No publicado»: lo no publicado nunca se escribe como 0. */
 export function textoCifra(cifra: Cifra): string {
   return cifra.suprimido ? TEXTO_OCULTO : formatoEntero(cifra.n);
 }
@@ -773,7 +771,7 @@ export interface KpiTerritorial {
 
 /**
  * Proporción del alcance que se llevan los tres territorios con más reportes publicados; `null` sin total publicado
- * mayor que 0 (con cifras ocultas el denominador no se puede reconstruir).
+ * mayor que 0.
  */
 export function concentracionTop3(respuesta: MapaTerritorialV1): number | null {
   const total = respuesta.meta.reportes_alcance;
@@ -788,14 +786,17 @@ function tendenciaDe(variacion: number | null): KpiTerritorial['tendencia'] {
   return variacion > 0 ? 'sube' : 'baja';
 }
 
-/** Tarjetas del alcance: total con Δ, territorios con reportes, concentración, fuera del área y reparto por origen. */
+/**
+ * Tarjetas del alcance: total con Δ, territorios con reportes (y cuántos sin reportes), concentración, fuera del área y
+ * reparto por origen.
+ */
 export function kpisTerritoriales(respuesta: MapaTerritorialV1, nombreAlcance: string): KpiTerritorial[] {
   const { meta } = respuesta;
   const variacion = variacionCifras(meta.reportes_alcance, meta.reportes_alcance_anterior);
   let detalleTotal: string;
   if (variacion !== null) detalleTotal = `${formatearMetrica(variacion, 'variacion')} frente a los ${formatoEntero(meta.reportes_alcance_anterior.n ?? 0)} del periodo anterior`;
-  else if (meta.reportes_alcance_anterior.suprimido) detalleTotal = 'Periodo anterior oculto por privacidad';
-  else if (meta.reportes_alcance.suprimido) detalleTotal = 'Variación no disponible: el total está oculto';
+  else if (meta.reportes_alcance_anterior.suprimido) detalleTotal = 'Periodo anterior no publicado';
+  else if (meta.reportes_alcance.suprimido) detalleTotal = 'Variación no disponible: el total no está publicado';
   else detalleTotal = 'Sin reportes en el periodo anterior';
 
   const concentracion = concentracionTop3(respuesta);
@@ -806,6 +807,12 @@ export function kpisTerritoriales(respuesta: MapaTerritorialV1, nombreAlcance: s
   const origenesOcultos = meta.origenes.every((o) => meta.por_origen[o]?.suprimido !== false);
   const totalOculto = meta.reportes_alcance.suprimido;
   const unidad = UNIDAD_NIVEL[meta.nivel as NivelTerritorial];
+  const sinReportes = Math.max(0, meta.territorios_total - meta.territorios_con_reportes - meta.territorios_suprimidos);
+  const cuantos = (n: number) => `${formatoEntero(n)} ${n === 1 ? unidad[0] : unidad[1]}`;
+  const partes = [
+    ...(sinReportes ? [`${cuantos(sinReportes)} sin reportes`] : []),
+    ...(meta.territorios_suprimidos ? [`${cuantos(meta.territorios_suprimidos)} sin cifra publicada`] : []),
+  ];
 
   return [
     { testid: 'kpi-total', titulo: `Reportes en ${nombreAlcance}`, valor: textoCifra(meta.reportes_alcance), detalle: detalleTotal, tendencia: tendenciaDe(variacion) },
@@ -813,9 +820,7 @@ export function kpisTerritoriales(respuesta: MapaTerritorialV1, nombreAlcance: s
       testid: 'kpi-con-reportes',
       titulo: 'Territorios con reportes',
       valor: `${formatoEntero(meta.territorios_con_reportes)} de ${formatoEntero(meta.territorios_total)}`,
-      detalle: meta.territorios_suprimidos
-        ? `${formatoEntero(meta.territorios_suprimidos)} ${meta.territorios_suprimidos === 1 ? unidad[0] : unidad[1]} con la cifra oculta por privacidad`
-        : 'Ninguno oculto por privacidad',
+      detalle: partes.length ? partes.join(' · ') : 'Todos tienen reportes en el periodo',
       tendencia: null,
     },
     {
@@ -826,7 +831,7 @@ export function kpisTerritoriales(respuesta: MapaTerritorialV1, nombreAlcance: s
         concentracion !== null
           ? 'de los reportes del alcance caen en 3 territorios'
           : totalOculto
-            ? 'El total del alcance está oculto: la concentración no se calcula'
+            ? 'El total del alcance no está publicado: la concentración no se calcula'
             : 'No hay reportes en el alcance',
       tendencia: null,
     },
@@ -838,9 +843,9 @@ export function kpisTerritoriales(respuesta: MapaTerritorialV1, nombreAlcance: s
         proporcionFuera !== null
           ? `${formatearNumero(proporcionFuera * 100, 1)} % de los ${formatoEntero(filtrados.n ?? 0)} reportes filtrados de la ciudad`
           : fuera.suprimido
-            ? 'Oculto para no revelar un territorio con pocos reportes'
+            ? 'Cifra no publicada por la base'
             : filtrados.suprimido
-              ? 'Sin porcentaje: el total de la ciudad está oculto'
+              ? 'Sin porcentaje: el total de la ciudad no está publicado'
             : 'Reportes de la ciudad sin territorio que los cubra',
       tendencia: null,
     },
@@ -848,7 +853,7 @@ export function kpisTerritoriales(respuesta: MapaTerritorialV1, nombreAlcance: s
       testid: 'kpi-origenes',
       titulo: 'Por origen',
       valor: origenesOcultos ? TEXTO_OCULTO : cifrasOrigen.join(' · '),
-      detalle: origenesOcultos ? 'El reparto por origen del alcance está oculto' : 'Reparto del total del alcance entre los orígenes marcados',
+      detalle: origenesOcultos ? 'El reparto por origen del alcance no está publicado' : 'Reparto del total del alcance entre los orígenes marcados',
       tendencia: null,
     },
   ];
@@ -866,7 +871,7 @@ export interface FilaRanking {
 
 /**
  * Los `limite` territorios con mayor valor publicado de la métrica, solo los que tienen un valor mayor que 0 (en la
- * variación, los que subieron): si hay menos, la lista es más corta. Empate por nombre. Nunca lo oculto ni un 0.
+ * variación, los que subieron): si hay menos, la lista es más corta. Empate por nombre. Nunca lo no publicado ni un 0.
  */
 export function rankingTerritorios(clasificacion: Clasificacion, nombres: NombresTerritorio, limite = 10): FilaRanking[] {
   const filas = [...clasificacion.asignaciones].flatMap(([id, a]) => (a.tipo === 'clase' && a.valor > 0 ? [{ id, valor: a.valor, nombre: nombreTerritorio(id, nombres) }] : []));
@@ -887,13 +892,13 @@ export function textoRankingVacio(metrica: MetricaTerritorial): string {
   switch (metrica) {
     case 'reportes':
     case 'densidad':
-      return 'Ningún territorio tiene reportes publicados con estos filtros: los demás tienen 0 o la cifra oculta por privacidad.';
+      return 'Ningún territorio tiene reportes con estos filtros.';
     case 'variacion':
-      return 'Ningún territorio con cifras publicadas subió frente al periodo anterior.';
+      return 'Ningún territorio subió frente al periodo anterior.';
     case 'aprobacion':
-      return 'Ningún territorio tiene una tasa de aprobación publicada mayor que 0 %.';
+      return 'Ningún territorio tiene una tasa de aprobación mayor que 0 %: aún no hay reportes aprobados.';
     case 'descarte':
-      return 'Ningún territorio tiene una tasa de descarte publicada mayor que 0 %.';
+      return 'Ningún territorio tiene reportes descartados por el análisis.';
   }
 }
 
@@ -932,9 +937,9 @@ export interface FilaParticion {
   readonly etiqueta: string;
   readonly n: number | null;
   readonly suprimido: boolean;
-  /** «12», «Oculto por privacidad». */
+  /** «12», «No publicado». */
   readonly texto: string;
-  /** Proporción sobre el total del territorio (0..1) con la cifra publicada; `null` si está oculta. */
+  /** Proporción sobre el total del territorio (0..1) con la cifra publicada; `null` si no lo está. */
   readonly proporcion: number | null;
   readonly lq: number | null;
   readonly textoLq: string | null;
@@ -981,7 +986,7 @@ export function filasOrigenDetalle(detalle: DetallePublicado): FilaParticion[] {
 export interface CeldaRejilla {
   readonly texto: string;
   readonly suprimido: boolean;
-  /** 0..1 respecto a la celda publicada mayor (para el sombreado); 0 si está oculta o es 0. */
+  /** 0..1 respecto a la celda publicada mayor (para el sombreado); 0 si no está publicada o es 0. */
   readonly intensidad: number;
   /** «Martes de 06 a 12 h: 5 reportes» para el lector de pantalla. */
   readonly descripcion: string;
@@ -1001,7 +1006,7 @@ export function rejillaDiaFranja(detalle: DetallePublicado): RejillaDiaFranja {
     ETIQUETA_FRANJA.map((franja, f) => {
       const celda = detalle.por_dia_franja[d * 4 + f]!;
       const cifra = cifraDe(celda);
-      const texto = cifra.suprimido ? 'Oculto' : formatoEntero(cifra.n);
+      const texto = cifra.suprimido ? TEXTO_OCULTO_CORTO : formatoEntero(cifra.n);
       return {
         texto,
         suprimido: cifra.suprimido,
@@ -1013,7 +1018,7 @@ export function rejillaDiaFranja(detalle: DetallePublicado): RejillaDiaFranja {
   return { dias: ETIQUETA_DIA_CORTA, franjas: ETIQUETA_FRANJA, filas };
 }
 
-/** «18,4 h» o, con menos de k decididos, `null`. */
+/** «18,4 h» o, sin reportes decididos, `null`. */
 export function textoMediana(horas: number | null): string | null {
   if (horas === null) return null;
   return horas >= 48 ? `${formatearNumero(horas / 24, 1)} días` : `${formatearNumero(horas, 1)} h`;
@@ -1026,26 +1031,27 @@ export function formatearDiaCorto(dia: string): string {
   return esFechaIso(dia) ? diaCorto.format(new Date(`${dia}T00:00:00Z`)).replace(' de ', ' ') : dia;
 }
 
-/** Barras por semana (lunes ISO) con lo oculto como hueco; el tooltip lo nombra. */
+/** Colores de la serie semanal del detalle, leídos de los tokens vigentes. */
 export interface ColoresSerie {
   readonly barra: string;
   readonly eje: string;
   readonly texto: string;
-  /** Relleno y trama de lo oculto por privacidad (los del mapa). */
+  /** Relleno y trama de lo no publicado (los del mapa). */
   readonly oculto: string;
   readonly trama: string;
 }
 
 /**
- * Barras por semana (lunes ISO). Una semana oculta no es un hueco (que se leería como 0): lleva una columna a toda
- * altura con la trama de lo oculto y el rótulo «Oculto», en una serie aparte que se superpone a la de reportes.
+ * Barras por semana (lunes ISO). Una semana sin cifra publicada no es un hueco (que se leería como 0): lleva una columna
+ * a toda altura con la trama de lo no publicado y el rótulo «Sin cifra», en una serie aparte que se superpone a la de
+ * reportes.
  */
 export function opcionSerieSemanal(detalle: DetallePublicado, colores: ColoresSerie): EChartsCoreOption {
   const semanas = detalle.serie_semanal;
   const alto = Math.max(1, ...semanas.map((s) => (s.suprimido ? 0 : (s.n ?? 0))));
   return {
     legend: { show: false },
-    // Sin trama automática: en esta pantalla la trama significa «oculto por privacidad» y solo la lleva esa serie.
+    // Sin trama automática: en esta pantalla la trama significa «no publicado» y solo la lleva esa serie.
     aria: { enabled: true, decal: { show: false } },
     grid: { left: 8, right: 8, top: 16, bottom: 8, containLabel: true },
     tooltip: {
@@ -1086,7 +1092,7 @@ export function opcionSerieSemanal(detalle: DetallePublicado, colores: ColoresSe
           borderRadius: [4, 4, 0, 0],
           decal: { symbol: 'rect', symbolSize: 1, color: colores.trama, dashArrayX: [1, 0], dashArrayY: [2, 4], rotation: -Math.PI / 4 },
         },
-        label: { show: true, position: 'insideBottom', formatter: 'Oculto', color: colores.texto, fontSize: 10 },
+        label: { show: true, position: 'insideBottom', formatter: TEXTO_OCULTO_CORTO, color: colores.texto, fontSize: 10 },
         data: semanas.map((s) => (s.suprimido ? alto : null)),
       },
     ],
@@ -1107,15 +1113,18 @@ export function filasSerieSemanal(detalle: DetallePublicado): FilaTabla[] {
 export interface PaletaMapa {
   readonly colores: Readonly<Record<TokenMapa, string>>;
   readonly texto: string;
+  /** Tinta secundaria de los rótulos de los territorios. */
+  readonly textoSecundario: string;
   readonly fondo: string;
 }
 
-/** Lee los 19 tokens `--qx-mapa-*` (y texto y fondo) del estilo calculado de `<html>`; sin colores propios. */
+/** Lee los 20 tokens `--qx-mapa-*` (y las tintas y el fondo) del estilo calculado de `<html>`; sin colores propios. */
 export function leerPaletaMapa(estilo: EstiloTokens): PaletaMapa {
   const leer = (token: string) => estilo.getPropertyValue(token).trim();
   return {
     colores: Object.fromEntries(TOKENS_MAPA.map((t) => [t, leer(t)])) as Record<TokenMapa, string>,
     texto: leer('--qx-text'),
+    textoSecundario: leer('--qx-text-muted'),
     fondo: leer('--qx-bg'),
   };
 }
@@ -1208,16 +1217,7 @@ export interface EntradaOpcionMapa {
   readonly respuesta: MapaTerritorialV1;
   readonly clasificacion: Clasificacion;
   readonly paleta: PaletaMapa;
-  /** Lado del cuadrado donde se encaja el mapa, en píxeles (para estimar los rótulos que caben). */
-  readonly ladoPx?: number;
 }
-
-/**
- * Rótulos directos selectivos: solo los territorios con los mayores valores publicados (> 0: el ranking) llevan su nombre
- * sobre el mapa; un territorio sin reportes nunca se rotula. Los demás lo muestran al pasar el puntero o al
- * seleccionarlos (y siempre en el tooltip y la tabla).
- */
-export const ETIQUETAS_DESTACADAS = 5;
 
 /** Nombre corto para el rótulo: sin «Corregimiento de» y cortado a 22 caracteres. */
 export function etiquetaCorta(nombre: string): string {
@@ -1225,75 +1225,22 @@ export function etiquetaCorta(nombre: string): string {
   return corto.length > 22 ? `${corto.slice(0, 21)}…` : corto;
 }
 
-/** Lado en píxeles del cuadrado donde ECharts encaja el mapa (`layoutSize` sobre el menor lado del lienzo). */
-export const LADO_MAPA_POR_DEFECTO = 520;
-/** Caja aproximada de un rótulo de 11 px en negrita con su halo: ancho por carácter, relleno y alto. */
-const ANCHO_CARACTER_PX = 6.6;
-const RELLENO_ROTULO_PX = 8;
-const ALTO_ROTULO_PX = 16;
-
-interface Candidato {
-  readonly id: string;
-  readonly texto: string;
-  readonly cp: readonly number[];
-}
+/** Rótulo de los territorios: discreto (10 px, peso normal, tinta secundaria) con halo del fondo y sin caja. */
+export const TAMANO_ROTULO_PX = 10;
 
 /**
- * Rótulos que caben sin tocarse con el encuadre inicial: se prueban en orden de valor (el primero siempre entra) y se
- * descarta el que choca con uno ya puesto. Las cajas se estiman proyectando `cp` como lo hace ECharts (longitud escalada
- * por `aspectScale`, el mapa encajado en `ladoPx`). Los descartados muestran su nombre al pasar el puntero o al
- * seleccionarlos; al acercar el mapa los puestos se separan y nunca se solapan.
+ * Serie `map` sobre el GeoJSON registrado: color por clase, trama diagonal en lo no publicado, hueco de superficie entre
+ * territorios, zoom y arrastre (`roam`), selección única con anillo doble (núcleo + halo) y el nombre de TODOS los
+ * territorios (también los de 0 reportes) en un rótulo discreto. `labelLayout.hideOverlap` (con la extensión
+ * `LabelLayout` registrada en `echarts-modular.ts`) oculta los rótulos que se tocarían, con prioridad para las regiones
+ * más grandes, y ECharts lo recalcula en cada zoom o arrastre: al acercar aparecen los que no cabían. Sin símbolos de
+ * leyenda sobre las regiones; el `decal` automático de `aria` se apaga: solo lo no publicado lleva trama.
  */
-export function rotulosSinSolape(candidatos: readonly Candidato[], geo: TerritoriosGeojsonV1, ladoPx = LADO_MAPA_POR_DEFECTO): Set<string> {
-  let lonMin = Number.POSITIVE_INFINITY;
-  let lonMax = Number.NEGATIVE_INFINITY;
-  let latMin = Number.POSITIVE_INFINITY;
-  let latMax = Number.NEGATIVE_INFINITY;
-  for (const f of geo.features) {
-    for (const poligono of f.geometry.coordinates) {
-      for (const anillo of poligono) {
-        for (const [lon, lat] of anillo) {
-          lonMin = Math.min(lonMin, lon!);
-          lonMax = Math.max(lonMax, lon!);
-          latMin = Math.min(latMin, lat!);
-          latMax = Math.max(latMax, lat!);
-        }
-      }
-    }
-  }
-  const aspecto = Math.cos((((latMin + latMax) / 2) * Math.PI) / 180);
-  const escala = ladoPx / Math.max((lonMax - lonMin) * aspecto, latMax - latMin, 1e-9);
-  const puestas: { x0: number; x1: number; y0: number; y1: number }[] = [];
-  const elegidos = new Set<string>();
-  for (const c of candidatos) {
-    const x = (c.cp[0]! - lonMin) * aspecto * escala;
-    const y = (latMax - c.cp[1]!) * escala;
-    const medioAncho = (c.texto.length * ANCHO_CARACTER_PX + RELLENO_ROTULO_PX) / 2;
-    const caja = { x0: x - medioAncho, x1: x + medioAncho, y0: y - ALTO_ROTULO_PX / 2, y1: y + ALTO_ROTULO_PX / 2 };
-    if (puestas.some((p) => caja.x0 < p.x1 && caja.x1 > p.x0 && caja.y0 < p.y1 && caja.y1 > p.y0)) continue;
-    puestas.push(caja);
-    elegidos.add(c.id);
-  }
-  return elegidos;
-}
-
-/**
- * Serie `map` sobre el GeoJSON registrado: color por clase, trama diagonal en lo oculto, hueco de superficie entre
- * territorios, zoom y arrastre (`roam`), selección única con anillo doble (núcleo + halo) y rótulos con tinta de texto y
- * halo del fondo solo en los destacados. Sin símbolos de leyenda sobre las regiones; el `decal` automático de `aria` se
- * apaga: solo lo oculto lleva trama.
- */
-export function opcionMapaTerritorial({ nombreMapa, geo, respuesta, clasificacion, paleta, ladoPx }: EntradaOpcionMapa): EChartsCoreOption {
+export function opcionMapaTerritorial({ nombreMapa, geo, respuesta, clasificacion, paleta }: EntradaOpcionMapa): EChartsCoreOption {
   const { colores } = paleta;
-  const k = respuesta.meta.k_minimo;
   const tipos = new Map(geo.features.map((f) => [f.id, f.properties] as const));
   const colorDe = new Map(clasificacion.clases.map((c) => [c.id, colores[c.token]] as const));
-  const nombres = new Map(geo.features.map((f) => [f.id, f.properties.nombre] as const));
-  const candidatos = rankingTerritorios(clasificacion, nombres, ETIQUETAS_DESTACADAS).flatMap((f) => {
-    const propiedades = tipos.get(f.id);
-    return propiedades ? [{ id: f.id, texto: etiquetaCorta(propiedades.nombre), cp: propiedades.cp }] : [];
-  });
-  const destacados = rotulosSinSolape(candidatos, geo, ladoPx);
+  const rotulo = { color: paleta.textoSecundario, fontSize: TAMANO_ROTULO_PX, fontWeight: 'normal', textBorderColor: paleta.fondo, textBorderWidth: 2 };
   const trama = {
     symbol: 'rect',
     symbolSize: 1,
@@ -1322,8 +1269,8 @@ export function opcionMapaTerritorial({ nombreMapa, geo, respuesta, clasificacio
       nota = '0 reportes publicados en el periodo';
     } else if (asignacion.tipo === 'suprimido') {
       area = colores['--qx-mapa-suprimido'];
-      valorTexto = etiquetaOculto(k);
-      nota = `Menos de ${formatearNumero(k, 0)} reportes, o una cifra protegida para no revelar otra`;
+      valorTexto = TEXTO_OCULTO;
+      nota = 'La base no publicó la cifra de este territorio';
     } else {
       area = colores['--qx-mapa-sin-datos'];
       valorTexto = 'Sin dato';
@@ -1340,7 +1287,7 @@ export function opcionMapaTerritorial({ nombreMapa, geo, respuesta, clasificacio
       itemStyle: { areaColor: area, ...(asignacion.tipo === 'suprimido' ? { decal: trama } : {}) },
       emphasis: { itemStyle: { areaColor: area } },
       select: { itemStyle: { areaColor: area } },
-      label: { show: destacados.has(fila.id), formatter: etiquetaCorta(nombre) },
+      label: { formatter: etiquetaCorta(nombre) },
     };
   });
 
@@ -1362,21 +1309,14 @@ export function opcionMapaTerritorial({ nombreMapa, geo, respuesta, clasificacio
         layoutCenter: ['50%', '50%'],
         layoutSize: '96%',
         itemStyle: { areaColor: colores['--qx-mapa-sin-datos'], borderColor: colores['--qx-mapa-borde'], borderWidth: 1 },
-        label: {
-          show: false,
-          color: paleta.texto,
-          fontSize: 11,
-          fontWeight: 'bold',
-          textBorderColor: paleta.fondo,
-          textBorderWidth: 3,
-        },
+        label: { show: true, ...rotulo },
         labelLayout: { hideOverlap: true },
         emphasis: {
-          label: { show: true, color: paleta.texto, textBorderColor: paleta.fondo, textBorderWidth: 3 },
+          label: { show: true, ...rotulo, color: paleta.texto },
           itemStyle: { borderColor: colores['--qx-mapa-borde-seleccion'], borderWidth: 2 },
         },
         select: {
-          label: { show: true, color: paleta.texto, textBorderColor: paleta.fondo, textBorderWidth: 3 },
+          label: { show: true, ...rotulo, color: paleta.texto },
           itemStyle: {
             borderColor: colores['--qx-mapa-borde-seleccion'],
             borderWidth: 3,
@@ -1396,7 +1336,7 @@ export function resumenMapaTerritorial(respuesta: MapaTerritorialV1, clasificaci
   const [primero] = rankingTerritorios(clasificacion, nombres, 1);
   const mayor = primero ? ` Mayor valor: ${primero.nombre}, ${textoValorMetrica(primero.valor, clasificacion.metrica)}.` : '';
   const sinReportes = clasificacion.ceros ? ` ${formatoEntero(clasificacion.ceros)} sin reportes.` : '';
-  const ocultos = clasificacion.suprimidos ? ` ${formatoEntero(clasificacion.suprimidos)} con la cifra oculta por privacidad.` : '';
+  const ocultos = clasificacion.suprimidos ? ` ${formatoEntero(clasificacion.suprimidos)} sin cifra publicada.` : '';
   return (
     `Mapa de ${alcance} coloreado por ${ETIQUETA_METRICA[clasificacion.metrica].toLowerCase()}, del ${meta.desde} al ${meta.hasta}, ` +
     `con orígenes ${meta.origenes.map((o) => ETIQUETA_ORIGEN[o].toLowerCase()).join(', ')}: ${formatoEntero(meta.territorios_total)} territorios.${sinReportes}${ocultos}${mayor}`
@@ -1416,7 +1356,7 @@ export const COLUMNAS_TERRITORIOS: readonly ColumnaTabla[] = [
   { clave: 'codigo', etiqueta: 'Código principal' },
 ];
 
-/** Una fila por territorio, de más a menos reportes publicados; lo oculto dice «Oculto por privacidad», nunca 0. */
+/** Una fila por territorio, de más a menos reportes publicados; lo no publicado dice «No publicado», nunca 0. */
 export function filasTablaTerritorios(respuesta: MapaTerritorialV1, nombres: NombresTerritorio): FilaTabla[] {
   const orden = [...respuesta.territorios].sort(
     (a, b) => (b.n ?? -1) - (a.n ?? -1) || nombreTerritorio(a.id, nombres).localeCompare(nombreTerritorio(b.id, nombres), 'es'),
@@ -1456,9 +1396,10 @@ export { celdaCsv };
 const cifraCsv = (n: number | null, suprimido: boolean): string | number | null => (suprimido ? TEXTO_OCULTO_CSV : n);
 
 /**
- * CSV con solo agregados publicados: cabecera de metadatos (periodo, orígenes con la insignia y el aviso de mezcla si
- * aplican, filtros, k, fuentes con su licencia y la del conjunto derivado) y una fila por territorio. Lo oculto sale
- * como «oculto por privacidad»; una derivada nula, vacía. BOM UTF-8 para que las hojas de cálculo lean las tildes.
+ * CSV con solo agregados: cabecera de metadatos (periodo, orígenes con la insignia y el aviso de mezcla si aplican,
+ * filtros, fuentes con su licencia y la del conjunto derivado; el umbral de publicación solo si la base aplica uno mayor
+ * que 1) y una fila por territorio. Lo no publicado sale como «no publicado»; una derivada nula, vacía. BOM UTF-8 para
+ * que las hojas de cálculo lean las tildes.
  */
 export function construirCsv(respuesta: MapaTerritorialV1, nombres: NombresTerritorio, metadatos: MetadatosCsv): string {
   const { meta } = respuesta;
@@ -1472,7 +1413,7 @@ export function construirCsv(respuesta: MapaTerritorialV1, nombres: NombresTerri
     ...(insignias.texto ? [`Insignia: ${insignias.texto}`] : []),
     ...(insignias.mezcla ? [`AVISO: ${AVISO_MEZCLA}`] : []),
     `Filtros: estados ${lista(meta.filtros.estados)}; códigos ${lista(meta.filtros.codigos)}; vehículos ${lista(meta.filtros.tipos_vehiculo)}`,
-    `Privacidad: k = ${meta.k_minimo}; toda cifra entre 1 y ${meta.k_minimo - 1}, y la que la revelaría, sale como «${TEXTO_OCULTO_CSV}»`,
+    ...(meta.k_minimo > 1 ? [`Umbral de publicación: k = ${meta.k_minimo}; toda cifra entre 1 y ${meta.k_minimo - 1}, y la que la revelaría, sale como «${TEXTO_OCULTO_CSV}»`] : []),
     ...metadatos.fuentes.map((f) => `Fuente: ${f.atribucion} · ${f.conjunto}. Licencia ${f.licencia}${URL_LICENCIA[f.licencia] ? ` (${URL_LICENCIA[f.licencia]})` : ''}. ${f.url} (consultado el ${f.consultado_en})`),
     NOTA_MODIFICACIONES,
     `Licencia del conjunto derivado: ${metadatos.licenciaConjunto}${URL_LICENCIA[metadatos.licenciaConjunto] ? ` (${URL_LICENCIA[metadatos.licenciaConjunto]})` : ''}`,
@@ -1511,7 +1452,7 @@ export function nombreArchivoCsv(respuesta: MapaTerritorialV1): string {
 
 /**
  * Traduce el error de la base, la red o la forma a un mensaje humano con código `MAPT-*` (nunca el texto crudo):
- * MAPT-AUT (42501), MAPT-FILTRO (22023), MAPT-NOEX (P0002), MAPT-FORMA (esquema o privacidad) y MAPT-RED (lo demás).
+ * MAPT-AUT (42501), MAPT-FILTRO (22023), MAPT-NOEX (P0002), MAPT-FORMA (esquema o coherencia) y MAPT-RED (lo demás).
  */
 export function traducirErrorTerritorial(error: unknown): ErrorHumano {
   const e = (error ?? {}) as { message?: unknown; code?: unknown; details?: unknown };

@@ -6,7 +6,7 @@ import type { FilaRanking } from './mapa-territorial.logica';
  * Hasta diez territorios con valor publicado mayor que 0 en la métrica (menos si no hay tantos; un estado vacío que dice
  * por qué si no hay ninguno), sincronizados con el mapa: pasar el puntero o el foco
  * por una fila enfatiza su región (`enfasis`), una región enfatizada en el mapa marca su fila (`sobre`) y pulsar una
- * fila la selecciona (la seleccionada lleva `aria-pressed`). Nunca incluye lo oculto por privacidad ni un 0.
+ * fila la selecciona (la seleccionada lleva `aria-pressed`). Nunca incluye lo no publicado ni un 0.
  */
 @Component({
   selector: 'qx-ranking-territorios',

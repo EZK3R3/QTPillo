@@ -10,8 +10,9 @@ import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
  * validarlas contra el JSON Schema completo, y `guardas-contrato.spec.ts` ata esas guardas (y las de
  * `captura/ingesta/ingesta-api.logica.ts`) a los esquemas y ejemplos de `packages/contracts`. Las salidas de
  * `metricas_operacion()`, `metricas_evaluacion_continua()`, `metricas_uso()`, `metricas_impacto()` (pestañas del backoffice),
- * `estadisticas_publicas()` (`/transparencia`) y las tres
- * del mapa territorial (`territorios_geojson()`, `mapa_territorial_reportes()`, `detalle_territorial_reportes()`) se validan
+ * `estadisticas_publicas()` (`/transparencia`) y las cuatro
+ * del mapa territorial (`territorios_geojson()`, `mapa_territorial_reportes()`, `detalle_territorial_reportes()`,
+ * `resumen_territorial_reportes()`) se validan
  * aquí antes de pintarlas, igual que la retroalimentación del expediente (la solicitud antes de enviarla y la lista al
  * leerla), los casos parecidos, la preferencia de entrenamiento y las métricas de retroalimentación y de concordancia.
  */
@@ -42,6 +43,7 @@ export type NombreEsquema =
   | 'territorios_geojson.v1'
   | 'mapa_territorial.v1'
   | 'detalle_territorial.v1'
+  | 'resumen_territorial.v1'
   | 'retroalimentacion_solicitud.v1'
   | 'retroalimentacion_expediente.v1'
   | 'metricas_retroalimentacion.v1'
@@ -97,6 +99,7 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'territorios_geojson.v1': () => import('@contratos/schemas/territorios_geojson.v1.json').then(esquemaDe),
   'mapa_territorial.v1': () => import('@contratos/schemas/mapa_territorial.v1.json').then(esquemaDe),
   'detalle_territorial.v1': () => import('@contratos/schemas/detalle_territorial.v1.json').then(esquemaDe),
+  'resumen_territorial.v1': () => import('@contratos/schemas/resumen_territorial.v1.json').then(esquemaDe),
   'retroalimentacion_solicitud.v1': () => import('@contratos/schemas/retroalimentacion_solicitud.v1.json').then(esquemaDe),
   'retroalimentacion_expediente.v1': () => import('@contratos/schemas/retroalimentacion_expediente.v1.json').then(esquemaDe),
   'metricas_retroalimentacion.v1': () => import('@contratos/schemas/metricas_retroalimentacion.v1.json').then(esquemaDe),

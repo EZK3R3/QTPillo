@@ -6,7 +6,7 @@ import type { FilaParticion } from './mapa-territorial.logica';
 /**
  * Barras horizontales en HTML de una partición del detalle (infracción, estado, vehículo, origen): etiqueta, barra en
  * proporción al mayor valor publicado, cifra y porcentaje del territorio y, si lo hay, el cociente de localización.
- * Lo oculto por privacidad se escribe y se tramará, nunca como barra en 0. Es una tabla de dos columnas para el lector
+ * Lo no publicado se escribe y se trama, nunca como barra en 0. Es una tabla de dos columnas para el lector
  * de pantalla (`role="table"` implícito en `<table>`), con la barra decorativa.
  */
 @Component({

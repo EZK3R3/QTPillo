@@ -42,8 +42,8 @@ class Fecha(RootModel[str]):
 class KMinimo(RootModel[int]):
     root: int = Field(
         ...,
-        description='k aplicado: greatest(5, k_minimo) con k_minimo de la configuración vigente mapa_calor (mapa_calor.v1), sin redondeo.',
-        ge=5,
+        description='k aplicado por la función: 1, cifras exactas (DA-97); el mapa territorial es una vista interna del personal de validación y administración. Con k = 1 ninguna cifra sale suprimida; las reglas de supresión del contrato valen para cualquier k.',
+        ge=1,
         le=100,
     )
 

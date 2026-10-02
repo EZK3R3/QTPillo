@@ -7,6 +7,12 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `resumen_territorial.v1` (lote 151, DA-97): lectura estratégica del alcance del mapa territorial, salida de `resumen_territorial_reportes()` con pareja de ejemplos (`.valido` con el mismo corte que `mapa_territorial.v1.valido`; `.invalido` por cuatro motivos), coherencia y cruce con el agregado en `mapa_territorial_contracts.py`, tipo TS publicado y modelo Pydantic (`PUBLICADOS_PY`, 37).
+
+### Changed
+
+- `mapa_territorial.v1` y `detalle_territorial.v1`: `k_minimo` pasa a admitir 1..100; las funciones aplican k = 1, cifras exactas (DA-97). Ampliación compatible de v1: la forma `{n, suprimido}` y las reglas de supresión para cualquier k no cambian.
+
 - `ingesta_clip.v1`: campo opcional `excluir_fotos_entrenamiento` (booleano; ausente = fotos y fotogramas incluidos), ampliacion compatible de v1 con el precedente de `ingesta_reporte.v1`; la API lo pasa a `crear_reporte_clip()` como `p_excluir_fotos_entrenamiento` solo cuando es true (DA-94, lote 143). Pydantic, TS y `qtpillo-api.yaml` regenerados.
 - Diez contratos del change `reto1-expediente-validador` (DA-89 a DA-95), con pareja de ejemplos `.valido`/`.invalido`
   (el inválido falla por dos motivos o más), lint `pg_jsonschema` limpio y semánticas 2020-12 y draft-7 iguales. Tipos TS

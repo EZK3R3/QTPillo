@@ -13,7 +13,7 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
 |---|---|---|
 | `/backoffice` | `bandeja.component.ts` | `rolGuard(['validador','administrador'])` en `app.routes.ts`; sin sesión o anónima → `/entrar?volver=…`; con otro rol → «sin acceso» en la misma URL |
 | `/backoffice/metricas` | `metricas/metricas.component.ts` (`metricas/metricas.routes.ts`, con `proveedoresGraficas()`) | ídem; [README](metricas/README.md) |
-| `/backoffice/mapa` | `mapa/mapa-calor.component.ts` (`mapa/mapa.routes.ts`, con `proveedoresGraficas()`) | ídem; [README](mapa/README.md) |
+| `/backoffice/mapa` | `mapa/mapa-vistas.component.ts` con `mapa/territorial/mapa-territorial.component.ts` (`mapa/mapa.routes.ts`, con `proveedoresGraficas()`) | ídem; [README](mapa/README.md) |
 | `/backoffice/integracion` y sus hijas `auditoria`, `clientes`, `playground`, `escenarios` | `integracion/integracion-shell.component.ts` + un componente por sección (`integracion/integracion.routes.ts`) | como la bandeja; `clientes`, `playground` y `escenarios` además `rolGuard(['administrador'])`; [README](integracion/README.md) |
 | `/backoffice/verificar`, `/backoffice/verificar/:expediente` | `verificar-shell.component.ts` (`qx-verificar-shell`, `pantalla-backoffice-verificar`: subnavegación + `router-outlet`) con `BuscarComponent` y `ExpedientePublicoComponent` de [verificación](../verificacion/README.md); la ruta provee `CONTEXTO_VERIFICACION_BACKOFFICE` (`base` `/backoffice/verificar`, salida «Ir a la bandeja», documento incrustado) | como la bandeja; `verificar_expediente()` sin datos personales, igual que la pública. Buscar, el lector QR y «Verificar otro» se quedan en el backoffice; el QR y «Copiar enlace» dan el enlace público. Al imprimir, la hoja del cascarón oculta la cabecera, el pie, la barra móvil, los avisos y la subnavegación |
 | `/backoffice/admin/{catalogos,roles,perfiles,configuraciones,clientes,claves,simulacion,auditoria}` | `admin/admin-shell.component.ts` + un componente por sección (`admin/admin.routes.ts`); `/backoffice/admin` redirige a `catalogos` | además `rolGuard(['administrador'])`; el validador ve «sin acceso» en `/backoffice/admin/**` y no tiene el enlace; [README](admin/README.md) |
@@ -118,9 +118,11 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
   (`real` por defecto, `simulado` etiquetado en cada tarjeta y gráfica y nunca mezclado), cada % con su `n`,
   metas de `metas_reto`, evolución por corrida, vistas en vivo solo con `real` y, para el administrador, registro
   y retiro de corridas por RPC. Sin filas, estado vacío honesto; nunca ceros.
-- **Mapa de calor** (`mapa/`, [README](mapa/README.md)): celdas agregadas de `mapa_calor_reportes()` sobre el
-  límite de la ciudad como GeoJSON objeto, con `k_minimo` visible, aviso de supresión, tabla accesible y serie
-  de `serie_reportes()` por día o semana; sin teselas ni coordenadas individuales.
+- **Mapa de reportes** (`mapa/`, [README](mapa/README.md)): reportes agregados por municipio, comuna o barrio del Valle
+  de Aburrá (`territorios_geojson()`, `mapa_territorial_reportes()`, `detalle_territorial_reportes()`) con el nombre de
+  cada territorio sobre el mapa, y una «Lectura estratégica» del alcance (`resumen_territorial_reportes()`: focos,
+  concentración, infracciones, horas, gestión, vehículos y calidad); GeoJSON como objeto, tabla accesible, sin teselas
+  ni coordenadas individuales.
   Métricas y mapa usan `qx-grafica` y `qx-tabla-datos` de `compartido/graficas` (ECharts modular en SVG, solo en
   sus chunks).
 - **Consola de integración** (`integracion/`, [README](integracion/README.md)): llama a las seis herramientas de
@@ -194,6 +196,6 @@ secciones del expediente en [`expediente/README.md`](expediente/README.md),
 `select-literal`, `chk-confirmo-codigo`, `select-categoria`, `input-duplicado`, `input-motivo`,
 `btn-registrar-decision`, `decision-resultado`, `decision-firma`, `decision-sello`, `aviso-sin-firma`,
 `dialogo-confirmacion`, `dialogo-confirmar`,
-`dialogo-cancelar`, `dialogo-alternativa`, `pantalla-metricas`, `estado-vacio-metricas`, `pantalla-mapa`,
-`estado-vacio-mapa`, `pantalla-admin`, `tab-catalogos`, `tab-roles`, `tab-perfiles`, `tab-configuraciones`,
+`dialogo-cancelar`, `dialogo-alternativa`, `pantalla-metricas`, `estado-vacio-metricas`, `pantalla-mapa-vistas`,
+`pantalla-admin`, `tab-catalogos`, `tab-roles`, `tab-perfiles`, `tab-configuraciones`,
 `tab-clientes`, `tab-claves`, `tab-simulacion`, `tab-auditoria`, `seccion-admin-<seccion>`.

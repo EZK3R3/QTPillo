@@ -68,17 +68,19 @@ describe('territorio.logica — ranking, tabla y cuentas', () => {
       { territorio: 'Comuna sintética 2', reportes: 12 },
       { territorio: 'Comuna sintética 5', reportes: 7 },
       { territorio: 'Comuna sintética 3', reportes: 0 },
-      { territorio: 'Comuna sintética 4', reportes: 'Oculto por privacidad' },
-      { territorio: 'Comuna sintética 7', reportes: 'Oculto por privacidad' },
+      { territorio: 'Comuna sintética 4', reportes: 'No publicado' },
+      { territorio: 'Comuna sintética 7', reportes: 'No publicado' },
     ]);
     expect(t).toMatchObject({ k: 5, total: 8, conReportes: 5, sinReportes: 1, ocultos: 2, alcance: '163', licencia: 'CC BY-SA 4.0' });
     expect(t.fuentes.map((f) => f.licencia)).toEqual(['CC BY 4.0', 'CC BY-SA 4.0', 'CC BY-SA 4.0']);
     expect(LIMITE_RANKING).toBe(10);
     expect(COLUMNAS_TERRITORIO.map((c) => c.clave)).toEqual(['territorio', 'reportes']);
-    expect(textoCuentasTerritorio(t)).toBe('Medellín: 163 reportes en el periodo · 5 de 8 comunas y corregimientos con reportes publicados · 1 sin reportes.');
+    expect(textoCuentasTerritorio(t)).toBe('Medellín: 163 reportes en el periodo · 5 de 8 comunas y corregimientos con reportes · 1 sin reportes.');
     expect(textoPrivacidad(t)).toBe(
-      'Aquí sí se aplica la supresión del mapa: con 1 a 4 reportes (k = 5) la cifra de una comuna se oculta, y a veces otra para que no se deduzca. En este periodo: 2 comunas o corregimientos ocultos.',
+      'La base no publica las cifras de 1 a 4 reportes (k = 5), ni la que permitiría deducirlas. En este periodo: 2 comunas o corregimientos sin cifra publicada.',
     );
+    // Con k = 1 (DA-97) ninguna cifra queda sin publicar: no hay nota.
+    expect(textoPrivacidad({ ...t, k: 1, ocultos: 0 })).toBeNull();
     expect(resumenRanking(t.ranking)).toBe(
       'Comunas y corregimientos con más reportes: Comuna sintética 8 60, Comuna sintética 1 45, Comuna sintética 6 25, Comuna sintética 2 12, Comuna sintética 5 7.',
     );
@@ -86,24 +88,25 @@ describe('territorio.logica — ranking, tabla y cuentas', () => {
 
   it('con casi todo oculto: el total oculto se dice, un solo oculto en singular y un ranking vacío explicado', () => {
     const t = construirTerritorio(mapaComunasPocosReales(), GEOJSON_COMUNAS);
-    expect(t.alcance).toBe('Oculto por privacidad');
+    expect(t.alcance).toBe('No publicado');
     expect(t.ranking.map((f) => f.nombre)).toEqual(['Comuna sintética 2']);
     expect(t.ocultos).toBe(6);
-    expect(resumenRanking([])).toBe('Ninguna comuna o corregimiento tiene reportes publicados en el periodo.');
-    expect(textoPrivacidad({ ...t, ocultos: 1 })).toMatch(/En este periodo: 1 comuna o corregimiento oculto\.$/);
+    expect(resumenRanking([])).toBe('Ninguna comuna o corregimiento tiene reportes en el periodo.');
+    expect(textoPrivacidad({ ...t, ocultos: 1 })).toMatch(/En este periodo: 1 comuna o corregimiento sin cifra publicada\.$/);
     // Un territorio sin nombre en el GeoJSON se nombra desde su id, nunca como el id crudo de Medellín.
     const sinNombres = construirTerritorio(mapaComunas(), { ...GEOJSON_COMUNAS, features: [] });
     expect(sinNombres.filas[0]).toEqual({ territorio: 'Territorio M05001-C08', reportes: 60 });
   });
 
-  it('metadatos del CSV con la privacidad y la atribución de cada fuente con su licencia', () => {
+  it('metadatos del CSV con el umbral de publicación (solo si k > 1) y la atribución de cada fuente con su licencia', () => {
     const t = construirTerritorio(mapaComunas(), GEOJSON_COMUNAS);
     const meta = metadatosTerritorio(t, 'real', RANGO);
     expect(meta.slice(0, 3)).toEqual([
       'Origen: Real',
       'Periodo: 2026-08-29 a 2026-09-27 (días de Bogotá, ambos incluidos)',
-      'Privacidad: k = 5; toda cifra entre 1 y 4, y la que la revelaría, sale como «Oculto por privacidad»',
+      'Umbral de publicación: k = 5; toda cifra entre 1 y 4, y la que la revelaría, sale como «No publicado»',
     ]);
+    expect(metadatosTerritorio({ ...t, k: 1 }, 'real', RANGO).some((l) => l.startsWith('Umbral'))).toBe(false);
     expect(meta[3]).toBe(
       'Fuente: DANE, Marco Geoestadistico Nacional 2024 (CC BY 4.0) · Marco Geoestadistico Nacional 2024: municipios. Licencia CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.es). https://geoportal.dane.gov.co/ (consultado el 2026-09-28)',
     );

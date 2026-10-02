@@ -5861,6 +5861,7 @@ export type Database = {
         }
         Returns: Json
       }
+      mapa_territorial_k: { Args: never; Returns: number }
       mapa_territorial_parametros: {
         Args: {
           p_codigos: string[]
@@ -6648,6 +6649,20 @@ export type Database = {
           p_version: string
         }
         Returns: string
+      }
+      resumen_territorial_reportes: {
+        Args: {
+          p_ciudad_id: string
+          p_codigos?: string[]
+          p_desde: string
+          p_estados?: Database["public"]["Enums"]["estado_reporte"][]
+          p_hasta: string
+          p_nivel: number
+          p_origenes?: string[]
+          p_padre_id?: string
+          p_tipos_vehiculo?: Database["public"]["Enums"]["tipo_vehiculo"][]
+        }
+        Returns: Json
       }
       retencion_eventos_uso: { Args: never; Returns: Json }
       retirar_evaluacion_corrida: {

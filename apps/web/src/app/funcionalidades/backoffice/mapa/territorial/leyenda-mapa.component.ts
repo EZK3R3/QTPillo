@@ -6,8 +6,8 @@ let contador = 0;
 
 /**
  * Leyenda de escala del mapa en HTML (no dentro del SVG): una muestra por clase de calor con su rango y cuántos
- * territorios caen en ella y, separados por una línea, «Sin reportes» (0 publicado, en su neutro), lo oculto por
- * privacidad (con la misma trama diagonal que el mapa y su texto «(n < k)») y lo sin dato. Es una lista
+ * territorios caen en ella y, separados por una línea, «Sin reportes» (0 publicado, en su neutro), lo no publicado
+ * (con la misma trama diagonal que el mapa) y lo sin dato. Es una lista
  * que el lector de pantalla recorre entera; los colores salen de los tokens `--qx-mapa-*`.
  */
 @Component({

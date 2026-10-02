@@ -5,7 +5,7 @@
  */
 
 /**
- * Detalle de un territorio para el panel del mapa territorial del backoffice: salida de public.detalle_territorial_reportes(p_territorio_id, p_desde, p_hasta, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador), con los mismos filtros, orígenes y k que mapa_territorial.v1. Si la cifra del territorio está suprimida (en su partición o porque lo está un ancestro), la respuesta es solo {version, territorio, suprimido: true, meta}: ninguna partición, para que no se pueda reconstruir lo que el agregado oculta. Si no, trae n y sus particiones, cada una con las categorías en un orden fijo: por origen (real, simulado, sin_origen), por código (C.02, C.03, C.14, C.24, B.03, otros, sin_clasificar), por estado (el orden del enum, sin purgado), por tipo de vehículo declarado (no_declarado al final), por día ISO × franja de seis horas de America/Bogota sobre recibido_en y por semana ISO; y las cifras de la ciudad para comparar (reportes_dentro y su reparto por código). Cada celda es {n, suprimido}: suprimida con n null. Cada partición de n lleva supresión primaria (1 a k-1) y complementaria en el orden fijo de sus categorías, nunca por valor (DA-66, DA-73): una a una, la primera celda positiva que siga publicada, hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria; si no se alcanza, todas, también los ceros. Sin identificadores, ubicaciones ni textos de reportes.
+ * Detalle de un territorio para el panel del mapa territorial del backoffice: salida de public.detalle_territorial_reportes(p_territorio_id, p_desde, p_hasta, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador), con los mismos filtros, orígenes y k que mapa_territorial.v1. Si la cifra del territorio está suprimida (en su partición o porque lo está un ancestro), la respuesta es solo {version, territorio, suprimido: true, meta}: ninguna partición, para que no se pueda reconstruir lo que el agregado oculta. Si no, trae n y sus particiones, cada una con las categorías en un orden fijo: por origen (real, simulado, sin_origen), por código (C.02, C.03, C.14, C.24, B.03, otros, sin_clasificar), por estado (el orden del enum, sin purgado), por tipo de vehículo declarado (no_declarado al final), por día ISO × franja de seis horas de America/Bogota sobre recibido_en y por semana ISO; y las cifras de la ciudad para comparar (reportes_dentro y su reparto por código). Cada celda es {n, suprimido}: suprimida con n null. Las cifras son exactas: la función aplica k = 1 (meta.k_minimo, DA-97), así que ninguna sale suprimida. Con cualquier k, cada partición de n lleva supresión primaria (1 a k-1) y complementaria en el orden fijo de sus categorías, nunca por valor (DA-66, DA-73): una a una, la primera celda positiva que siga publicada, hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria; si no se alcanza, todas, también los ceros. Sin identificadores, ubicaciones ni textos de reportes.
  */
 export type DetalleTerritorialV1 = DetallePublicado | DetalleSuprimido;
 /**
@@ -220,7 +220,7 @@ export interface Meta {
   hasta: Fecha;
   origenes: Origenes;
   /**
-   * k aplicado: greatest(5, k_minimo) con k_minimo de la configuración vigente mapa_calor (mapa_calor.v1), sin redondeo.
+   * k aplicado por la función: 1, cifras exactas (DA-97); el mapa territorial es una vista interna del personal de validación y administración. Con k = 1 ninguna cifra sale suprimida; las reglas de supresión del contrato valen para cualquier k.
    */
   k_minimo: number;
   /**

@@ -1,4 +1,5 @@
 import {
+  PARAMETROS_RETIRADOS,
   PARAMETROS_URL,
   aplicarCambio,
   claveAgregados,
@@ -9,7 +10,6 @@ import {
   padreValido,
   seleccionValida,
   textoCorregidos,
-  vistaDeUrl,
   type ParametroUrl,
 } from './estado-url';
 
@@ -21,10 +21,9 @@ function lector(parametros: Partial<Record<ParametroUrl, string>>) {
 }
 
 describe('estado del mapa territorial en la URL', () => {
-  it('sin parámetros: Territorios, comunas de Medellín, reportes, últimos 30 días de Bogotá, solo reales, sin filtros', () => {
+  it('sin parámetros: comunas de Medellín, reportes, últimos 30 días de Bogotá, solo reales, sin filtros', () => {
     const { estado, corregidos } = leerEstadoUrl(lector({}), AHORA);
     expect(estado).toEqual({
-      vista: 'territorios',
       nivel: 2,
       padre: null,
       metrica: 'reportes',
@@ -43,7 +42,6 @@ describe('estado del mapa territorial en la URL', () => {
   it('lee un estado completo y válido, con los orígenes en orden canónico', () => {
     const { estado, corregidos } = leerEstadoUrl(
       lector({
-        vista: 'territorios',
         nivel: '3',
         padre: 'M05001-C14',
         metrica: 'variacion',
@@ -59,7 +57,6 @@ describe('estado del mapa territorial en la URL', () => {
     );
     expect(corregidos).toEqual([]);
     expect(estado).toEqual({
-      vista: 'territorios',
       nivel: 3,
       padre: 'M05001-C14',
       metrica: 'variacion',
@@ -84,11 +81,11 @@ describe('estado del mapa territorial en la URL', () => {
 
   it('cada parámetro inválido vuelve a su valor por defecto y queda en la lista de corregidos, en orden', () => {
     const { estado, corregidos } = leerEstadoUrl(
-      lector({ vista: 'satelite', nivel: '4', metrica: 'score', estados: 'purgado', codigos: 'C2', vehiculos: 'avion', sel: 'M05001-C14' }),
+      lector({ nivel: '4', metrica: 'score', estados: 'purgado', codigos: 'C2', vehiculos: 'avion', sel: 'M05001-C14' }),
       AHORA,
     );
-    expect(estado).toMatchObject({ vista: 'territorios', nivel: 2, metrica: 'reportes', estados: [], codigos: [], vehiculos: [] });
-    expect(corregidos).toEqual(['vista', 'nivel', 'metrica', 'estados', 'codigos', 'vehiculos']);
+    expect(estado).toMatchObject({ nivel: 2, metrica: 'reportes', estados: [], codigos: [], vehiculos: [] });
+    expect(corregidos).toEqual(['nivel', 'metrica', 'estados', 'codigos', 'vehiculos']);
     // La selección M05001-C14 es de nivel 2: con el nivel corregido (2) encaja y se conserva.
     expect(estado.sel).toBe('M05001-C14');
   });
@@ -122,11 +119,10 @@ describe('estado del mapa territorial en la URL', () => {
     expect(leerEstadoUrl(lector({ desde: '2026-09-01' }), AHORA).estado).toMatchObject({ desde: '2026-09-01', hasta: '2026-09-27' });
   });
 
-  it('escribe lo mínimo: los valores por defecto borran su parámetro, salvo las fechas', () => {
+  it('escribe lo mínimo: los valores por defecto borran su parámetro, salvo las fechas; los retirados siempre se borran', () => {
     const porDefecto = escribirEstadoUrl(estadoPorDefecto(AHORA));
-    expect(Object.keys(porDefecto)).toEqual([...PARAMETROS_URL]);
+    expect(Object.keys(porDefecto)).toEqual([...PARAMETROS_URL, ...PARAMETROS_RETIRADOS]);
     expect(porDefecto).toEqual({
-      vista: null,
       nivel: null,
       padre: null,
       metrica: null,
@@ -137,10 +133,10 @@ describe('estado del mapa territorial en la URL', () => {
       codigos: null,
       vehiculos: null,
       sel: null,
+      vista: null,
     });
     const completo = escribirEstadoUrl({
       ...estadoPorDefecto(AHORA),
-      vista: 'celdas',
       nivel: 3,
       padre: 'M05001-C14',
       metrica: 'densidad',
@@ -150,7 +146,7 @@ describe('estado del mapa territorial en la URL', () => {
       vehiculos: ['moto'],
       sel: 'M05001-C14-B1401',
     });
-    expect(completo).toMatchObject({ vista: 'celdas', nivel: '3', padre: 'M05001-C14', metrica: 'densidad', origenes: 'real,sin_origen', estados: 'aprobado', codigos: 'C.02,C.14', vehiculos: 'moto', sel: 'M05001-C14-B1401' });
+    expect(completo).toMatchObject({ vista: null, nivel: '3', padre: 'M05001-C14', metrica: 'densidad', origenes: 'real,sin_origen', estados: 'aprobado', codigos: 'C.02,C.14', vehiculos: 'moto', sel: 'M05001-C14-B1401' });
     expect(escribirEstadoUrl({ ...estadoPorDefecto(AHORA), origenes: ['simulado'] }).origenes).toBe('simulado');
   });
 
@@ -158,14 +154,16 @@ describe('estado del mapa territorial en la URL', () => {
     const estado = { ...estadoPorDefecto(AHORA), nivel: 3 as const, padre: 'M05001-C14', origenes: ['real', 'simulado'] as const, codigos: ['sin_clasificar'], sel: 'M05001-C14-B1401' };
     const escrito = escribirEstadoUrl(estado);
     const leido = leerEstadoUrl((nombre) => escrito[nombre], AHORA);
+    expect(escrito.vista).toBeNull();
     expect(leido.estado).toEqual(estado);
     expect(leido.corregidos).toEqual([]);
   });
 
-  it('vista de ?vista=: territorios por defecto, celdas si se pide', () => {
-    expect(vistaDeUrl(null)).toBe('territorios');
-    expect(vistaDeUrl('celdas')).toBe('celdas');
-    expect(vistaDeUrl('otra')).toBe('territorios');
+  it('un parámetro retirado (?vista=celdas de un enlace guardado) no se lee ni se corrige: el estado es el de siempre', () => {
+    const leer = (nombre: string) => (nombre === 'vista' ? 'celdas' : null);
+    const { estado, corregidos } = leerEstadoUrl(leer, AHORA);
+    expect(estado).toEqual(estadoPorDefecto(AHORA));
+    expect(corregidos).toEqual([]);
   });
 
   it('texto del aviso de corregidos sin repetir nombres y con el recordatorio de solo reales', () => {

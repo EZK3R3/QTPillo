@@ -1,4 +1,4 @@
-import { MAXIMO_DIAS_RANGO, diasEntre, esFechaIso, rangoPorDefecto } from '../mapa-calor.logica';
+import { MAXIMO_DIAS_RANGO, diasEntre, esFechaIso, rangoPorDefecto } from '../fechas-mapa.logica';
 import {
   ESTADOS_FILTRO_TERRITORIAL,
   METRICAS,
@@ -27,16 +27,18 @@ import {
  * un enlace muestre el mismo periodo otro día.
  */
 
-export type VistaMapa = 'territorios' | 'celdas';
-export const VISTAS_MAPA: readonly VistaMapa[] = ['territorios', 'celdas'];
-export const VISTA_POR_DEFECTO: VistaMapa = 'territorios';
-
-export const PARAMETROS_URL = ['vista', 'nivel', 'padre', 'metrica', 'desde', 'hasta', 'origenes', 'estados', 'codigos', 'vehiculos', 'sel'] as const;
+export const PARAMETROS_URL = ['nivel', 'padre', 'metrica', 'desde', 'hasta', 'origenes', 'estados', 'codigos', 'vehiculos', 'sel'] as const;
 export type ParametroUrl = (typeof PARAMETROS_URL)[number];
+
+/**
+ * Parámetros que la pantalla no usa y que un enlace guardado puede traer (`?vista=celdas`): no se leen y la escritura
+ * los borra, así desaparecen de la URL al cargar o al primer cambio.
+ */
+export const PARAMETROS_RETIRADOS = ['vista'] as const;
+export type ParametroRetirado = (typeof PARAMETROS_RETIRADOS)[number];
 
 /** Etiqueta en español de cada parámetro para el aviso de valores corregidos. */
 export const ETIQUETA_PARAMETRO: Readonly<Record<ParametroUrl, string>> = {
-  vista: 'vista',
   nivel: 'nivel',
   padre: 'territorio de la vista',
   metrica: 'métrica',
@@ -50,7 +52,6 @@ export const ETIQUETA_PARAMETRO: Readonly<Record<ParametroUrl, string>> = {
 };
 
 export interface EstadoTerritorial extends FiltrosTerritoriales {
-  readonly vista: VistaMapa;
   readonly nivel: NivelTerritorial;
   /** Territorio cuyos descendientes forman el alcance; `null` = el nivel completo de la ciudad. */
   readonly padre: string | null;
@@ -68,7 +69,6 @@ export interface LecturaUrl {
 export function estadoPorDefecto(ahora: Date): EstadoTerritorial {
   const rango = rangoPorDefecto(ahora);
   return {
-    vista: VISTA_POR_DEFECTO,
     nivel: NIVEL_POR_DEFECTO,
     padre: null,
     metrica: METRICA_POR_DEFECTO,
@@ -80,15 +80,6 @@ export function estadoPorDefecto(ahora: Date): EstadoTerritorial {
     vehiculos: [],
     sel: null,
   };
-}
-
-export function esVistaMapa(valor: unknown): valor is VistaMapa {
-  return typeof valor === 'string' && (VISTAS_MAPA as readonly string[]).includes(valor);
-}
-
-/** Vista de `?vista=`; ausente o desconocida, Territorios. */
-export function vistaDeUrl(valor: string | null): VistaMapa {
-  return esVistaMapa(valor) ? valor : VISTA_POR_DEFECTO;
 }
 
 /** Lista separada por comas, sin vacíos ni repetidos, con todos los elementos permitidos; `null` si alguno no lo es. */
@@ -131,7 +122,6 @@ export function leerEstadoUrl(leer: (nombre: ParametroUrl) => string | null, aho
     return convertido;
   };
 
-  const vista = valor('vista', base.vista, (t) => (esVistaMapa(t) ? t : null));
   const nivel = valor('nivel', base.nivel, (t) => NIVELES.find((n) => String(n) === t) ?? null);
   const padre = valor<string | null>('padre', null, (t) => (padreValido(t, nivel) ? t : null));
   const metrica = valor('metrica', base.metrica, (t) => METRICAS.find((m) => m === t) ?? null);
@@ -162,21 +152,20 @@ export function leerEstadoUrl(leer: (nombre: ParametroUrl) => string | null, aho
   const sel = valor<string | null>('sel', null, (t) => (seleccionValida(t, nivel, padre) ? t : null));
 
   return {
-    estado: { vista, nivel, padre, metrica, desde, hasta, origenes, estados, codigos, vehiculos, sel },
+    estado: { nivel, padre, metrica, desde, hasta, origenes, estados, codigos, vehiculos, sel },
     corregidos: PARAMETROS_URL.filter((p) => corregidos.has(p)),
   };
 }
 
 /**
  * Parámetros para `router.navigate([], { queryParams, queryParamsHandling: 'merge' })`: `null` borra el parámetro. Lo
- * que vale el defecto no se escribe; las fechas siempre (con la vista de territorios).
+ * que vale el defecto no se escribe; las fechas siempre. Los parámetros retirados se borran.
  */
-export function escribirEstadoUrl(estado: EstadoTerritorial): Record<ParametroUrl, string | null> {
+export function escribirEstadoUrl(estado: EstadoTerritorial): Record<ParametroUrl | ParametroRetirado, string | null> {
   const unir = (valores: readonly string[]) => (valores.length ? valores.join(',') : null);
   const origenes = origenesCanonicos(estado.origenes);
   const soloReales = origenes.length === 1 && origenes[0] === 'real';
   return {
-    vista: estado.vista === VISTA_POR_DEFECTO ? null : estado.vista,
     nivel: estado.nivel === NIVEL_POR_DEFECTO ? null : String(estado.nivel),
     padre: estado.padre,
     metrica: estado.metrica === METRICA_POR_DEFECTO ? null : estado.metrica,
@@ -187,6 +176,7 @@ export function escribirEstadoUrl(estado: EstadoTerritorial): Record<ParametroUr
     codigos: unir(estado.codigos),
     vehiculos: unir(estado.vehiculos),
     sel: estado.sel,
+    vista: null,
   };
 }
 

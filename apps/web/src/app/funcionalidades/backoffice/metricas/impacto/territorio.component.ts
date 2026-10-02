@@ -27,8 +27,8 @@ import {
  * Ranking de las comunas y corregimientos de Medellín en «Infracciones y ciudadanía» (IM-09): `mapa_territorial_reportes`
  * de nivel 2 con el origen elegido (uno solo) y el periodo de la vista, nombres y atribución de `territorios_geojson`, por
  * `PUERTO_MAPA_TERRITORIAL` (respuestas verificadas contra su contrato y la coherencia con k; las geometrías se guardan
- * por sesión y no se dibujan). Solo con Medellín o todas las ciudades. Esta función sí suprime por k: se dice cuántas
- * comunas quedan ocultas y con qué k. Barras horizontales en HTML con `qx-tabla-datos` (CSV con la atribución),
+ * por sesión y no se dibujan). Solo con Medellín o todas las ciudades. Si la base aplica un umbral de publicación mayor
+ * que 1, se dice cuántas comunas quedan sin cifra y con qué k; con k = 1 no hay nota. Barras horizontales en HTML con `qx-tabla-datos` (CSV con la atribución),
  * `enlace-mapa-territorial` al mapa con el mismo periodo y origen, y la atribución de las licencias. Cambiar el origen
  * vacía lo mostrado antes de pedir; cambiar el periodo conserva el cuadro mientras relee.
  */
@@ -70,7 +70,9 @@ import {
                 } @else {
                   <p class="nota" data-testid="ranking-comunas-vacio">{{ resumen() }}</p>
                 }
-                <p class="nota" data-testid="im-territorio-k" [attr.data-k]="t.k">{{ privacidad() }}</p>
+                @if (privacidad(); as nota) {
+                  <p class="nota" data-testid="im-territorio-k" [attr.data-k]="t.k">{{ nota }}</p>
+                }
                 <qx-tabla-datos
                   [caption]="'Reportes por comuna o corregimiento' + sufijo()"
                   [columnas]="columnas"
@@ -127,7 +129,8 @@ export class ImpactoTerritorioComponent {
     return f.estado === 'error' ? f.codigo : '';
   });
   protected readonly cuentas = computed(() => (this.territorio() ? textoCuentasTerritorio(this.territorio() as TerritorioImpacto) : ''));
-  protected readonly privacidad = computed(() => (this.territorio() ? textoPrivacidad(this.territorio() as TerritorioImpacto) : ''));
+  /** Nota del umbral de publicación; `null` con k = 1 (ninguna cifra queda sin publicar). */
+  protected readonly privacidad = computed(() => (this.territorio() ? textoPrivacidad(this.territorio() as TerritorioImpacto) : null));
   protected readonly resumen = computed(() => resumenRanking(this.territorio()?.ranking ?? []));
   protected readonly metadatos = computed(() => (this.territorio() ? metadatosTerritorio(this.territorio() as TerritorioImpacto, this.origen(), this.rango()) : []));
   protected readonly parametrosMapa = computed(() => parametrosMapaTerritorial(this.origen(), this.rango()));

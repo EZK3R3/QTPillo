@@ -2,10 +2,7 @@ import type { Routes } from '@angular/router';
 
 import { proveedoresGraficas } from '../../../compartido/graficas/proveedores-graficas';
 
-/**
- * `/backoffice/mapa` (V/A por el `canMatch` del padre): pestañas «Territorios» (predeterminada) y «Celdas». ECharts entra
- * aquí, en el chunk del mapa (DA-15).
- */
+/** `/backoffice/mapa` (V/A por el `canMatch` del padre): el mapa territorial. ECharts entra aquí, en el chunk del mapa (DA-15). */
 export const MAPA_ROUTES: Routes = [
   {
     path: '',

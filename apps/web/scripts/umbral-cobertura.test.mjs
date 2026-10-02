@@ -16,7 +16,7 @@ const resumen = {
   [resolve(raizWeb, 'src/app/funcionalidades/captura/servicios/almacen-cola.ts')]: lineas(60, 100),
   [resolve(raizWeb, 'src/app/funcionalidades/captura/reportar.component.ts')]: lineas(50, 100),
   [resolve(raizWeb, 'src/app/funcionalidades/backoffice/metricas/metricas.logica.ts')]: lineas(98, 100),
-  [resolve(raizWeb, 'src/app/funcionalidades/backoffice/mapa/mapa-calor.logica.ts')]: lineas(90, 100),
+  [resolve(raizWeb, 'src/app/funcionalidades/backoffice/mapa/fechas-mapa.logica.ts')]: lineas(90, 100),
   [resolve(raizWeb, 'src/app/compartido/graficas/tema-graficas.ts')]: lineas(20, 20),
   [resolve(raizWeb, 'src/app/inicio/inicio.component.ts')]: lineas(10, 100),
 };
@@ -62,7 +62,7 @@ test('umbral-cobertura: capa agregada suma líneas; por_archivo exige cada archi
     logica.detalles.map((d) => [d.ruta.split('/').pop(), d.cumple]),
     [
       ['tema-graficas.ts', true],
-      ['mapa-calor.logica.ts', false],
+      ['fechas-mapa.logica.ts', false],
       ['metricas.logica.ts', true],
     ],
   );

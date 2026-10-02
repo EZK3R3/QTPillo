@@ -26,7 +26,7 @@ PUBLICADOS_PY = (
     'escenario_integracion.v1', 'integracion_demo.v1', 'metadatos_captura.v1',
     'metricas_operacion.v1', 'estadisticas_publicas.v1', 'eventos_uso.v1', 'metricas_uso.v1',
     'asistente_consulta.v1', 'asistente_evento.v1',
-    'territorios_geojson.v1', 'mapa_territorial.v1', 'detalle_territorial.v1',
+    'territorios_geojson.v1', 'mapa_territorial.v1', 'detalle_territorial.v1', 'resumen_territorial.v1',
     'metricas_evaluacion_continua.v1', 'metricas_impacto.v1',
     'voz_solicitud.v1', 'voz_estado.v1',
     'metricas_retroalimentacion.v1', 'casos_parecidos.v1',

@@ -31,6 +31,7 @@ from .asistente_evento_v1 import AsistenteEventoV1 as AsistenteEventoV1
 from .territorios_geojson_v1 import TerritoriosGeojsonV1 as TerritoriosGeojsonV1
 from .mapa_territorial_v1 import MapaTerritorialV1 as MapaTerritorialV1
 from .detalle_territorial_v1 import DetalleTerritorialV1 as DetalleTerritorialV1
+from .resumen_territorial_v1 import ResumenTerritorialV1 as ResumenTerritorialV1
 from .metricas_evaluacion_continua_v1 import MetricasEvaluacionContinuaV1 as MetricasEvaluacionContinuaV1
 from .metricas_impacto_v1 import MetricasImpactoV1 as MetricasImpactoV1
 from .voz_solicitud_v1 import VozSolicitudV1 as VozSolicitudV1
