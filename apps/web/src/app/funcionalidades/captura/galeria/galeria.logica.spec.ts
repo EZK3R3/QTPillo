@@ -7,7 +7,9 @@ import { construirMetadatosGaleria } from '../servicios/metadatos-captura';
 import { CIUDADES_CATALOGO, ESCENARIOS_DEMO, PRECISION_CIUDAD_M } from './escenarios-demo';
 import {
   ACEPTA_GALERIA,
+  ACEPTA_TESTIMONIO_VIDEO,
   DESFASE_BOGOTA_MIN,
+  MIMES_TESTIMONIO,
   PRECISION_EXIF_SIN_DATO_M,
   aLocalBogota,
   completo,
@@ -16,7 +18,9 @@ import {
   describirOrientacion,
   desdeLocalBogota,
   detectarMime,
+  detectarMimeVideo,
   diaSemanaBogota,
+  esVideoTestimonio,
   escenarioDe,
   esConvertido,
   fechaDesdeExif,
@@ -81,6 +85,28 @@ describe('galeria.logica — formato del archivo por sus bytes', () => {
     expect(ACEPTA_GALERIA.split(',')).toEqual((esquema as { properties: { archivo: { properties: { mime_origen: { enum: string[] } } } } }).properties.archivo.properties.mime_origen.enum);
     expect(esConvertido('image/jpeg')).toBe(false);
     for (const mime of ['image/png', 'image/webp', 'image/heic', 'image/heif'] as const) expect(esConvertido(mime)).toBe(true);
+  });
+});
+
+describe('galeria.logica — video de Testimonio (galería unificada)', () => {
+  const texto = (s: string) => new Uint8Array([...s].map((c) => c.charCodeAt(0)));
+
+  it('detectarMimeVideo reconoce WebM/MP4/QuickTime por cabecera y no confunde imágenes', () => {
+    expect(detectarMimeVideo(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe('video/webm');
+    expect(detectarMimeVideo(texto('\0\0\0\x18ftypisom\0\0\0\0'))).toBe('video/mp4');
+    expect(detectarMimeVideo(texto('\0\0\0\x14ftypqt  \0\0\0\0'))).toBe('video/quicktime');
+    expect(detectarMimeVideo(texto('\0\0\0\x18ftypheic\0\0\0\0'))).toBeNull();
+    expect(detectarMimeVideo(texto('\0\0\0\x18ftypmif1\0\0\0\0'))).toBeNull();
+    expect(detectarMimeVideo(texto('%PDF-1.7'))).toBeNull();
+  });
+
+  it('esVideoTestimonio acepta los tres videos (con parámetros) y rechaza imágenes; el selector suma video', () => {
+    expect(ACEPTA_TESTIMONIO_VIDEO).toBe('video/mp4,video/webm,video/quicktime');
+    expect([...MIMES_TESTIMONIO]).toEqual(['video/mp4', 'video/webm']);
+    expect(esVideoTestimonio('video/mp4')).toBe(true);
+    expect(esVideoTestimonio('video/webm; codecs=vp9')).toBe(true);
+    expect(esVideoTestimonio('video/quicktime')).toBe(true);
+    expect(esVideoTestimonio('image/jpeg')).toBe(false);
   });
 });
 

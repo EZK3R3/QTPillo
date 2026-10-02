@@ -30,3 +30,19 @@ export const CARGAR_GALERIA = new InjectionToken<() => Promise<Type<ComponenteGa
   providedIn: 'root',
   factory: () => () => import('./galeria-captura.component').then((m) => m.GaleriaCapturaComponent),
 });
+
+/** Lo que `/reportar` usa del paso de Testimonio (el componente real o su doble en las pruebas). */
+export interface ComponenteTestimonio {
+  readonly archivo: InputSignal<File>;
+  readonly cancelar: OutputRef<void>;
+  readonly elegirOtro: OutputRef<File>;
+}
+
+/**
+ * Carga del paso de Testimonio con `import()`: un chunk propio (distinto del de la galería de fotos) que solo se pide
+ * al elegir un video en modo demo. Inyectable para las pruebas.
+ */
+export const CARGAR_TESTIMONIO = new InjectionToken<() => Promise<Type<ComponenteTestimonio>>>('CARGAR_TESTIMONIO', {
+  providedIn: 'root',
+  factory: () => () => import('./testimonio-galeria.component').then((m) => m.TestimonioGaleriaComponent),
+});

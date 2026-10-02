@@ -19,6 +19,21 @@ const MS_DIA = 86_400_000;
 /** `accept` del selector de archivos: los MIME que admite `metadatos_captura.v1.archivo.mime_origen`. */
 export const ACEPTA_GALERIA = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
 
+/**
+ * `accept` del selector de la galería secundaria compartida: suma los videos de Testimonio. Incluye `video/quicktime`
+ * (`.mov` de iOS) para que el selector no quede ciego en iPhone; la validación dura de Testimonio acepta solo los MIME
+ * que la plataforma previsualiza y que coinciden con `limites_clip.v1` (`video/mp4`, `video/webm`).
+ */
+export const ACEPTA_TESTIMONIO_VIDEO = 'video/mp4,video/webm,video/quicktime';
+
+/** MIME de video que Testimonio acepta tras validar (los previsualizables en la PWA). */
+export const MIMES_TESTIMONIO = ['video/mp4', 'video/webm'] as const;
+export type MimeTestimonio = (typeof MIMES_TESTIMONIO)[number];
+
+/** MIME de video que el selector puede aportar (incluye `.mov` de iOS, que puede caer a error legible). */
+export const MIMES_VIDEO_TESTIMONIO = ['video/mp4', 'video/webm', 'video/quicktime'] as const;
+export type MimeVideoTestimonio = (typeof MIMES_VIDEO_TESTIMONIO)[number];
+
 /** Tamaño máximo del archivo que se intenta abrir (memoria del navegador al decodificar). */
 export const LIMITE_ARCHIVO_BYTES = 40 * 1024 * 1024;
 
@@ -50,6 +65,32 @@ export function detectarMime(cabecera: Uint8Array, declarado = ''): MimeOrigen |
     if (MARCAS_HEIF.includes(marca)) return declarado.toLowerCase() === 'image/heic' ? 'image/heic' : 'image/heif';
   }
   return null;
+}
+
+const MARCAS_MP4 = ['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'mmp4', 'm4v ', 'msnv', 'ndas', 'ndsc'];
+
+/** Un MIME sin parámetros (`video/mp4; codecs=…` → `video/mp4`), en minúsculas. */
+const normalizarMime = (mime: string): string => (mime.split(';')[0] ?? '').trim().toLowerCase();
+
+/**
+ * MIME real de un video por su cabecera (no por la extensión ni solo por `File.type`): WebM/Matroska `1A 45 DF A3`;
+ * MP4/QuickTime con la caja `ftyp` y una marca reconocida (`qt  ` → QuickTime; `isom`/`mp42`/… → MP4). Las marcas de
+ * imagen (`heic`, `mif1`, …) devuelven null: no se confunden con video.
+ */
+export function detectarMimeVideo(cabecera: Uint8Array): MimeVideoTestimonio | null {
+  const b = cabecera;
+  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm';
+  if (b.length >= 12 && ascii(b, 4, 4) === 'ftyp') {
+    const marca = ascii(b, 8, 4).toLowerCase();
+    if (marca === 'qt  ') return 'video/quicktime';
+    if (MARCAS_MP4.includes(marca)) return 'video/mp4';
+  }
+  return null;
+}
+
+/** true si el MIME declarado es un video que Testimonio puede intentar (level de selector/picker). */
+export function esVideoTestimonio(mime: string): mime is MimeVideoTestimonio {
+  return (MIMES_VIDEO_TESTIMONIO as readonly string[]).includes(normalizarMime(mime));
 }
 
 /** La PWA convierte a JPEG todo lo que no llega como JPEG (PNG, WebP, HEIC, HEIF). */

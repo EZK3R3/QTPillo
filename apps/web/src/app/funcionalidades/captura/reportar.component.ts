@@ -9,12 +9,15 @@ import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
 import { ColaPendientesComponent } from './cola-pendientes.component';
 import { BotonGaleriaComponent } from './galeria/boton-galeria.component';
-import { CARGAR_GALERIA, MODO_GALERIA, type ComponenteGaleria } from './galeria/modo-galeria';
+import { detectarMime, detectarMimeVideo, esVideoTestimonio } from './galeria/galeria.logica';
+import { CARGAR_GALERIA, CARGAR_TESTIMONIO, MODO_GALERIA, type ComponenteGaleria, type ComponenteTestimonio } from './galeria/modo-galeria';
 import { ConsentimientoComponent } from './consentimiento.component';
 import { IndicadorPasosComponent } from './indicador-pasos.component';
 import { construirPayload, type DatosRevision, type DisparoVisor, type FotoCapturada, type Recibo } from './modelo';
 import { ReciboReporteComponent } from './recibo-reporte.component';
 import { RevisionReporteComponent } from './revision-reporte.component';
+import { SelectorModoCapturaComponent, type ModoCaptura } from './selector-modo-captura.component';
+import { VigilanciaComponent } from './vigilancia/vigilancia.component';
 import { ColaOfflineService } from './servicios/cola-offline.service';
 import {
   ConsentimientoService,
@@ -58,6 +61,8 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
     IndicadorPasosComponent,
     ReciboReporteComponent,
     RevisionReporteComponent,
+    SelectorModoCapturaComponent,
+    VigilanciaComponent,
     VisorCamaraComponent,
   ],
   template: `
@@ -85,21 +90,30 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
           }
         }
         @case ('captura') {
-          <h2 class="qx-visually-hidden">Captura en vivo</h2>
-          <qx-visor-camara
-            [fotosTomadas]="fotos().length"
-            [limite]="limite()"
-            [miniatura]="fotos().at(-1)?.url ?? null"
-            (disparo)="alDisparar($event)"
-            (revisar)="paso.set('revision')"
-          />
-          @if (galeriaDisponible()) {
-            <qx-boton-galeria class="galeria" (elegido)="abrirGaleria($event)" />
-          }
-          @if (fotos().length) {
-            <qx-boton bloque class="revisar" [variante]="fotos().length >= limite() ? 'primaria' : 'secundaria'" testid="btn-revisar" (pulsado)="paso.set('revision')">
-              Revisar y enviar ({{ fotos().length }})
-            </qx-boton>
+          <h2 class="qx-visually-hidden">Captura</h2>
+          <qx-selector-modo-captura [modo]="modoCaptura()" (cambio)="cambiarModo($event)" />
+          @if (modoCaptura() === 'foto') {
+            <qx-visor-camara
+              [fotosTomadas]="fotos().length"
+              [limite]="limite()"
+              [miniatura]="fotos().at(-1)?.url ?? null"
+              (disparo)="alDisparar($event)"
+              (revisar)="paso.set('revision')"
+            />
+            @if (galeriaDisponible()) {
+              <qx-boton-galeria class="galeria" (elegido)="abrirGaleria($event)" />
+            }
+            @if (fotos().length) {
+              <qx-boton bloque class="revisar" [variante]="fotos().length >= limite() ? 'primaria' : 'secundaria'" testid="btn-revisar" (pulsado)="paso.set('revision')">
+                Revisar y enviar ({{ fotos().length }})
+              </qx-boton>
+            }
+          } @else {
+            <p class="aviso-primer-plano" data-testid="aviso-primer-plano" role="status">
+              La cámara solo trabaja con la app abierta en primer plano.
+            </p>
+            <p class="limites-vigilancia" data-testid="limites-vigilancia-resumen">15 min por sesión · 3 clips por sesión · 3 sesiones por día</p>
+            <qx-vigilancia />
           }
         }
         @case ('galeria') {
@@ -137,6 +151,10 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
     .revisar, .galeria { margin-top: var(--qx-space-4); }
     .accion-error { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
     .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    qx-selector-modo-captura { display: block; margin-bottom: var(--qx-space-3); }
+    .aviso-primer-plano, .limites-vigilancia { margin: 0 0 var(--qx-space-2); text-align: center; }
+    .aviso-primer-plano { color: var(--qx-text-body); }
+    .limites-vigilancia { color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
   `,
 })
 export class ReportarComponent {
@@ -147,14 +165,18 @@ export class ReportarComponent {
   private readonly huella = inject(HuellaService);
   private readonly modoGaleria = inject(MODO_GALERIA);
   private readonly cargarGaleria = inject(CARGAR_GALERIA);
+  private readonly cargarTestimonio = inject(CARGAR_TESTIMONIO);
   /** Medición anónima del embudo (solo con permiso; nunca cambia el flujo). */
   private readonly medicion = inject(PUERTO_MEDICION);
   private readonly anclaGaleria = viewChild.required('anclaGaleria', { read: ViewContainerRef });
   private galeriaRef: ComponentRef<ComponenteGaleria> | null = null;
+  private testimonioRef: ComponentRef<ComponenteTestimonio> | null = null;
   private readonly captcha = viewChild(CaptchaComponent);
   private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
   protected readonly paso = signal<Paso>('cargando');
+  /** Modo de captura del paso `captura`: no muta las fotos ni el consentimiento al cambiar. */
+  protected readonly modoCaptura = signal<ModoCaptura>('foto');
   protected readonly aviso = signal<AvisoLegal | null>(null);
   private readonly consentimiento = signal<ConsentimientoGuardado | null>(null);
   /** El último envío volvió rechazado por consentimiento: «Reportar otra» prepara de nuevo la captura. */
@@ -253,6 +275,13 @@ export class ReportarComponent {
       .catch(() => undefined);
   }
 
+  /** Cambia el modo visible sin tocar las fotos ya tomadas ni el consentimiento. */
+  protected cambiarModo(modo: ModoCaptura): void {
+    if (modo === this.modoCaptura()) return;
+    this.modoCaptura.set(modo);
+    this.anuncio.set(modo === 'foto' ? 'Modo Foto activo' : 'Modo Vigilancia activo');
+  }
+
   protected async alDisparar(disparo: DisparoVisor): Promise<void> {
     const foto: FotoCapturada = {
       ...disparo,
@@ -276,6 +305,10 @@ export class ReportarComponent {
    */
   protected async abrirGaleria(archivo: File): Promise<void> {
     if (!this.galeriaDisponible()) return;
+    if (await this.esVideoTestimonioArchivo(archivo)) {
+      await this.abrirTestimonio(archivo);
+      return;
+    }
     this.destruirGaleria();
     this.paso.set('galeria');
     this.cargaGaleria.set('cargando');
@@ -290,6 +323,40 @@ export class ReportarComponent {
       this.cargaGaleria.set('lista');
     } catch {
       this.cargaGaleria.set('error');
+    }
+  }
+
+  /** Carga el paso de Testimonio con `import()` (chunk propio) y escucha sus salidas. Nunca entra en la cola. */
+  private async abrirTestimonio(archivo: File): Promise<void> {
+    this.destruirGaleria();
+    this.paso.set('galeria');
+    this.cargaGaleria.set('cargando');
+    try {
+      const tipo = await this.cargarTestimonio();
+      if (this.paso() !== 'galeria') return;
+      const ref = this.anclaGaleria().createComponent(tipo);
+      ref.setInput('archivo', archivo);
+      ref.instance.cancelar.subscribe(() => this.cerrarGaleria());
+      ref.instance.elegirOtro.subscribe((nuevo) => ref.setInput('archivo', nuevo));
+      this.testimonioRef = ref;
+      this.cargaGaleria.set('lista');
+    } catch {
+      this.cargaGaleria.set('error');
+    }
+  }
+
+  /**
+   * Bifurcación por MIME real: una imagen conocida por cabecera va al flujo de galería de fotos; un video (WebM/MP4/
+   * QuickTime por cabecera, o declarado como video) va a Testimonio. Cualquier otro archivo cae al flujo de galería
+   * existente, que ya lo rechaza con `GAL-FORMATO` sin perder las fotos.
+   */
+  private async esVideoTestimonioArchivo(archivo: File): Promise<boolean> {
+    try {
+      const cabecera = new Uint8Array(await archivo.slice(0, 16).arrayBuffer());
+      if (detectarMime(cabecera, archivo.type ?? '')) return false;
+      return detectarMimeVideo(cabecera) !== null || esVideoTestimonio(archivo.type ?? '');
+    } catch {
+      return esVideoTestimonio(archivo.type ?? '');
     }
   }
 
@@ -308,6 +375,8 @@ export class ReportarComponent {
   private destruirGaleria(): void {
     this.galeriaRef?.destroy();
     this.galeriaRef = null;
+    this.testimonioRef?.destroy();
+    this.testimonioRef = null;
     this.cargaGaleria.set('inactiva');
   }
 
