@@ -75,9 +75,9 @@ export function esReciboOriginalV1(valor: unknown): valor is ReciboOriginalV1 {
 }
 
 /**
- * Forma de `reporte_creado.v1`: `reporte_id`, uno de los diez estados del contrato, `recibido_en` no vacío y, si viene,
+ * Forma de `reporte_creado.v1`: `reporte_id`, uno de los diez estados del contrato, `recibido_en` no vacío y, si vienen,
  * `numero_expediente` con el patrón `^QTP-[0-9]{4}-[0-9]{6}$` (con el lote 96 siempre viene; si faltara se omite, nunca
- * `null`).
+ * `null`) y `ya_recibido` booleano (ausente en la creación).
  */
 export function esReporteCreadoV1(valor: unknown): valor is ReporteCreadoV1 {
   if (!esObjeto(valor)) return false;
@@ -89,7 +89,8 @@ export function esReporteCreadoV1(valor: unknown): valor is ReporteCreadoV1 {
     (ESTADOS as readonly string[]).includes(estado) &&
     typeof recibido_en === 'string' &&
     recibido_en.length > 0 &&
-    (!('numero_expediente' in valor) || esNumeroExpediente(valor['numero_expediente']))
+    (!('numero_expediente' in valor) || esNumeroExpediente(valor['numero_expediente'])) &&
+    (!('ya_recibido' in valor) || typeof valor['ya_recibido'] === 'boolean')
   );
 }
 
