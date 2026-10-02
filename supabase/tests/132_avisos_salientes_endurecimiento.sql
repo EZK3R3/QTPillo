@@ -77,19 +77,19 @@ create temp table t127_reclamo as
   select (r ->> 'aviso_id')::uuid as aviso_id, (r ->> 'reclamo_id')::uuid as reclamo_id
     from public.reclamar_avisos('w-1', 10, 120) r;
 reset role;
-select is((select array_agg(aviso_id) from t127_reclamo), array['12700000-0000-4000-8000-0000000000c1']::uuid[],
+select ok((select array_agg(aviso_id) from t127_reclamo) = array['12700000-0000-4000-8000-0000000000c1']::uuid[],
   'w-1 reclama el unico aviso pendiente y vencido');
 select ok((select reclamo_id is not null and reclamado_por = 'w-1' and reclamado_hasta > now()
              from public.avisos_salientes where aviso_id = '12700000-0000-4000-8000-0000000000c1'),
   'el reclamo queda en la fila con su reclamante y su vencimiento');
-select is((select actualizado_en from public.avisos_salientes where aviso_id = '12700000-0000-4000-8000-0000000000c1'),
-  '2026-01-01 00:00:00+00'::timestamptz, 'reclamar no mueve actualizado_en');
+select ok((select actualizado_en from public.avisos_salientes where aviso_id = '12700000-0000-4000-8000-0000000000c1')
+  = '2026-01-01 00:00:00+00'::timestamptz, 'reclamar no mueve actualizado_en');
 set local role qtpillo_worker;
 select is((select count(*)::int from public.reclamar_avisos('w-2', 10, 120)), 0,
   'otro worker no reclama el aviso que ya tiene reclamo vigente');
 reset role;
 set local role qtpillo_api;
-select is(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c1', 'api', 120), null::jsonb,
+select ok(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c1', 'api', 120) is null,
   'ni la API para su primer intento en linea');
 reset role;
 
@@ -289,15 +289,15 @@ reset role;
 -- =============================================================================
 -- A (c1) espera su siguiente intento automático: por turno no se reclama, a mano sí.
 set local role qtpillo_api;
-select is(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c1', 'api', 120), null::jsonb,
+select ok(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c1', 'api', 120) is null,
   'por turno no se reclama un aviso que espera su siguiente intento');
 select set_config('qtpillo.t127_manual',
   public.reclamar_aviso('12700000-0000-4000-8000-0000000000c1', 'api-manual', 120, true) ->> 'reclamo_id', true);
-select isnt(nullif(current_setting('qtpillo.t127_manual'), ''), null,
+select ok(nullif(current_setting('qtpillo.t127_manual'), '') is not null,
   'el envio manual lo reclama sin esperar el turno');
-select is(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c1', 'otra-api', 120, true), null::jsonb,
+select ok(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c1', 'otra-api', 120, true) is null,
   'pero no pisa un reclamo vigente de otro proceso');
-select is(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c2', 'api-manual', 120, true), null::jsonb,
+select ok(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c2', 'api-manual', 120, true) is null,
   'ni reclama un aviso ya enviado');
 reset role;
 set local role qtpillo_worker;
@@ -329,17 +329,17 @@ select public.crear_aviso('12700000-0000-4000-8000-0000000000a1', 6, 'QTP-2026-0
 set local role qtpillo_api;
 select set_config('qtpillo.t127_lib',
   public.reclamar_aviso('12700000-0000-4000-8000-0000000000c6', 'api', 120) ->> 'reclamo_id', true);
-select is(public.liberar_reclamo_aviso('12700000-0000-4000-8000-0000000000c6', gen_random_uuid()), false,
+select ok(public.liberar_reclamo_aviso('12700000-0000-4000-8000-0000000000c6', gen_random_uuid()) is false,
   'un reclamo que no es el vigente no libera nada');
-select is(public.liberar_reclamo_aviso('12700000-0000-4000-8000-0000000000c6',
-            current_setting('qtpillo.t127_lib')::uuid), true,
+select ok(public.liberar_reclamo_aviso('12700000-0000-4000-8000-0000000000c6',
+            current_setting('qtpillo.t127_lib')::uuid) is true,
   'el reclamo vigente se libera sin registrar intento');
 reset role;
 select ok((select reclamo_id is null and reclamado_hasta is null and intentos = 0 and resultado = 'pendiente'
              from public.avisos_salientes where aviso_id = '12700000-0000-4000-8000-0000000000c6'),
   'el aviso queda disponible, sin intento y pendiente');
 set local role qtpillo_api;
-select isnt(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c6', 'api-manual', 120, true), null::jsonb,
+select ok(public.reclamar_aviso('12700000-0000-4000-8000-0000000000c6', 'api-manual', 120, true) is not null,
   'y un envio manual inmediato lo reclama');
 reset role;
 select ok(pg_temp.puede('qtpillo_worker', 'public.liberar_reclamo_aviso(uuid,uuid)')
@@ -360,7 +360,7 @@ end
 $$;
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"12700000-0000-4000-8000-000000000001","role":"authenticated"}';
-select is(public.storage_cuota_clips_disponible(), true, 'una carpeta sin clips en la hora tiene cuota');
+select ok(public.storage_cuota_clips_disponible() is true, 'una carpeta sin clips en la hora tiene cuota');
 select lives_ok($$
   insert into storage.objects (bucket_id, name, owner)
   select 'evidencias-clips-originales',
@@ -368,7 +368,7 @@ select lives_ok($$
          '12700000-0000-4000-8000-000000000001'
     from generate_series(1, 6)$$,
   'sube los 6 clips de la hora');
-select is(public.storage_cuota_clips_disponible(), false, 'con 6 clips en la hora la cuota se agota');
+select ok(public.storage_cuota_clips_disponible() is false, 'con 6 clips en la hora la cuota se agota');
 select throws_ok($$
   insert into storage.objects (bucket_id, name, owner)
   values ('evidencias-clips-originales',

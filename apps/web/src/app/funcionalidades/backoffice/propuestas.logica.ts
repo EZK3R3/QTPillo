@@ -132,7 +132,7 @@ export function fraseProppuesta(p: PropuestaClasificacion): string {
   if (p.fuente === 'humano') return `Clasificación confirmada por validación humana: ${codigoConLiteral(p.codigo, p.literal)}`;
   if (p.fuente === 'motor_video') {
     return p.codigo
-      ? `Propuesta para revisión humana: ${codigoConLiteral(p.codigo, p.literal)}. Confirma o corrige; no es una sanción.`
+      ? `Propuesta para revisión humana: ${codigoConLiteral(p.codigo, p.literal)}. Confirma o corrige: la decisión la toma una persona.`
       : 'Propuesta para revisión humana: sin código sugerido. Clasifica manualmente si corresponde.';
   }
   if (!p.codigo) return 'Propone no clasificar. Clasifica manualmente si corresponde';
