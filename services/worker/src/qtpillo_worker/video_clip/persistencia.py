@@ -81,6 +81,17 @@ SQL_ULTIMO_FALLO = """
      limit 1
 """
 
+SQL_OBJETIVOS = """
+    select id, es_objetivo from public.vehiculos_reporte
+     where reporte_id = %s and es_objetivo = true
+"""
+
+SQL_OBJETIVO_DECLARADO = """
+    select (r.metadatos_captura -> 'objetivo') is not null as declarado
+      from public.reportes r
+     where r.id = %s
+"""
+
 
 def _json(valor: Any) -> str:
     return json.dumps(valor if valor is not None else {}, ensure_ascii=False)
@@ -139,6 +150,15 @@ class RepositorioClips:
     def listar_fotogramas(self, reporte_id: str) -> list[dict[str, Any]]:
         with self._call(SQL_LISTAR_FOTOGRAMAS, (reporte_id,)) as cur:
             return self._many(cur)
+
+    def listar_objetivos(self, reporte_id: str) -> list[dict[str, Any]]:
+        with self._call(SQL_OBJETIVOS, (reporte_id,)) as cur:
+            return self._many(cur)
+
+    def objetivo_declarado(self, reporte_id: str) -> bool:
+        with self._call(SQL_OBJETIVO_DECLARADO, (reporte_id,)) as cur:
+            fila = self._one(cur)
+        return bool(fila and fila.get("declarado"))
 
     def insertar_fotograma(self, fila: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """Inserta el fotograma; idempotente por `UNIQUE(reporte_id, tipo, indice)`.

@@ -62,7 +62,12 @@ def _fallo(etapa: str, ref: str, reintentable: bool) -> ErrorVideoClip:
 
 
 def _run(cmd: list[str], ref: str, etapa: str) -> subprocess.CompletedProcess:
-    """Ejecuta un binario sin shell; ausencia/timeout -> `ffmpeg_fallo` reintentable."""
+    """Ejecuta un binario sin shell.
+
+    Binario ausente en la imagen (FileNotFoundError/PermissionError, o OSError ENOENT) ->
+    `runtime_ausente` NO reintentable (falla operativa del worker, no del clip). Timeout y
+    fallos operativos transitorios -> `ffmpeg_fallo` reintentable.
+    """
     try:
         return subprocess.run(
             cmd,
@@ -72,10 +77,12 @@ def _run(cmd: list[str], ref: str, etapa: str) -> subprocess.CompletedProcess:
             env=_env_minima(),
         )
     except (FileNotFoundError, PermissionError) as exc:
-        raise _fallo(etapa, ref, True) from exc
+        raise ErrorVideoClip("runtime_ausente", False, ref, etapa) from exc
     except subprocess.TimeoutExpired as exc:
         raise _fallo(etapa, ref, True) from exc
     except OSError as exc:
+        if getattr(exc, "errno", None) in (2, 13, 20):  # ENOENT/ EACCES / ENOTDIR
+            raise ErrorVideoClip("runtime_ausente", False, ref, etapa) from exc
         raise _fallo(etapa, ref, True) from exc
 
 

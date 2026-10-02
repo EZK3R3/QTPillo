@@ -51,14 +51,17 @@ class RepoFalso:
         self.estados.append(("listo", solicitud_id))
         self.listos.append((sha256, tamano_bytes, expira_en))
 
-    def marcar_fallido(self, solicitud_id, codigo):
+    def marcar_fallido(self, solicitud_id, codigo, *, reintentable=False):
         self.estados.append(("fallido", solicitud_id, codigo))
 
     def listar_vencidos(self):
         return self.vencidos
 
-    def borrar(self, solicitud_id):
-        self.estados.append(("borrado", solicitud_id))
+    def purgar(self, ids):
+        # La RPC borra filas vencidas y audita cada purga (lote 129).
+        self.estados.append(("purgado", tuple(ids)))
+        self.auditorias.append(("clip.video_purgado", "ok"))
+        return len(ids)
 
     def auditar(self, accion, reporte_id, detalle, *, resultado="ok"):
         self.auditorias.append((accion, resultado))

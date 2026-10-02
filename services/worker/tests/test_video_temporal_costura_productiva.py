@@ -72,7 +72,7 @@ class RepoFalso:
     def marcar_listo(self, solicitud_id, *, sha256, tamano_bytes, expira_en):
         self.listos.append((sha256, tamano_bytes, expira_en))
 
-    def marcar_fallido(self, solicitud_id, codigo):
+    def marcar_fallido(self, solicitud_id, codigo, *, reintentable=False):
         self.fallidos.append(codigo)
 
     def listar_vencidos(self):

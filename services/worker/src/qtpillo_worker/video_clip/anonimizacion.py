@@ -35,8 +35,53 @@ from .errores import ErrorVideoClip, ref_nueva
 
 MODELO_CLAVE = "redaccion-egoblur-gen2"
 
+#: Motivos cerrados de no-vinculacion de la placa objetivo (CA-worker-clips-automatico T3/D4).
+#: - `sin_objetivo`: no hay ningun vehiculo con `es_objetivo=true` para el reporte.
+#: - `multiples_objetivos`: hay mas de uno (vinculo ambiguo).
+#: - `id_vacio`: el unico objetivo no trae id utilizable.
+#: - `sin_vinculo_deteccion`: hay un unico objetivo con id, hay placas detectadas, pero
+#:   ninguna deteccion las vincula a ese `vehiculo_id`.
+MOTIVOS_NO_VINCULO = (
+    "sin_objetivo",
+    "multiples_objetivos",
+    "id_vacio",
+    "sin_vinculo_deteccion",
+)
+
 #: Codigos NeuralMask cuyo fallo es operativo/transitorio (reintentable).
 _TRANSITORIOS = ("MODELO_NO_DISPONIBLE", "TIMEOUT", "RECURSOS_AGOTADOS", "STORAGE_RECHAZO")
+
+
+def motivo_no_vinculo(vehiculos: Any, detecciones: Any) -> str | None:
+    """Motivo cerrado por el que la placa objetivo no se conserva (o None si el vinculo es inequivoco).
+
+    Es pura: no decide regiones, solo explica el resultado de la politica de `decidir_regiones`
+    para dejar constancia (auditoria `clip.no_vinculo`). Sin PII: solo un codigo del enum.
+    No registra motivo cuando no hay ninguna placa detectada (no hay nada que preservar).
+    """
+    objetivos = [
+        v for v in (vehiculos or [])
+        if isinstance(v, dict) and v.get("es_objetivo") is True
+    ]
+    if not objetivos:
+        return "sin_objetivo"
+    if len(objetivos) > 1:
+        return "multiples_objetivos"
+    oid = objetivos[0].get("id")
+    if oid is None or (isinstance(oid, str) and oid.strip() == ""):
+        return "id_vacio"
+    placas = [
+        d for d in (detecciones or [])
+        if isinstance(d, dict) and d.get("clase") == "placa"
+    ]
+    if not placas:
+        return None
+    if any(
+        d.get("vehiculo_id") is not None and str(d.get("vehiculo_id")) == str(oid)
+        for d in placas
+    ):
+        return None
+    return "sin_vinculo_deteccion"
 
 
 def _traducir(exc: NeuralMaskError, ref: str) -> ErrorVideoClip:
@@ -97,6 +142,7 @@ def anonimizar_fotograma_clip(
         "regiones": regiones,
         "meta": dict(meta, modelo_clave=meta.get("modelo_clave") or clave_modelo()),
         "detecciones": detecciones,
+        "motivo_no_vinculo": motivo_no_vinculo(vehiculos, detecciones),
     }
 
 
@@ -121,6 +167,8 @@ def regiones_ocultas(
 
 __all__ = [
     "MODELO_CLAVE",
+    "MOTIVOS_NO_VINCULO",
     "anonimizar_fotograma_clip",
+    "motivo_no_vinculo",
     "regiones_ocultas",
 ]

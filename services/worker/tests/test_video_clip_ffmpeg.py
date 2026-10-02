@@ -123,12 +123,14 @@ def test_timeout_es_ffmpeg_fallo_reintentable(mp4_bytes, monkeypatch):
     assert exc.value.reintentable is True
 
 
-def test_binario_ausente_es_ffmpeg_fallo_reintentable(mp4_bytes, monkeypatch):
+def test_binario_ausente_es_runtime_ausente_no_reintentable(mp4_bytes, monkeypatch):
+    # CA-worker-clips-automatico T4: la ausencia de binario es una falla operativa del worker,
+    # distinguible del error del clip y NO reintentable (el binario no aparece solo).
     monkeypatch.setenv("PATH", "")
     with pytest.raises(ErrorVideoClip) as exc:
         ff.remuxar_clip(mp4_bytes)
-    assert exc.value.codigo == "ffmpeg_fallo"
-    assert exc.value.reintentable is True
+    assert exc.value.codigo == "runtime_ausente"
+    assert exc.value.reintentable is False
 
 
 def test_temporales_siempre_borrados(mp4_bytes):

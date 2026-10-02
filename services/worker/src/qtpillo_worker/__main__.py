@@ -268,6 +268,43 @@ _REQUISITOS_IA_GENERADA = (
 )
 
 
+class RuntimeVideoNoDisponible(RuntimeError):
+    """Falta un binario/insumo del runtime de video (ffmpeg/ffprobe). Falla operativa distinguible."""
+
+    def __init__(self, motivo: str) -> None:
+        super().__init__("runtime_video_no_disponible")
+        self.fase = "runtime"
+        self.motivo = motivo
+
+
+def comprobar_ffmpeg() -> bool:
+    """Preflight/sonda del runtime de video: ffmpeg y ffprobe en el PATH y ejecutables.
+
+    Falla ruidosa y accionable (fase/motivo sin secretos) ANTES de tomar trabajo; el worker no
+    procesa clips ni genera video temporal sin ambos binarios.
+    """
+    import shutil
+    import subprocess
+
+    faltantes = [b for b in ("ffmpeg", "ffprobe") if shutil.which(b) is None]
+    if faltantes:
+        raise RuntimeVideoNoDisponible(
+            "ffmpeg/ffprobe ausentes en la imagen (%s): instalar con "
+            "`apt-get install -y --no-install-recommends ffmpeg` en infra/contenedores/worker.Dockerfile"
+            % ",".join(faltantes)
+        )
+    for binario in ("ffmpeg", "ffprobe"):
+        try:
+            proc = subprocess.run(
+                [shutil.which(binario), "-version"], shell=False, capture_output=True, timeout=10
+            )
+        except Exception:  # noqa: BLE001 - solo se reporta el binario afectado, sin mensaje crudo
+            raise RuntimeVideoNoDisponible("%s no ejecutable" % binario) from None
+        if proc.returncode != 0:
+            raise RuntimeVideoNoDisponible("%s -version fallo" % binario)
+    return True
+
+
 def diagnosticar_ia_generada(postgres: Any, proveedores_ia: Mapping[str, Any]) -> dict[str, Any]:
     """Preflight informativo del productor shadow de IA generada; no cuenta para `listo`.
 
@@ -385,12 +422,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.clip:
         # Enchufe mínimo del worker de video (CA-worker-video-clip): una corrida
         # puntual por reporte_id, aislada de la cola de foto. JSON sin PII.
+        # CA-worker-clips-automatico T1/T6: las escrituras van por RPC del lote 129
+        # (el rol real qtpillo_worker no tiene INSERT/UPDATE directo en las tablas).
         from .video_clip import ejecutar_procesamiento_clip
-        from .video_clip.persistencia import RepositorioClips
+        from .video_clip.persistencia_rpc import RepositorioClipsRpc
 
-        resultado = ejecutar_procesamiento_clip(
-            args.clip, repositorio=RepositorioClips(config.database_url), storage=storage,
+        repo_clip = RepositorioClipsRpc(
+            config.database_url, worker_id=config.worker_id,
+            lease_s=int(3 * config.heartbeat_interval_s),
         )
+        reclamo = repo_clip.reclamar(args.clip)
+        resultado = ejecutar_procesamiento_clip(args.clip, repositorio=repo_clip, storage=storage)
+        cierre = None
+        if reclamo:
+            cierre = repo_clip.cerrar(
+                args.clip, resultado.estado, etapa=resultado.etapa, codigo=resultado.codigo,
+                reintentable=(resultado.estado == "fallido" and resultado.reintentable),
+            )
         print(json.dumps({
             "modo": "clip-once",
             "estado": resultado.estado,
@@ -398,12 +446,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "codigo": resultado.codigo,
             "reintentable": resultado.reintentable,
             "reutilizada": resultado.reutilizada,
+            "reclamado": bool(reclamo),
+            "cierre": cierre,
             "fotogramas": len(resultado.fotogramas),
         }, sort_keys=True))
         return 0 if resultado.estado == "procesado" else 1
     if args.video_temporal or args.purgar_videos:
         # Enchufe mínimo del video temporal (CA-backoffice-visor-secuencia): generación puntual o
         # purga de vencidos, aisladas de la cola de foto. JSON sin PII.
+        # CA-worker-clips-automatico T5/T6: escrituras por RPC del lote 129.
         from .video_temporal import (
             DependenciasVideoTemporal,
             RepositorioVideoTemporal,
@@ -412,7 +463,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
         deps = DependenciasVideoTemporal(
-            repositorio=RepositorioVideoTemporal(config.database_url), storage=storage
+            repositorio=RepositorioVideoTemporal(
+                config.database_url, worker_id=config.worker_id,
+                lease_s=int(3 * config.heartbeat_interval_s),
+            ),
+            storage=storage,
         )
         if args.purgar_videos:
             purgados = purgar_videos_vencidos(deps)
@@ -462,6 +517,73 @@ def main(argv: Sequence[str] | None = None) -> int:
             firmador=firmador_aviso,
             huella=huella_avisos,
         )
+
+    def _motor_video():
+        """Motor de análisis posterior de clips (D8): `analizar_clip_video` con puertos reales.
+
+        Si el VLM de video no está habilitado, se inyecta `None`: el motor cierra como
+        `no_completado` y audita `clip.analisis_fallo`, sin revertir el clip ya procesado.
+        """
+        from .adaptadores.inferencia.neurocnt_vlm_video import NeuroCNTVLMVideoInntiDev
+        from .video_motor import analizar_clip_video
+        from .video_motor.persistencia import RepositorioVideoMotor
+
+        repo_motor = RepositorioVideoMotor(config.database_url, storage)
+
+        def motor(reporte_id: str):
+            vlm = None
+            if config_neurocnt_vlm.habilitado:
+                clip = repo_motor.cargar_clip(reporte_id) or {}
+                if clip.get("contenido"):
+                    datos = (clip["contenido"], clip.get("mime"), int(clip.get("duracion_ms") or 0))
+                    vlm = NeuroCNTVLMVideoInntiDev(
+                        configuracion=config_neurocnt_vlm,
+                        resolver_clip=lambda _evidencia_id: datos,
+                        transporte=None,
+                    )
+            return analizar_clip_video(reporte_id, repositorio_clip=repo_motor, vlm_video=vlm)
+
+        return motor
+
+    def job_video() -> dict[str, Any]:
+        """Ciclo automático de clips + video temporal (CA-worker-clips-automatico T2/T5)."""
+        from .video_clip.despacho import DependenciasDespacho, ciclo_despacho_clips
+        from .video_clip.persistencia_rpc import RepositorioClipsRpc
+        from .video_temporal import DependenciasVideoTemporal, RepositorioVideoTemporal
+        from .video_temporal.despacho import (
+            DependenciasDespachoTemporal,
+            ciclo_despacho_video_temporal,
+        )
+
+        lease_s = int(3 * config.heartbeat_interval_s)
+        salida: dict[str, Any] = {}
+        try:
+            deps_clip = DependenciasDespacho(
+                repositorio=RepositorioClipsRpc(
+                    config.database_url, worker_id=config.worker_id, lease_s=lease_s),
+                storage=storage,
+                worker_id=config.worker_id,
+                lease_s=lease_s,
+                heartbeat_interval_s=config.heartbeat_interval_s,
+                limite=max(1, int(config.concurrency)),
+                motor=_motor_video(),
+            )
+            salida["clips"] = ciclo_despacho_clips(deps_clip)
+        except Exception as exc:  # noqa: BLE001 - el video no tumba el ciclo de la cola de foto
+            log.warning("worker_video_clips_failed %s", describir_error(exc))
+        try:
+            deps_temporal = DependenciasDespachoTemporal(
+                video=DependenciasVideoTemporal(
+                    repositorio=RepositorioVideoTemporal(
+                        config.database_url, worker_id=config.worker_id, lease_s=lease_s),
+                    storage=storage,
+                ),
+                heartbeat_interval_s=config.heartbeat_interval_s,
+            )
+            salida["video_temporal"] = ciclo_despacho_video_temporal(deps_temporal)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("worker_video_temporal_failed %s", describir_error(exc))
+        return salida
 
     def consulta_proveedor(token: str) -> ConsultaNormativaWeb:
         return ConsultaNormativaWeb(
@@ -514,6 +636,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "comprobar_storage": storage.comprobar_disponibilidad,
         "comprobar_persistencia": repositorio.comprobar_disponibilidad,
         "comprobar_neuralmask": lambda: comprobar_neuralmask_listo(profundo=args.preflight),
+        "comprobar_ffmpeg": comprobar_ffmpeg,
         "comprobar_pixelguard": lambda: callable(ejecutar_pixelguard),
         "comprobar_dinov2": comprobar_dinov2,
         "comprobar_neurocnt": comprobar_neurocnt,
@@ -536,7 +659,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(informe, sort_keys=True))
         return 0 if informe["ok"] else 1
     runtime = WorkerRuntime(config, {"readiness_estricta": True, **sondas, "corrida": corrida,
-                                     "job_avisos": job_avisos})
+                                     "job_avisos": job_avisos, "job_video": job_video})
 
     def apagar(numero: int, _marco: Any) -> None:
         # Deja de tomar trabajo; `run` concede WORKER_SHUTDOWN_GRACE_S a la corrida en

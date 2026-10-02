@@ -47,6 +47,9 @@ CODIGOS_ERROR = (
     "ffmpeg_fallo",
     "salida_invalida",
     "persistencia_fallo",
+    # CA-worker-clips-automatico T4: falta un binario del runtime operativo (ffmpeg/ffprobe);
+    # falla del worker distinguible del error del clip/solicitud.
+    "runtime_ausente",
 )
 
 _log = logging.getLogger("video_temporal")
@@ -86,7 +89,14 @@ def _env_minima() -> dict[str, str]:
 def _run(cmd: list[str]) -> None:
     try:
         proc = subprocess.run(cmd, shell=False, capture_output=True, timeout=FFMPEG_TIMEOUT_S, env=_env_minima())
-    except (FileNotFoundError, PermissionError, subprocess.TimeoutExpired, OSError) as exc:
+    except (FileNotFoundError, PermissionError) as exc:
+        # Binario ausente en la imagen: falla operativa del worker, no del clip/solicitud.
+        raise ErrorVideoTemporal("runtime_ausente", "ffmpeg", False) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ErrorVideoTemporal("ffmpeg_fallo", "ffmpeg", True) from exc
+    except OSError as exc:
+        if getattr(exc, "errno", None) in (2, 13, 20):
+            raise ErrorVideoTemporal("runtime_ausente", "ffmpeg", False) from exc
         raise ErrorVideoTemporal("ffmpeg_fallo", "ffmpeg", True) from exc
     if proc.returncode != 0:
         raise ErrorVideoTemporal("ffmpeg_fallo", "ffmpeg", True)
@@ -199,12 +209,37 @@ SQL_AUDITAR = """
     values ('sistema', %s, 'video_temporal', %s, %s, %s, %s::jsonb)
 """
 
+# --- RPC del lote 129 (CA-worker-clips-automatico, D9): el worker no escribe tablas directo ---
+SQL_RECLAMAR = "select public.reclamar_video_temporal(%s, %s, %s)"
+SQL_RENOVAR = "select public.renovar_video_temporal(%s, %s, %s)"
+SQL_LIBERAR = "select public.liberar_video_temporal(%s, %s)"
+SQL_CERRAR = """
+    select estado, reencolado
+      from public.cerrar_video_temporal(%s, %s, %s, %s, %s, %s, %s, %s, %s)
+"""
+SQL_AUDITAR_RPC = "select public.auditar_clip(%s, %s, %s::jsonb, %s, 'video_temporal', %s)"
+SQL_PURGAR_RPC = "select public.purgar_videos_vencidos_obs(%s)"
+
 
 class RepositorioVideoTemporal:
-    """Acceso real a `clips_videos_temporales`, `reportes_clips` y `vehiculos_reporte`."""
+    """Acceso real a `clips_videos_temporales`, `reportes_clips` y `vehiculos_reporte`.
 
-    def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None) -> None:
+    Con `worker_id` (producción), TODAS las escrituras pasan por las RPC `SECURITY DEFINER`
+    del lote 129 (el rol `qtpillo_worker` no tiene INSERT/UPDATE directo). Sin `worker_id`
+    (compatibilidad de pruebas puntuales) conserva el SQL directo previo.
+    """
+
+    def __init__(
+        self,
+        database_url: str,
+        *,
+        worker_id: str | None = None,
+        lease_s: int = 300,
+        connect: Callable[..., Any] | None = None,
+    ) -> None:
         self.database_url = database_url
+        self.worker_id = worker_id
+        self.lease_s = int(lease_s)
         self._connect = connect
 
     def _factory(self) -> Callable[..., Any]:
@@ -254,16 +289,82 @@ class RepositorioVideoTemporal:
         with self._call(SQL_LISTAR_OBJETIVOS, (reporte_id,)) as cur:
             return self._many(cur)
 
-    def marcar_generando(self, solicitud_id: str) -> None:
+    def marcar_generando(self, solicitud_id: str) -> bool:
+        """Reclama la solicitud en exclusiva (RPC) o marca generando con SQL directo (compat).
+
+        Devuelve True si este worker obtuvo la posesión; False si otro la tiene.
+        """
+        if self.worker_id:
+            with self._call(SQL_RECLAMAR, (solicitud_id, self.worker_id, self.lease_s)) as cur:
+                fila = cur.fetchone()
+            return bool(fila and fila[0])
         with self._call(SQL_MARCAR_GENERANDO, (solicitud_id,)):
             pass
+        return True
+
+    def renovar(self, solicitud_id: str) -> bool:
+        if not self.worker_id:
+            return True
+        with self._call(SQL_RENOVAR, (solicitud_id, self.worker_id, self.lease_s)) as cur:
+            fila = cur.fetchone()
+        return bool(fila and fila[0])
+
+    def liberar(self, solicitud_id: str) -> bool:
+        if not self.worker_id:
+            return False
+        with self._call(SQL_LIBERAR, (solicitud_id, self.worker_id)) as cur:
+            fila = cur.fetchone()
+        return bool(fila and fila[0])
 
     def marcar_listo(self, solicitud_id: str, *, sha256: str, tamano_bytes: int, expira_en: datetime.datetime) -> None:
+        if self.worker_id:
+            with self._call(
+                SQL_CERRAR,
+                (solicitud_id, self.worker_id, True, sha256, tamano_bytes, expira_en, None, False, 10),
+            ):
+                pass
+            return
         with self._call(SQL_MARCAR_LISTO, (sha256, tamano_bytes, expira_en, solicitud_id)):
             pass
 
-    def marcar_fallido(self, solicitud_id: str, codigo: str) -> None:
+    def marcar_fallido(self, solicitud_id: str, codigo: str, *, reintentable: bool = False) -> None:
+        if self.worker_id:
+            with self._call(
+                SQL_CERRAR,
+                (solicitud_id, self.worker_id, False, None, None, None, codigo, reintentable, 10),
+            ):
+                pass
+            return
         with self._call(SQL_MARCAR_FALLIDO, (codigo, solicitud_id)):
+            pass
+
+    def purgar(self, ids: list[str]) -> int:
+        """Borra las solicitudes vencidas indicadas y audita (RPC); 0 sin ids."""
+        if not ids:
+            return 0
+        if self.worker_id:
+            with self._call(SQL_PURGAR_RPC, (list(ids),)) as cur:
+                fila = cur.fetchone()
+            return int(fila[0]) if fila and fila[0] is not None else 0
+        purgados = 0
+        for solicitud_id in ids:
+            with self._call(SQL_BORRAR, (solicitud_id,)):
+                pass
+            with self._call(SQL_AUDITAR, ("clip.video_purgado", solicitud_id, solicitud_id, "ok",
+                                          json.dumps({"solicitud_id": solicitud_id}, ensure_ascii=False))):
+                pass
+            purgados += 1
+        return purgados
+
+    def auditar(self, accion: str, reporte_id: str, detalle: dict[str, Any], *, resultado: str = "ok") -> None:
+        if self.worker_id:
+            with self._call(
+                SQL_AUDITAR_RPC,
+                (reporte_id, accion, json.dumps(detalle, ensure_ascii=False), resultado, None),
+            ):
+                pass
+            return
+        with self._call(SQL_AUDITAR, (accion, reporte_id, reporte_id, resultado, json.dumps(detalle, ensure_ascii=False))):
             pass
 
     def listar_pendientes(self, limite: int = MAX_PENDIENTES) -> list[str]:
@@ -273,14 +374,6 @@ class RepositorioVideoTemporal:
     def listar_vencidos(self) -> list[dict[str, Any]]:
         with self._call(SQL_LISTAR_VENCIDOS) as cur:
             return self._many(cur)
-
-    def borrar(self, solicitud_id: str) -> None:
-        with self._call(SQL_BORRAR, (solicitud_id,)):
-            pass
-
-    def auditar(self, accion: str, reporte_id: str, detalle: dict[str, Any], *, resultado: str = "ok") -> None:
-        with self._call(SQL_AUDITAR, (accion, reporte_id, reporte_id, resultado, json.dumps(detalle, ensure_ascii=False))):
-            pass
 
 
 # --------------------------------------------------------------------------- orquestación
@@ -327,8 +420,12 @@ def generar_video_temporal(solicitud_id: str, deps: DependenciasVideoTemporal) -
 
     reporte_id = str(solicitud["reporte_id"])
     ruta_temporal = str(solicitud["ruta_storage"])
-    deps.repositorio.marcar_generando(solicitud_id)
+    # Posesión exclusiva (T5): si otro worker ya reclamo la solicitud, este no genera.
+    reclamado = deps.repositorio.marcar_generando(solicitud_id)
+    if reclamado is False:
+        return {"solicitud_id": solicitud_id, "estado": "generando", "reutilizada": True}
     deps.repositorio.auditar("clip.video_acceso", reporte_id, {"solicitud_id": solicitud_id})
+    motivos_no_vinculo: set[str] = set()
 
     try:
         clip = deps.repositorio.leer_clip(reporte_id)
@@ -344,7 +441,13 @@ def generar_video_temporal(solicitud_id: str, deps: DependenciasVideoTemporal) -
         from ..video_clip.anonimizacion import anonimizar_fotograma_clip
 
         def anonimizar(jpeg: bytes) -> dict:
-            return anonimizar_fotograma_clip(jpeg, vehiculos=objetivos, ubicacion_objetivo=None, detector=deps.detector)
+            resultado = anonimizar_fotograma_clip(
+                jpeg, vehiculos=objetivos, ubicacion_objetivo=None, detector=deps.detector
+            )
+            motivo = resultado.get("motivo_no_vinculo")
+            if motivo:
+                motivos_no_vinculo.add(str(motivo))
+            return resultado
 
         transcodificar = deps.transcodificar or _transcodificar_ffmpeg
         mp4 = transcodificar(contenido, anonimizar, uuid.uuid4().hex)
@@ -355,6 +458,12 @@ def generar_video_temporal(solicitud_id: str, deps: DependenciasVideoTemporal) -
         sha_mp4 = hashlib.sha256(mp4).hexdigest()
         expira_en = deps.ahora() + datetime.timedelta(seconds=int(deps.ttl_segundos))
         deps.repositorio.marcar_listo(solicitud_id, sha256=sha_mp4, tamano_bytes=len(mp4), expira_en=expira_en)
+        # T3/D4: motivo de no-vinculacion de placa objetivo (espejo de la derivada), sin PII.
+        for motivo in sorted(motivos_no_vinculo):
+            deps.repositorio.auditar(
+                "clip.no_vinculo", reporte_id,
+                {"solicitud_id": solicitud_id, "etapa": "anonimizacion", "motivo": motivo},
+            )
         deps.repositorio.auditar("clip.video_listo", reporte_id, {"solicitud_id": solicitud_id, "etapa": "listo"})
         log_video_temporal("cierre", solicitud_id, estado="ok")
         return {"solicitud_id": solicitud_id, "estado": "listo", "reutilizada": False}
@@ -369,7 +478,8 @@ def generar_video_temporal(solicitud_id: str, deps: DependenciasVideoTemporal) -
 
 def _cerrar_fallo(deps: DependenciasVideoTemporal, solicitud_id: str, reporte_id: str, exc: ErrorVideoTemporal) -> None:
     try:
-        deps.repositorio.marcar_fallido(solicitud_id, exc.codigo)
+        # T5/D7: un codigo reintentable reencola; terminal/agotado se conserva en fallido.
+        deps.repositorio.marcar_fallido(solicitud_id, exc.codigo, reintentable=exc.reintentable)
     except Exception:  # noqa: BLE001 - el cierre no debe enmascarar el fallo original
         pass
     try:
@@ -383,21 +493,24 @@ def _cerrar_fallo(deps: DependenciasVideoTemporal, solicitud_id: str, reporte_id
 
 
 def purgar_videos_vencidos(deps: DependenciasVideoTemporal) -> int:
-    """Borra los objetos y filas de las copias vencidas; audita cada purga. Devuelve cuántas purgó."""
-    purgados = 0
+    """Borra objeto+ fila de las copias vencidas y audita (RPC). El TTL firmado no se toca.
+
+    Un vencido cuyo objeto no se puede borrar no se elimina de la base: queda para la próxima
+    pasada (fallo observable y reintentable).
+    """
+    ids: list[str] = []
     for fila in deps.repositorio.listar_vencidos():
         ruta = fila.get("ruta_storage")
         solicitud_id = str(fila.get("id"))
-        reporte_id = str(fila.get("reporte_id"))
         try:
             if ruta:
                 deps.storage.eliminar_objeto(BUCKET_TEMPORALES, str(ruta))
-            deps.repositorio.borrar(solicitud_id)
-            deps.repositorio.auditar("clip.video_purgado", reporte_id, {"solicitud_id": solicitud_id})
-            purgados += 1
+            ids.append(solicitud_id)
         except Exception:  # noqa: BLE001 - una purga fallida no detiene las demás
             log_video_temporal("purga", solicitud_id, estado="fallida")
-    return purgados
+    if not ids:
+        return 0
+    return int(deps.repositorio.purgar(ids))
 
 
 __all__ = [

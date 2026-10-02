@@ -15,6 +15,9 @@ import uuid
 _log = logging.getLogger("video_worker")
 
 #: Enum cerrado de codigos de fallo del procesamiento de clip (D10).
+#: `runtime_ausente` (CA-worker-clips-automatico T4): falta un binario/insumo del runtime
+#: operativo (ffmpeg/ffprobe); es una falla del worker, distinguible del error del clip y
+#: NO reintentable cuando el binario no existe en la imagen.
 CODIGOS_ERROR = (
     "hash_mismatch",
     "hash_no_verificable",
@@ -23,6 +26,7 @@ CODIGOS_ERROR = (
     "storage_fallo",
     "persistencia_fallo",
     "salida_invalida",
+    "runtime_ausente",
 )
 
 #: Etapas reconocibles del pipeline de video (para observabilidad sin PII).

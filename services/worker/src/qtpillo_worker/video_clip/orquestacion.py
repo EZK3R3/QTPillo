@@ -71,6 +71,8 @@ class _EstadoCorrida:
     """Estado mutable de una corrida: solo las rutas insertadas por ESTA corrida."""
 
     insertadas: set[str] = field(default_factory=set)
+    #: Motivos cerrados de no-vinculacion de placa objetivo observados (T3/D4), sin PII.
+    motivos_no_vinculo: set[str] = field(default_factory=set)
 
 
 def _uid_de(clip: dict[str, Any], reporte_id: str) -> str:
@@ -117,8 +119,28 @@ def construir_puertos_clip(
     def consultar_derivadas(_reporte: str, _modelo: str) -> list[dict[str, Any]]:
         return repo.listar_fotogramas(reporte_id) or []
 
+    # T3: resuelve UNA vez los objetivos del reporte (vehiculos_reporte.es_objetivo) y si el
+    # ciudadano declaro un objetivo en metadatos_captura. Sin PII: solo ids/booleano.
+    _objetivos_cache: list[dict[str, Any]] | None = None
+    _objetivo_declarado = False
+
+    def _objetivos() -> list[dict[str, Any]]:
+        nonlocal _objetivos_cache, _objetivo_declarado
+        if _objetivos_cache is None:
+            listar = getattr(repo, "listar_objetivos", None)
+            _objetivos_cache = list(listar(reporte_id) or []) if callable(listar) else []
+            declarado = getattr(repo, "objetivo_declarado", None)
+            _objetivo_declarado = bool(declarado(reporte_id)) if callable(declarado) else False
+        return _objetivos_cache
+
     def anonimizar(jpeg: bytes) -> dict[str, Any]:
-        return anonimizar_fotograma_clip(jpeg, detector=deps.detector)
+        resultado = anonimizar_fotograma_clip(
+            jpeg, vehiculos=_objetivos(), detector=deps.detector
+        )
+        motivo = resultado.get("motivo_no_vinculo")
+        if motivo:
+            estado.motivos_no_vinculo.add(str(motivo))
+        return resultado
 
     def publicar(arte: dict[str, Any]) -> dict[str, Any]:
         fila_clip = leer_clip() or {}
@@ -188,6 +210,15 @@ def construir_puertos_clip(
             estado.insertadas.discard(ruta_storage)
 
     def marcar_estado(estado_clip: str) -> None:
+        # D4: el motivo de no-vinculacion se registra UNA vez por corrida, en el cierre
+        # exitoso, sin PII y sin hacer fallar ni reintentar el clip.
+        if estado_clip == "procesado" and estado.motivos_no_vinculo:
+            for motivo in sorted(estado.motivos_no_vinculo):
+                repo.auditar(
+                    "clip.no_vinculo", reporte_id,
+                    {"etapa": "anonimizacion", "motivo": motivo,
+                     "objetivo_declarado": _objetivo_declarado},
+                )
         repo.marcar_estado(reporte_id, estado_clip)
 
     def auditar(accion: str, detalle: dict[str, Any]) -> None:

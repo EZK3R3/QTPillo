@@ -18,7 +18,11 @@ from neuralmask.redaccion import (
     aplicar_redaccion_rgb,
     decidir_regiones,
 )
-from qtpillo_worker.video_clip.anonimizacion import anonimizar_fotograma_clip, regiones_ocultas
+from qtpillo_worker.video_clip.anonimizacion import (
+    anonimizar_fotograma_clip,
+    motivo_no_vinculo,
+    regiones_ocultas,
+)
 from qtpillo_worker.video_clip.errores import ErrorVideoClip
 
 
@@ -126,6 +130,41 @@ class TestSalidaProtegida:
         # Las regiones solo portan tipo+bbox, nunca texto de placa.
         for region in salida["regiones"]:
             assert set(region) == {"tipo", "bbox"}
+
+
+class TestMotivoNoVinculo:
+    """T3/D4: motivo cerrado de no-vinculacion (sin PII), sin fallar el clip."""
+
+    def test_vinculo_inequivoco_no_registra_motivo(self):
+        assert motivo_no_vinculo(
+            [{"id": "v1", "es_objetivo": True}], [PLACA_OBJETIVO, PLACA_OTRA]
+        ) is None
+
+    @pytest.mark.parametrize("vehiculos,motivo", [
+        ([], "sin_objetivo"),
+        ([{"id": "v1", "es_objetivo": True}, {"id": "v2", "es_objetivo": True}], "multiples_objetivos"),
+        ([{"id": "", "es_objetivo": True}], "id_vacio"),
+        ([{"id": None, "es_objetivo": True}], "id_vacio"),
+    ])
+    def test_ambiguedad_registra_motivo(self, vehiculos, motivo):
+        assert motivo_no_vinculo(vehiculos, [PLACA_OBJETIVO, PLACA_OTRA]) == motivo
+
+    def test_objetivo_sin_vinculo_de_deteccion(self):
+        # Un unico objetivo valido, placas detectadas, ninguna vinculada a su id.
+        assert motivo_no_vinculo(
+            [{"id": "v9", "es_objetivo": True}], [PLACA_OBJETIVO, PLACA_OTRA]
+        ) == "sin_vinculo_deteccion"
+
+    def test_sin_placas_no_registra_motivo(self):
+        assert motivo_no_vinculo([{"id": "v1", "es_objetivo": True}], [ROSTRO]) is None
+
+    def test_resultado_de_anonimizar_incluye_motivo(self):
+        salida = anonimizar_fotograma_clip(
+            _jpeg(), vehiculos=[], detector=_detector([ROSTRO, PLACA_OTRA])
+        )
+        assert salida["motivo_no_vinculo"] == "sin_objetivo"
+        # Ambiguedad nunca deja una placa sin difuminar.
+        assert {r["tipo"] for r in salida["regiones"]} == {"rostro", "placa"}
 
 
 class TestTransformacionPixeles:
