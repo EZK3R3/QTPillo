@@ -23,3 +23,7 @@ class ReporteCreadoV1(ContratoValidado):
         min_length=1,
         pattern='^QTP-[0-9]{4}-[0-9]{6}$',
     )
+    ya_recibido: bool | None = Field(
+        None,
+        description='True cuando la base reconocio el material ya registrado como el mismo envio (idempotencia verificada por sha256, no por un 409 a ciegas) y reemite la fila existente; ausente en la creacion.',
+    )

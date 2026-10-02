@@ -1,4 +1,4 @@
-"""Guardia de las copias literales de los contratos del expediente del validador en las migraciones y pgTAP 130-135."""
+"""Guardia de las copias literales de los contratos del expediente del validador en las migraciones y pgTAP 140-145."""
 import json
 
 import pytest
@@ -24,7 +24,7 @@ def test_literales_detecta_una_copia_que_deriva(nombre):
     assert valor != le.expandido(nombre)
 
 
-def test_literales_cubre_los_contratos_de_los_lotes_130_a_135():
+def test_literales_cubre_los_contratos_de_los_lotes_140_a_145():
     cubiertos = {n for nombres in le.ESPERADOS.values() for n in nombres}
     assert {"retroalimentacion_solicitud.v1", "metricas_retroalimentacion.v1", "casos_parecidos.v1",
             "preferencia_entrenamiento.v1", "caso_entrenamiento.v1", "neurocnt_casos_referencia.v1",

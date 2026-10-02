@@ -5,7 +5,7 @@
 -- Garantia: reportes.metadatos_captura es jsonb nullable validado por el CHECK
 -- reportes_metadatos_captura_esquema, copia literal de metadatos_captura.v1; crear_reporte
 -- (una sola sobrecarga de 16 argumentos) lo recibe como argumento opcional (el 15, antes de
--- p_excluir_fotos_entrenamiento del lote 133), exige que
+-- p_excluir_fotos_entrenamiento del lote 143), exige que
 -- su via corresponda al origen declarado (camara con live, galeria con galeria) y lo guarda;
 -- el CHECK reportes_metadatos_origen_coherente exige esa correspondencia en toda escritura,
 -- tambien de postgres; una sesion de Auth (autenticada o anonima) no tiene INSERT sobre

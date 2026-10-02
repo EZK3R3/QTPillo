@@ -1,6 +1,6 @@
-"""Contratos SQL del lote 135: la entrada de la evaluación NeuroCNT v1, v2 o v3 y el interruptor de casos de referencia.
+"""Contratos SQL del lote 145: la entrada de la evaluación NeuroCNT v1, v2 o v3 y el interruptor de casos de referencia.
 
-La migración 135 (identidad del evaluador a prompt v3, clave de configuración, lector del worker y métricas de
+La migración 145 (identidad del evaluador a prompt v3, clave de configuración, lector del worker y métricas de
 concordancia) se escribe a mano. Este módulo vigila sus dos copias literales:
 
 - neurocnt_evaluacion_entrada_esquema en public.evaluaciones_normativas.entrada_canonica: la unión exacta de las
@@ -12,10 +12,10 @@ concordancia) se escribe a mano. Este módulo vigila sus dos copias literales:
 También comprueba el lint de pg_jsonschema y los ejemplos válido e inválido en 2020-12 y draft-7.
 
     python packages/contracts/neurocnt_v3_contracts.py --check
-    python packages/contracts/neurocnt_v3_contracts.py --write     # solo antes de aplicar el lote 135
+    python packages/contracts/neurocnt_v3_contracts.py --write     # solo antes de aplicar el lote 145
     python packages/contracts/neurocnt_v3_contracts.py --literal
 
-Después de aplicar el lote 135 en el remoto, un cambio de cualquiera de los dos esquemas exige una migración
+Después de aplicar el lote 145 en el remoto, un cambio de cualquiera de los dos esquemas exige una migración
 correctiva nueva.
 """
 import argparse
@@ -122,7 +122,7 @@ def check(write=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--write", action="store_true", help="copia los literales en la migración 135 (antes de aplicarla)")
+    parser.add_argument("--write", action="store_true", help="copia los literales en la migración 145 (antes de aplicarla)")
     parser.add_argument("--literal", action="store_true", help="imprime las dos líneas SQL")
     args = parser.parse_args()
     if args.literal:

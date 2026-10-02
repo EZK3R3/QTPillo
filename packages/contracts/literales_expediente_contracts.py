@@ -1,6 +1,6 @@
-"""Copias literales de los contratos del expediente del validador en sus migraciones y pruebas pgTAP (lotes 130-135).
+"""Copias literales de los contratos del expediente del validador en sus migraciones y pruebas pgTAP (lotes 140-145).
 
-Las migraciones 130 a 135 y sus pruebas pgTAP copian el esquema expandido (sin `$ref`) de varios contratos para
+Las migraciones 140 a 145 y sus pruebas pgTAP copian el esquema expandido (sin `$ref`) de varios contratos para
 validarlos con `extensions.json_matches_schema` en Supabase. Este módulo busca cada copia de nivel superior (un literal
 SQL que empieza por el `$schema` y el `$id` del contrato) y exige que sea igual, como JSON, al esquema expandido de
 `schemas/`. Un esquema que cambia sin recopiar la migración o la prueba rompe `--check`; `--write` reescribe las copias
@@ -8,9 +8,9 @@ de las pruebas pgTAP con el expandido vigente (las migraciones aplicadas no se r
 migración correctiva).
 
     python packages/contracts/literales_expediente_contracts.py --check
-    python packages/contracts/literales_expediente_contracts.py --write     # solo pruebas pgTAP 130-135
+    python packages/contracts/literales_expediente_contracts.py --write     # solo pruebas pgTAP 140-145
 
-La copia de `retroalimentacion_solicitud.v1` en la migración 130 la vigila además `retroalimentacion_contracts.py`.
+La copia de `retroalimentacion_solicitud.v1` en la migración 140 la vigila además `retroalimentacion_contracts.py`.
 """
 import argparse
 import json
@@ -21,15 +21,15 @@ from check_contracts import ROOT, SCHEMAS, expand
 
 MIGRACIONES = ROOT / "supabase/migrations"
 PRUEBAS = ROOT / "supabase/tests"
-# patrón del archivo → contratos que debe copiar (los lotes 130-135 del change reto1-expediente-validador)
+# patrón del archivo → contratos que debe copiar (los lotes 140-145 del change reto1-expediente-validador)
 ESPERADOS = {
-    (MIGRACIONES, "*_130_retroalimentacion_validador.sql"): ("retroalimentacion_solicitud.v1",),
-    (MIGRACIONES, "*_135_neurocnt_casos_referencia.sql"): ("neurocnt_casos_referencia.v1",),
-    (PRUEBAS, "131_metricas_retroalimentacion.sql"): ("metricas_retroalimentacion.v1",),
-    (PRUEBAS, "132_casos_parecidos.sql"): ("casos_parecidos.v1",),
-    (PRUEBAS, "133_aviso_v4_exclusion_entrenamiento.sql"): ("preferencia_entrenamiento.v1",),
-    (PRUEBAS, "134_exportacion_entrenamiento.sql"): ("caso_entrenamiento.v1",),
-    (PRUEBAS, "135_neurocnt_casos_referencia.sql"): ("metricas_concordancia_evaluador.v1",),
+    (MIGRACIONES, "*_140_retroalimentacion_validador.sql"): ("retroalimentacion_solicitud.v1",),
+    (MIGRACIONES, "*_145_neurocnt_casos_referencia.sql"): ("neurocnt_casos_referencia.v1",),
+    (PRUEBAS, "141_metricas_retroalimentacion.sql"): ("metricas_retroalimentacion.v1",),
+    (PRUEBAS, "142_casos_parecidos.sql"): ("casos_parecidos.v1",),
+    (PRUEBAS, "143_aviso_v4_exclusion_entrenamiento.sql"): ("preferencia_entrenamiento.v1",),
+    (PRUEBAS, "144_exportacion_entrenamiento.sql"): ("caso_entrenamiento.v1",),
+    (PRUEBAS, "145_neurocnt_casos_referencia.sql"): ("metricas_concordancia_evaluador.v1",),
 }
 LITERAL = re.compile(
     r"'(?P<json>\{\"\$schema\":\"https://json-schema\.org/draft/2020-12/schema\","
@@ -111,7 +111,7 @@ def main():
     problemas, resumen = check()
     if problemas:
         raise SystemExit("Deriva de copias literales:\n" + "\n".join(problemas))
-    print(f"OK: copias literales de los lotes 130-135 exactas ({resumen})")
+    print(f"OK: copias literales de los lotes 140-145 exactas ({resumen})")
 
 
 if __name__ == "__main__":

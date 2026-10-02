@@ -130,6 +130,7 @@ class LimitesConexion:
 CLAVES_CLAIMS = ("sub", "role", "aud", "exp", "is_anonymous")
 ROL_AUDITORIA = "api"
 ACCION_CONSTANCIA = "api.original_recibido"
+ACCION_CONSTANCIA_CLIP = "api.clip_recibido"
 
 SQL_SET_CLAIMS = "select set_config('request.jwt.claims', %s, true)"
 SQL_REGISTRAR_DECISION = (
@@ -149,6 +150,10 @@ SQL_CONSTANCIA = (
     "select detalle->>'sha256' from public.auditoria_log "
     "where accion = %s and actor_id = %s and detalle->>'ruta_sha256' = %s order by id desc limit 1"
 )
+# Constancia del clip (lote 123): las funciones SECURITY DEFINER concentran la lectura/escritura
+# de auditoria_log para el clip, espejo de la constancia del original.
+SQL_CONSTANCIA_CLIP = "select public.constancia_clip(%s, %s)"
+SQL_REGISTRAR_CONSTANCIA_CLIP = "select public.registrar_constancia_clip(%s, %s, %s, %s, %s, %s)"
 SQL_REGISTRAR_DECISION_MCP = (
     "select decision_id, creado_en, estado_reporte, evento_id, secuencia, hash, repetida "
     "from public.registrar_decision_mcp(%s, %s::jsonb, %s)"
@@ -799,6 +804,20 @@ class RepositorioPostgres:
             resultado="ok", duracion_ms=None, detalle=detalle,
         )
 
+    def constancia_clip(self, uid: UUID, ruta_sha256: str) -> str | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CONSTANCIA_CLIP, (uid, ruta_sha256))
+            fila = cursor.fetchone()
+        return None if fila is None or fila[0] is None else str(fila[0])
+
+    def registrar_constancia_clip(
+        self, uid: UUID, *, sha256: str, ruta_sha256: str, tamano: int, mime: str, duracion_s: float
+    ) -> None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(
+                SQL_REGISTRAR_CONSTANCIA_CLIP, (uid, sha256, ruta_sha256, int(tamano), mime, float(duracion_s))
+            )
+
     def auditar(self, registro: RegistroAuditoria) -> None:
         self.auditar_con_contexto(registro)
 
@@ -847,6 +866,7 @@ class RepositorioPostgres:
 
 __all__ = [
     "ACCION_CONSTANCIA",
+    "ACCION_CONSTANCIA_CLIP",
     "CLAVES_CLAIMS",
     "NOMBRE_POOL",
     "OPCIONES_CONEXION",
@@ -864,6 +884,7 @@ __all__ = [
     "SQL_CONF_PENDIENTES",
     "SQL_CONF_RESOLVER",
     "SQL_CONF_SOLICITAR",
+    "SQL_CONSTANCIA_CLIP",
     "SQL_CONTEOS_CODIGO",
     "SQL_CONTEOS_ESTADO",
     "SQL_EXPEDIENTE_INTEGRACION",
@@ -891,6 +912,7 @@ __all__ = [
     "SQL_EVENTO_FIRMADO",
     "SQL_FIRMAR_EVENTO",
     "SQL_INSERT_AUDITORIA",
+    "SQL_REGISTRAR_CONSTANCIA_CLIP",
     "SQL_REGISTRAR_DECISION",
     "SQL_SET_CLAIMS",
     "SQL_SOLICITAR_SELLO",

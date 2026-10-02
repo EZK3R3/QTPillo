@@ -33,6 +33,9 @@ LISTA_CREAR_REPORTE: ListaBlanca = {
     "metadatos_incoherentes": ("metadatos_incoherentes", "invalido"),
     "consentimiento_invalido": ("consentimiento_invalido", "invalido"),
     "aviso_legal_no_vigente": ("aviso_legal_no_vigente", "invalido"),
+    # Ingesta del clip (lote 121): la idempotencia se verifica por material, nunca por un 409 a ciegas.
+    "reporte_ya_recibido": ("reporte_ya_recibido", "conflicto"),
+    "clip_original_invalido": ("clip_original_invalido", "invalido"),
     # La evidencia citada no existe en Storage: el cliente debe subir el original antes de crear el reporte (409).
     "evidencia_no_subida": ("evidencia_no_subida", "conflicto"),
 }
@@ -40,6 +43,16 @@ LISTA_ACCESO_EVIDENCIA: ListaBlanca = {
     "evidencia_inexistente": ("evidencia_no_encontrada", "no_encontrado"),
     "acceso_denegado": ("acceso_denegado", "prohibido"),
     "motivo_no_codificado": ("motivo_invalido", "invalido"),
+}
+LISTA_VIDEO_TEMPORAL: ListaBlanca = {
+    "acceso_denegado": ("no_autorizado", "prohibido"),
+    "reporte_sin_clip": ("video_no_disponible", "no_encontrado"),
+    "sin_fotogramas": ("sin_fotogramas", "no_encontrado"),
+    "video_no_disponible": ("video_no_disponible", "no_encontrado"),
+    "video_vencido": ("video_vencido", "no_encontrado"),
+    "video_en_proceso": ("video_en_proceso", "conflicto"),
+    "solicitud_inexistente": ("video_no_disponible", "no_encontrado"),
+    "fotograma_inexistente": ("video_no_disponible", "no_encontrado"),
 }
 LISTA_DECISION: ListaBlanca = {
     "decision_sin_identidad": ("decision_sin_identidad", "no_autenticado"),
@@ -115,6 +128,7 @@ __all__ = [
     "LISTA_FIRMA",
     "LISTA_SELLO",
     "LISTA_VACIA",
+    "LISTA_VIDEO_TEMPORAL",
     "ListaBlanca",
     "PATRON_PREFIJO",
     "detalle_limite",

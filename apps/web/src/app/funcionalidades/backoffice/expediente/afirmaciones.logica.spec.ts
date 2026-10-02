@@ -46,6 +46,13 @@ describe('tarjetasAfirmacion', () => {
     expect(solo.afirmaciones[0]?.marcas).toEqual(['Alertas en la propuesta']);
   });
 
+  it('infracción propuesta desde el clip de video: se afirma, pero sin objetivo de clasificación', () => {
+    const video = propuesta({ id: 'pv-1', fuente: 'motor_video', codigo: 'C.03', literal: null, confianza: 0.97 });
+    const t = porTipo(tarjetasAfirmacion(expedienteCompleto({ propuestas: [video] }), {}, null), 'infraccion');
+    expect(t.afirmaciones[0]).toMatchObject({ valor: 'C.03', fuente: 'Propuesta para revisión humana', confianza: 0.97, objetivo: null, sistema: null });
+    expect(objetivosAfirmaciones([t])).toEqual([]);
+  });
+
   it('infracción confirmada por la persona: sin objetivo (no se retroalimenta una decisión)', () => {
     const t = porTipo(tarjetasAfirmacion(expedienteCompleto({ propuestas: [propuesta({ id: 'h', fuente: 'humano', confianza: 1 })] }), {}, null), 'infraccion');
     expect(t.titulo).toBe('Infracción confirmada');

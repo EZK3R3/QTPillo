@@ -21,9 +21,22 @@ from pydantic import ValidationError
 
 from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.identidad import Usuario
-from qtpillo_dominio.modelos import AccesoEvidencia, ReporteCreadoV1
+from qtpillo_dominio.modelos import (
+    AccesoEvidencia,
+    AccesoFotograma,
+    AccesoVideoTemporal,
+    ReporteCreadoV1,
+    SolicitudVideoTemporal,
+    instante,
+)
 
-from qtpillo_adaptadores.traduccion import LISTA_ACCESO_EVIDENCIA, LISTA_CREAR_REPORTE, ListaBlanca, traducir
+from qtpillo_adaptadores.traduccion import (
+    LISTA_ACCESO_EVIDENCIA,
+    LISTA_CREAR_REPORTE,
+    LISTA_VIDEO_TEMPORAL,
+    ListaBlanca,
+    traducir,
+)
 
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 TIMEOUT_ROL = httpx.Timeout(5.0, connect=3.0)
@@ -92,6 +105,16 @@ class RepositorioPostgrest:
         except ValidationError as exc:
             raise ErrorDominio("respuesta_invalida", "dependencia") from exc
 
+    def crear_reporte_clip(self, usuario: Usuario, argumentos: Mapping[str, object]) -> tuple[ReporteCreadoV1, bool]:
+        """`rpc/crear_reporte_clip`; `creado=False` cuando la base reconoció el mismo material (ya_recibido)."""
+        fila = self._rpc(
+            usuario, "crear_reporte_clip", argumentos, lista=LISTA_CREAR_REPORTE, code_duplicado="reporte_ya_recibido"
+        )
+        try:
+            return ReporteCreadoV1.model_validate(dict(fila)), not bool(fila.get("ya_recibido"))
+        except ValidationError as exc:
+            raise ErrorDominio("respuesta_invalida", "dependencia") from exc
+
     def registrar_acceso_evidencia(self, usuario: Usuario, evidencia_id: UUID, motivo: str | None) -> AccesoEvidencia:
         fila = self._rpc(
             usuario,
@@ -105,6 +128,149 @@ class RepositorioPostgrest:
             raise ErrorDominio("respuesta_invalida", "dependencia")
         return AccesoEvidencia(bucket=bucket, ruta_storage=ruta, ttl_segundos=ttl)
 
+
+    # ------------------------------------------------ secuencia y video temporal (CA-backoffice-visor-secuencia)
+
+    def _get(self, usuario: Usuario, tabla: str, params: Mapping[str, object]) -> list[Mapping[str, object]]:
+        """GET PostgREST con el JWT del usuario; un fallo de red/estado es `base_datos_no_disponible`."""
+        try:
+            respuesta = self._cliente.get(
+                f"{self._url}/rest/v1/{tabla}",
+                params={clave: str(valor) for clave, valor in params.items()},
+                headers={
+                    "apikey": self._anon,
+                    "Authorization": f"Bearer {usuario.jwt}",
+                    "Accept": "application/json",
+                },
+                timeout=TIMEOUT,
+            )
+        except httpx.HTTPError as exc:
+            raise ErrorDominio("base_datos_no_disponible", "dependencia") from exc
+        if respuesta.status_code >= 400:
+            raise ErrorDominio("base_datos_no_disponible", "dependencia")
+        datos = _json(respuesta)
+        if not isinstance(datos, list):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return [f for f in datos if isinstance(f, Mapping)]
+
+    def leer_secuencia_clip(self, usuario: Usuario, reporte_id: UUID) -> Mapping[str, object]:
+        """Lee el clip y sus fotogramas anonimizados por `reporte_id` (RLS validador)."""
+        filtro = {"reporte_id": f"eq.{reporte_id}", "select": "estado,duracion_s"}
+        clips = self._get(usuario, "reportes_clips", filtro)
+        if not clips:
+            return {"estado_clip": "no_encontrado", "duracion_s": 0.0, "fotogramas": []}
+        clip = clips[0]
+        fotos = self._get(
+            usuario,
+            "clips_fotogramas",
+            {
+                "reporte_id": f"eq.{reporte_id}",
+                "select": "id,tipo,indice,ancho_px,alto_px",
+                "order": "tipo,indice",
+            },
+        )
+        return {
+            "estado_clip": str(clip.get("estado") or "recibido"),
+            "duracion_s": float(clip.get("duracion_s") or 0.0),
+            "fotogramas": [
+                {
+                    "id": str(f.get("id")),
+                    "tipo": str(f.get("tipo") or ""),
+                    "indice": int(f.get("indice") or 0),
+                    "ancho_px": int(f.get("ancho_px") or 0),
+                    "alto_px": int(f.get("alto_px") or 0),
+                }
+                for f in fotos
+            ],
+        }
+
+    def registrar_acceso_fotograma_clip(self, usuario: Usuario, fotograma_id: UUID) -> AccesoFotograma:
+        fila = self._rpc(
+            usuario,
+            "registrar_acceso_fotograma_clip",
+            {"p_fotograma_id": str(fotograma_id)},
+            lista=LISTA_VIDEO_TEMPORAL,
+            code_duplicado="conflicto",
+        )
+        bucket, ruta, ttl = fila.get("bucket"), fila.get("ruta_storage"), fila.get("ttl_segundos")
+        if not isinstance(bucket, str) or not isinstance(ruta, str) or isinstance(ttl, bool) or not isinstance(ttl, int):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return AccesoFotograma(bucket=bucket, ruta_storage=ruta, ttl_segundos=ttl)
+
+    def solicitar_video_temporal(self, usuario: Usuario, reporte_id: UUID) -> SolicitudVideoTemporal:
+        fila = self._rpc(
+            usuario,
+            "solicitar_video_temporal",
+            {"p_reporte_id": str(reporte_id)},
+            lista=LISTA_VIDEO_TEMPORAL,
+            code_duplicado="conflicto",
+        )
+        solicitud_id, estado, expira = fila.get("solicitud_id"), fila.get("estado"), fila.get("expira_en")
+        if estado == "denegado":
+            raise ErrorDominio("no_autorizado", "prohibido")
+        if not isinstance(solicitud_id, str) or not isinstance(estado, str):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        try:
+            expira_en = None if expira is None else instante(str(expira))
+        except ValueError as exc:
+            raise ErrorDominio("respuesta_invalida", "dependencia") from exc
+        return SolicitudVideoTemporal(
+            solicitud_id=UUID(solicitud_id),
+            estado=estado,
+            expira_en=expira_en,
+            reutilizada=bool(fila.get("reutilizada")),
+        )
+
+    def url_video_temporal(self, usuario: Usuario, solicitud_id: UUID) -> AccesoVideoTemporal:
+        fila = self._rpc(
+            usuario,
+            "url_video_temporal",
+            {"p_solicitud_id": str(solicitud_id)},
+            lista=LISTA_VIDEO_TEMPORAL,
+            code_duplicado="conflicto",
+        )
+        estado = fila.get("estado")
+        if estado == "vencido":
+            raise ErrorDominio("video_vencido", "no_encontrado")
+        if estado != "listo":
+            raise ErrorDominio("video_no_disponible", "no_encontrado")
+        bucket, ruta, ttl, expira = (
+            fila.get("bucket"),
+            fila.get("ruta_storage"),
+            fila.get("ttl_segundos"),
+            fila.get("expira_en"),
+        )
+        if not isinstance(bucket, str) or not isinstance(ruta, str) or isinstance(ttl, bool) or not isinstance(ttl, int):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        if not isinstance(expira, str):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        try:
+            expira_en = instante(expira)
+        except ValueError as exc:
+            raise ErrorDominio("respuesta_invalida", "dependencia") from exc
+        return AccesoVideoTemporal(bucket=bucket, ruta_storage=ruta, ttl_segundos=ttl, expira_en=expira_en)
+
+    def estado_video_temporal(
+        self, usuario: Usuario, reporte_id: UUID, solicitud_id: UUID | None = None
+    ) -> tuple[str, str, object | None]:
+        params: dict[str, object] = {
+            "select": "id,estado,expira_en",
+            "reporte_id": f"eq.{reporte_id}",
+            "order": "creado_en.desc",
+            "limit": "1",
+        }
+        if solicitud_id is not None:
+            params["id"] = f"eq.{solicitud_id}"
+        filas = self._get(usuario, "clips_videos_temporales", params)
+        if not filas:
+            raise ErrorDominio("video_no_disponible", "no_encontrado")
+        fila = filas[0]
+        expira = fila.get("expira_en")
+        try:
+            expira_en = None if expira is None else instante(str(expira))
+        except ValueError as exc:
+            raise ErrorDominio("respuesta_invalida", "dependencia") from exc
+        return str(fila.get("id")), str(fila.get("estado")), expira_en
 
     def rol_de(self, usuario: Usuario) -> str | None:
         """Rol de `perfiles` para el propio usuario (RLS con su JWT); `None` ante cualquier fallo o sin fila."""

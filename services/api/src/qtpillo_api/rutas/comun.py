@@ -19,10 +19,11 @@ DESCRIPCIONES: Mapping[int, str] = {
         "Conflicto (original_ya_subido | reporte_ya_recibido | evidencia_no_subida | decision_estado_invalido | "
         "score_desactualizado)."
     ),
-    413: "Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).",
+    413: "Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande), clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).",
     415: "MIME no admitido o incoherente con los bytes (mime_no_permitido).",
     422: (
-        "No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas | ruta_storage_invalida | "
+        "No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido | clip_original_invalido | "
+        "clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | "
         "metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | "
         "decision_solicitud_invalida)."
     ),

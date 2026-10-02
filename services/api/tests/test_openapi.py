@@ -15,8 +15,13 @@ ARCHIVO_INTEGRACION = RAIZ / "packages/contracts/openapi/qtpillo-integracion.yam
 RUTAS_ESPERADAS = {
     "/v1/salud": {"get": None},
     "/v1/reportes/{reporte_id}/originales": {"post": "bearer_jwt"},
+    "/v1/reportes/{reporte_id}/clip": {"post": "bearer_jwt"},
     "/v1/reportes": {"post": "bearer_jwt"},
     "/v1/evidencias/{evidencia_id}/url": {"get": "bearer_jwt"},
+    "/v1/reportes/{reporte_id}/secuencia": {"get": "bearer_jwt"},
+    "/v1/reportes/{reporte_id}/video-temporal": {"post": "bearer_jwt"},
+    "/v1/reportes/{reporte_id}/video-temporal/estado": {"get": "bearer_jwt"},
+    "/v1/reportes/{reporte_id}/video-temporal/url": {"get": "bearer_jwt"},
     "/v1/reportes/{reporte_id}/decisiones": {"post": "bearer_jwt"},
     "/v1/verificar/{numero_expediente}": {"get": None},
     "/v1/integracion/expedientes/{numero_expediente}/integridad": {"get": "api_key"},
@@ -81,6 +86,8 @@ def test_las_respuestas_de_exito_usan_los_contratos_generados() -> None:
     exitos = {
         ("/v1/reportes/{reporte_id}/originales", "post", "201"): "ReciboOriginalV1",
         ("/v1/reportes/{reporte_id}/originales", "post", "200"): "ReciboOriginalV1",
+        ("/v1/reportes/{reporte_id}/clip", "post", "201"): "ReciboClipOriginalV1",
+        ("/v1/reportes/{reporte_id}/clip", "post", "200"): "ReciboClipOriginalV1",
         ("/v1/reportes", "post", "201"): "ReporteCreadoV1",
         ("/v1/evidencias/{evidencia_id}/url", "get", "200"): "UrlEvidenciaV1",
         ("/v1/reportes/{reporte_id}/decisiones", "post", "201"): "DecisionRegistradaV1",
@@ -96,13 +103,17 @@ def test_las_respuestas_de_exito_usan_los_contratos_generados() -> None:
         esquema = documento["paths"][ruta][metodo]["responses"][estado]["content"]["application/json"]["schema"]
         assert esquema == {"$ref": f"#/components/schemas/{modelo}"}, (ruta, estado)
     cuerpos = {
-        ("/v1/reportes", "post"): "IngestaReporteV1",
         ("/v1/reportes/{reporte_id}/decisiones", "post"): "DecisionSolicitudV1",
         ("/v1/integracion/expedientes/{numero_expediente}/decisiones", "post"): "DecisionSolicitudV1",
     }
     for (ruta, metodo), modelo in cuerpos.items():
         esquema = documento["paths"][ruta][metodo]["requestBody"]["content"]["application/json"]["schema"]
         assert esquema == {"$ref": f"#/components/schemas/{modelo}"}
+    ingesta = documento["paths"]["/v1/reportes"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+    assert ingesta["anyOf"] == [
+        {"$ref": "#/components/schemas/IngestaReporteV1"},
+        {"$ref": "#/components/schemas/IngestaClipV1"},
+    ], "la ingesta acepta el cuerpo de foto o el de clip"
     assert "429" in documento["paths"]["/v1/reportes"]["post"]["responses"]
     asistente = documento["paths"]["/v1/asistente/respuestas"]["post"]
     assert asistente["requestBody"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/AsistenteConsultaV1"}

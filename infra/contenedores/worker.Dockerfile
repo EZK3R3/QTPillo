@@ -32,6 +32,14 @@ RUN pip install --no-cache-dir "pip==21.3.1" \
  && python -c "import torch, torchvision, jpegio, cv2, torch_dct, yacs, scipy; assert torch.__version__ == '1.1.0' and torchvision.__version__ == '0.3.0'"
 
 FROM python:3.13-slim-bookworm
+# Runtime de video (CA-worker-clips-automatico T4/D6): ffmpeg y ffprobe del PATH, que es el
+# contrato de `video_clip/ffmpeg.py` (no `imageio-ffmpeg` del runtime aislado). La base
+# `python:3.13-slim-bookworm` fija la versión mayor del paquete de Debian; el preflight exige
+# ambos binarios ejecutables antes de tomar trabajo. Sin pesos ni secretos en la imagen.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/* \
+ && ffmpeg -version >/dev/null && ffprobe -version >/dev/null
 COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_INSTALL_DIR=/opt/uv-python \

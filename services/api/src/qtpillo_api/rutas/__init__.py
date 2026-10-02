@@ -31,10 +31,10 @@ PREFIJO = "/v1"
 def enrutador() -> APIRouter:
     """Router de `/v1`. Las rutas se importan aquí y no al cargar el paquete: así `qtpillo_api.rutas.errores` se puede
     importar desde `seguridad/` sin ciclo."""
-    from qtpillo_api.rutas import asistente, avisos, evidencias, integracion, reportes, salud, verificacion, voz
+    from qtpillo_api.rutas import asistente, avisos, evidencias, integracion, reportes, salud, verificacion, videos, voz
 
     raiz = APIRouter(prefix=PREFIJO)
-    for modulo in (salud, reportes, evidencias, verificacion, integracion, avisos, asistente, voz):
+    for modulo in (salud, reportes, evidencias, verificacion, integracion, avisos, videos, asistente, voz):
         raiz.include_router(modulo.router)
     return raiz
 

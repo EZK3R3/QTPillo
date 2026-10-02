@@ -12,7 +12,7 @@ from qtpillo_adaptadores.jwt import CODE_AUTENTICACION_NO_DISPONIBLE, Verificado
 from qtpillo_dominio.errores import ErrorDominio
 
 EMISOR = "http://127.0.0.1:54321/auth/v1"
-TOKEN = "eyJhbGciOiJFUzI1NiIsImtpZCI6ImsxIn0.e30.c2ln"  # gitleaks:allow (JWT sintético; la prueba fija su forma)
+TOKEN = "eyJhbGciOiJFUzI1NiIsImtpZCI6ImsxIn0.e30.firma_sintetica-1234"
 
 
 class JwksQueFalla:
@@ -59,5 +59,5 @@ def test_una_cabecera_muy_anidada_es_token_invalido() -> None:
     jwks = JwksEstatico({"keys": [{**publica, "kid": "k1", "alg": "ES256", "use": "sig"}]})
     anidado = base64.urlsafe_b64encode(b"[" * 1500).rstrip(b"=").decode()
     with pytest.raises(ErrorDominio) as exc:
-        verificador(jwks).verificar(f"{anidado}.e30.c2ln")
+        verificador(jwks).verificar(f"{anidado}.e30.firma_sintetica-1234")
     assert exc.value.code == "token_invalido"

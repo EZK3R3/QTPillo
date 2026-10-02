@@ -16,6 +16,7 @@ from qtpillo_clasificador.contratos import (
     CLAVES_CAPACIDADES,
     CONTRATO_CASOS_PARECIDOS,
     CONTRATO_CASOS_REFERENCIA_CONFIGURACION,
+    CONTRATO_HECHOS_VIDEO,
     CONTRATO_SOLICITUD_EVALUACION_V2,
     CONTRATO_SOLICITUD_EVALUACION_V3,
     CONTRATOS,
@@ -63,7 +64,12 @@ from qtpillo_clasificador.instrucciones import (
     contiene_instruccion,
     valor_con_instruccion,
 )
-from qtpillo_clasificador.percepcion import componer_solicitud_visual, extraer_hechos
+from qtpillo_clasificador.percepcion import (
+    componer_solicitud_video,
+    componer_solicitud_visual,
+    extraer_hechos,
+    extraer_hechos_video,
+)
 from qtpillo_clasificador.puertos import (
     ProveedorConsultaNormativa,
     ProveedorEvaluacion,
@@ -88,6 +94,11 @@ from qtpillo_clasificador.validacion import (
     insumos_por_capacidad,
     resueltas_todas,
 )
+from qtpillo_clasificador.video_temporal import (
+    errores_manifiesto_video,
+    errores_temporales,
+    validar_salida_video,
+)
 
 __all__ = [
     "CASOS_CON_INSTRUCCION",
@@ -98,6 +109,7 @@ __all__ = [
     "CLAVES_CAPACIDADES",
     "CONTRATO_CASOS_PARECIDOS",
     "CONTRATO_CASOS_REFERENCIA_CONFIGURACION",
+    "CONTRATO_HECHOS_VIDEO",
     "CONTRATO_SOLICITUD_EVALUACION_V2",
     "CONTRATO_SOLICITUD_EVALUACION_V3",
     "CONTRATOS",
@@ -133,6 +145,7 @@ __all__ = [
     "componer_casos_referencia",
     "componer_solicitud_consulta",
     "componer_solicitud_evaluacion",
+    "componer_solicitud_video",
     "componer_solicitud_visual",
     "construir_completado",
     "construir_error",
@@ -146,9 +159,12 @@ __all__ = [
     "errores_cardinalidad",
     "errores_catalogo",
     "errores_coherencia_estado",
+    "errores_manifiesto_video",
     "errores_soportes",
+    "errores_temporales",
     "evaluar_normativo",
     "extraer_hechos",
+    "extraer_hechos_video",
     "insuficiencia_relevante",
     "insumos_por_capacidad",
     "particionar_capacidades",
@@ -159,6 +175,7 @@ __all__ = [
     "validar_particion_capacidades",
     "validar_resultado_consulta",
     "validar_configuracion_casos_referencia",
+    "validar_salida_video",
     "validar_solicitud_evaluacion",
     "valor_con_instruccion",
 ]

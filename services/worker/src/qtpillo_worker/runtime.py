@@ -369,6 +369,17 @@ class WorkerRuntime:
             log.warning("worker_avisos_failed %s", describir_error(exc))
             return None
 
+    def ejecutar_job_video(self) -> Any:
+        """Una pasada del despacho de video (clips + video temporal); aislada del ciclo de corridas."""
+        job = self.deps.get("job_video")
+        if not callable(job):
+            return None
+        try:
+            return job()
+        except Exception as exc:  # noqa: BLE001 — el video no tumba el worker
+            log.warning("worker_video_failed %s", describir_error(exc))
+            return None
+
     # --- Bucle continuo -----------------------------------------------------------
     def _dormir(self, segundos: float) -> None:
         if self._sleep is time.sleep:
@@ -469,6 +480,8 @@ class WorkerRuntime:
                 continue
             # Avisos salientes: una pasada aislada antes de las corridas del ciclo.
             self.ejecutar_job_avisos()
+            # Despacho de video (clips + video temporal): una pasada aislada del ciclo de foto.
+            self.ejecutar_job_video()
             hilos = []
             for _ in range(self.config.concurrency):
                 if self._stop.is_set():

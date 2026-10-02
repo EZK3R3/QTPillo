@@ -7,7 +7,7 @@ Garantías
 - Encendida, valida todo antes de la red: variables, forma de la cuenta y del bucket, sal de al menos 32 bytes,
   límite y que ``caso_entrenamiento.v1`` y ``manifiesto_entrenamiento.v1`` estén publicados en
   ``qtpillo_contratos``.
-- Conecta a la base como ``qtpillo_worker`` y solo llama a las funciones del lote 134 y a
+- Conecta a la base como ``qtpillo_worker`` y solo llama a las funciones del lote 144 y a
   ``registrar_acceso_evidencia``; ``SUPABASE_SERVICE_ROLE_KEY`` solo descarga la derivada redactada de Storage
   después de registrar el acceso. Ninguna transacción queda abierta durante una llamada de red.
 - Idempotente: claves deterministas, HEAD antes de escribir y DELETE que tolera el ausente; repetir una corrida

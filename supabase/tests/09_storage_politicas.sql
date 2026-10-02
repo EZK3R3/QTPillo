@@ -1,11 +1,11 @@
 -- =============================================================================
 -- QTPillo · test 09 · politicas de Storage
 -- Cubre E1.1 (sdd/reto1-bo-base-datos/spec) · valida lotes 15 y 36
--- Garantia: tres buckets privados con sus limites exactos; el original es WORM por
--- AUSENCIA de politicas SELECT/UPDATE/DELETE (no por convencion de la aplicacion); la
--- subida exige la propia carpeta con exactamente dos niveles; el autor lee sus derivadas
--- por pertenencia al reporte, solo redactada y miniatura no purgadas; el bucket dataset
--- es invisible para cualquier cliente.
+-- Garantia: cuatro buckets privados con sus limites exactos (fotos, clip, derivadas y
+-- dataset); el original y el clip son WORM por AUSENCIA de politicas SELECT/UPDATE/DELETE
+-- (no por convencion de la aplicacion); la subida exige la propia carpeta con exactamente
+-- dos niveles; el autor lee sus derivadas por pertenencia al reporte, solo redactada y
+-- miniatura no purgadas; el bucket dataset es invisible para cualquier cliente.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -36,6 +36,33 @@ select is((select allowed_mime_types from storage.buckets where id = 'evidencias
   array['image/jpeg','image/png','image/webp','image/heic'],
   'los originales admiten los cuatro MIME que declara limites_captura');
 
+-- ── El bucket del clip (lote 119): separado, privado y WORM ─────────────────
+select is((select file_size_limit from storage.buckets where id = 'evidencias-clips-originales'),
+  33554432::bigint,
+  'el clip admite 32 MiB: tope DURO en el bucket que respalda limites_clip');
+select ok(not (select public from storage.buckets where id = 'evidencias-clips-originales'),
+  'el bucket del clip no es publico');
+select is((select allowed_mime_types from storage.buckets where id = 'evidencias-clips-originales'),
+  array['video/mp4','video/webm'],
+  'el clip admite solo los dos MIME que declara limites_clip');
+select ok(exists (select 1 from pg_policies
+    where schemaname = 'storage' and tablename = 'objects' and policyname = 'clips_insert_propia_carpeta'),
+  'existe clips_insert_propia_carpeta');
+select ok(
+  (select with_check like '%evidencias-clips-originales%'
+       and with_check like '%auth.uid()%'
+       and with_check like '%array_length(storage.foldername(name), 1) = 2%'
+       and 'authenticated' = any(roles)
+     from pg_policies where schemaname = 'storage' and tablename = 'objects'
+      and policyname = 'clips_insert_propia_carpeta'),
+  'el clip se sube solo a la propia carpeta de dos niveles, con el uid de la sesion');
+select is(
+  (select count(*)::int from pg_policies
+    where schemaname = 'storage' and tablename = 'objects'
+      and (qual like '%evidencias-clips-originales%' or with_check like '%evidencias-clips-originales%')
+      and cmd in ('SELECT','UPDATE','DELETE')), 0,
+  'NO hay politica SELECT/UPDATE/DELETE sobre el bucket del clip: el WORM es la ausencia de politicas');
+
 -- El limite del bucket y el de la PWA son EL MISMO numero.
 select is(
   (select file_size_limit from storage.buckets where id = 'evidencias-originales'),
@@ -54,8 +81,8 @@ select ok(exists (select 1 from pg_policies
     where schemaname = 'storage' and tablename = 'objects' and policyname = 'derivadas_select_validador'),
   'existe derivadas_select_validador');
 select is(
-  (select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects'), 3,
-  'exactamente tres politicas sobre storage.objects');
+  (select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects'), 4,
+  'exactamente cuatro politicas sobre storage.objects: originales y clips suben a su propia carpeta, y las derivadas se leen por autor y por validador');
 
 -- ── Lo que hace efectivo el WORM es la AUSENCIA de politicas ────────────────
 select is(

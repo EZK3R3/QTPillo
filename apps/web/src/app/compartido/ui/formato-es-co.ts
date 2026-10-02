@@ -48,3 +48,14 @@ export function formatearFechaCorta(iso: string | null | undefined): string {
   const fecha = iso ? new Date(iso) : null;
   return fecha && !Number.isNaN(fecha.getTime()) ? fechaCorta.format(fecha) : '—';
 }
+
+/** Posición temporal de un fotograma en el clip: `mm:ss.mmm` (p. ej. `00:03.000`). Null/negativo → «—». */
+export function formatearMilisegundos(valor: number | null | undefined): string {
+  if (valor === null || valor === undefined || !Number.isFinite(valor) || valor < 0) return '—';
+  const total = Math.round(valor);
+  const minutos = Math.floor(total / 60000);
+  const segundos = Math.floor((total % 60000) / 1000);
+  const milis = total % 1000;
+  const dos = (n: number, ancho = 2): string => String(n).padStart(ancho, '0');
+  return `${dos(minutos)}:${dos(segundos)}.${dos(milis, 3)}`;
+}

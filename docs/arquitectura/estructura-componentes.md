@@ -98,7 +98,7 @@ services/worker/
     exportacion_entrenamiento.py  dataset de entrenamiento: seudónimo, composición, minimización, manifiesto y corrida sobre puertos
     exportar_dataset_cli.py       tarea programada de la exportación a Cloudflare R2 (códigos 0/1/2)
     adaptadores/
-      persistencia/        RPC y transacciones con rol limitado (entrenamiento.py: funciones del lote 134)
+      persistencia/        RPC y transacciones con rol limitado (entrenamiento.py: funciones del lote 144)
       storage/             acceso auditado y objetos derivados
       objetos/             firma SigV4 propia (sigv4.py) y cliente S3 de R2 sobre httpx (r2.py)
       inferencia/          clientes de modelos, incluida DINOv2 offline y redacción
@@ -246,7 +246,7 @@ Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api`
 | Contratos generados (`packages/contracts/generated/py`) | JSON Schema de `schemas/` | Modelos Pydantic que validan el dato crudo contra su esquema | Generado, no se edita; sin imports de servicios (`verificar_base.py`) |
 | PixelGuard | Imágenes, contexto y perfil fijado | `resultado_antifraude.v1` | Sin red ni persistencia; score no decide el expediente |
 | Clasificador | Derivadas, catálogo, hechos, fragmentos y puertos | Contratos NeuroCNT | Sin originales, SQL ni clientes de proveedor concretos |
-| Worker | Trabajos, perfiles y salidas de paquetes; para la exportación, casos y retiros del lote 134 y las redactadas | Fases y resultados persistidos; en R2, casos seudonimizados, redactadas del nivel completo y manifiestos | No escribir decisiones humanas ni recalcular el perfil vigente; la exportación sin boto3, sin el token de cuenta, sin originales ni identificadores reales y sin transacciones abiertas durante la red ([decisiones.md](decisiones.md) DA-91, DA-92) |
+| Worker | Trabajos, perfiles y salidas de paquetes; para la exportación, casos y retiros del lote 144 y las redactadas | Fases y resultados persistidos; en R2, casos seudonimizados, redactadas del nivel completo y manifiestos | No escribir decisiones humanas ni recalcular el perfil vigente; la exportación sin boto3, sin el token de cuenta, sin originales ni identificadores reales y sin transacciones abiertas durante la red ([decisiones.md](decisiones.md) DA-91, DA-92) |
 | Simulador externo (`services/sim-externo`) | api key de un cliente de integración, URL del MCP y de la API, JWT del validador por *password grant* y los escenarios de `packages/contracts/examples/escenarios/` | Una línea JSON por paso (estado, código, latencia, auditoría esperada), informe Markdown y receptor local; códigos 0/1/2 | Cliente externo real: SDK cliente oficial de MCP y `httpx`; solo importa `qtpillo_contratos`; sin base, `service_role` ni webhooks; claves y JWT nunca en salida, informe ni receptor ([decisiones.md](decisiones.md) DA-43) |
 | Simulador (`services/simulador`) | Corridas reservadas, `perfil_por_id`, `senales_catalogo`, identificadores de evidencias y PixelGuard puro | Resultados `simulado` por las funciones `*_simulado` y los mismos triggers del pipeline; evaluaciones simuladas | Rol `qtpillo_simulador` (el proceso termina si `current_user` es otro); nunca corridas reales, credenciales del worker, originales, `service_role` en SQL ni imports del worker ([decisiones.md](decisiones.md) DA-27, DA-28, DA-35) |
 

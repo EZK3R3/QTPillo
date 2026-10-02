@@ -1,4 +1,4 @@
-"""casos_parecidos.v1: salida de public.casos_parecidos (lote 132) para el expediente y para el evaluador NeuroCNT.
+"""casos_parecidos.v1: salida de public.casos_parecidos (lote 142) para el expediente y para el evaluador NeuroCNT.
 Cerrado, sin datos personales, compatible con pg_jsonschema (draft-7); la supresión no deja cifras, cada nivel recorta la
 firma y cada resultado publicado tiene al menos k casos."""
 import copy

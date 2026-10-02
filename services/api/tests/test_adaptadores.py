@@ -16,8 +16,10 @@ from qtpillo_api.adaptadores.auditoria import ServicioConContexto
 from qtpillo_api.adaptadores.firma import FirmadorEd25519, cargar_privada
 from qtpillo_api.adaptadores.huella import HuellaSha256
 from qtpillo_api.adaptadores.postgres import (
+    SQL_CONSTANCIA_CLIP,
     SQL_FIRMAR_EVENTO,
     SQL_INSERT_AUDITORIA,
+    SQL_REGISTRAR_CONSTANCIA_CLIP,
     SQL_REGISTRAR_DECISION,
     SQL_SET_CLAIMS,
     SQL_SOLICITAR_SELLO,
@@ -169,6 +171,18 @@ def test_subir_con_el_jwt_del_usuario_sin_upsert() -> None:
 
     cliente, _ = da.cliente_http(manejar)
     assert AlmacenStorage(da.SUPABASE_URL, da.ANON_KEY, cliente).subir(USUARIO, d.RUTA, d.JPEG, "image/jpeg") == "creado"
+
+
+def test_subir_clip_usa_el_bucket_separado_de_clips() -> None:
+    def manejar(peticion: httpx.Request) -> httpx.Response:
+        assert peticion.url.path == f"/storage/v1/object/evidencias-clips-originales/{d.RUTA_CLIP}"
+        assert peticion.headers["authorization"] == f"Bearer {USUARIO.jwt}"
+        assert peticion.headers["content-type"] == "video/mp4"
+        assert peticion.content == d.MP4
+        return da.respuesta_json(200, {"Key": f"evidencias-clips-originales/{d.RUTA_CLIP}"})
+
+    cliente, _ = da.cliente_http(manejar)
+    assert AlmacenStorage(da.SUPABASE_URL, da.ANON_KEY, cliente).subir(USUARIO, d.RUTA_CLIP, d.MP4, "video/mp4") == "creado"
 
 
 @pytest.mark.parametrize(
@@ -380,6 +394,22 @@ def test_verificar_autenticar_y_constancias() -> None:
     assert params[:4] == ("sistema", d.UID, "api", "api.original_recibido") and params[5] is None
     assert json.loads(params[9]) == {"sha256": "ab" * 32, "ruta_sha256": "cd" * 32, "tamano_bytes": 10, "mime": "image/jpeg"}
     assert params[10:] == (None, None, None)
+    assert all(conexion.estados == ["commit"] for conexion in conexiones)
+
+
+def test_constancia_clip_usa_las_funciones_dedicadas() -> None:
+    def responder(sql: str, params):  # noqa: ANN001
+        if sql == SQL_CONSTANCIA_CLIP:
+            return ("ab" * 32,)
+        return None
+
+    conectar, conexiones = da.fabrica_conexiones(responder)
+    repo = RepositorioPostgres(DSN, conectar=conectar)
+    assert repo.constancia_clip(d.UID, "cd" * 32) == "ab" * 32
+    repo.registrar_constancia_clip(d.UID, sha256="ab" * 32, ruta_sha256="cd" * 32, tamano=10, mime="video/mp4", duracion_s=5.0)
+    [(sql, params)] = conexiones[-1].transacciones[0]
+    assert sql == SQL_REGISTRAR_CONSTANCIA_CLIP
+    assert params == (d.UID, "ab" * 32, "cd" * 32, 10, "video/mp4", 5.0)
     assert all(conexion.estados == ["commit"] for conexion in conexiones)
 
 

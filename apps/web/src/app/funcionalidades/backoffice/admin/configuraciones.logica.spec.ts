@@ -20,7 +20,7 @@ import {
 
 describe('claves y esquemas', () => {
   it('cubre las once claves del CHECK configuraciones_clave_dominio con un esquema y una etiqueta cada una', () => {
-    // Copia del CHECK vigente (lote 135): una clave nueva en la base exige su esquema y su etiqueta aquí.
+    // Copia del CHECK vigente (lote 145): una clave nueva en la base exige su esquema y su etiqueta aquí.
     const dominio = ['umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura', 'pipeline', 'limites_ingesta', 'mapa_calor', 'metas_reto', 'dataset_limites', 'integracion_demo', 'neurocnt_casos_referencia'];
     expect([...CLAVES_CONFIGURACION].sort()).toEqual([...dominio].sort());
     expect(new Set(Object.values(ESQUEMA_POR_CLAVE)).size).toBe(dominio.length);

@@ -204,6 +204,11 @@ class NeuroCNTEvaluadorInntiDev:
         observador: Callable[[Mapping[str, Any]], None] | None = None,
         dormir: Callable[[float], None] = time.sleep,
         circuito: Circuito | None = None,
+        prompt_version: str | None = None,
+        revision_modelo: str | None = None,
+        prompt_text: str | None = None,
+        validador_entrada: Callable[[Mapping[str, Any]], Any] | None = None,
+        schema_entrada: str | None = None,
     ) -> None:
         self.configuracion = configuracion
         self._transporte = transporte
@@ -213,11 +218,28 @@ class NeuroCNTEvaluadorInntiDev:
         self._trazas: dict[str, dict[str, Any]] = {}
         self._dormir = dormir
         self._circuito = circuito or circuito_del_adaptador(configuracion.base_url, transporte)
+        # Dos modos. Imagen (sin `prompt_version`): cada solicitud elige entre las versiones
+        # admitidas (v2 o v3) según la identidad de `modelos_ia`. Fijo (con `prompt_version`):
+        # el video reutiliza esta frontera con su propio prompt y contrato de entrada.
+        if prompt_text is not None and prompt_version is None:
+            raise ValueError("prompt_text exige prompt_version: cambiar el texto exige otra versión")
+        self._prompt_fijo = prompt_version
+        self._prompt_version = prompt_version or PROMPT_VERSION_NEUROCNT_EVALUADOR
+        self._revision_fija = revision_modelo
+        self._revision = revision_modelo or f"{SERVICIO_NEUROCNT_EVALUADOR}+prompt:{self._prompt_version}"
+        self._prompt_text = prompt_text or PROMPTS_EVALUACION.get(self._prompt_version)
+        if self._prompt_text is None:
+            raise ValueError("prompt_version sin texto conocido: entregar prompt_text")
+        self._validador_entrada = validador_entrada or validar_solicitud_evaluacion
+        self._schema_entrada = schema_entrada or SCHEMA_ENTRADA_POR_PROMPT.get(
+            self._prompt_version, SCHEMA_ENTRADA_NEUROCNT_EVALUADOR)
+        #: Último evento observado; permite al caso de uso leer `traza_id`/`backend` sin acoplar el transporte.
+        self.ultimo_evento: dict[str, Any] | None = None
 
     def __repr__(self) -> str:
         return (
             f"NeuroCNTEvaluadorInntiDev(servicio={SERVICIO_NEUROCNT_EVALUADOR!r}, "
-            f"revision={REVISION_NEUROCNT_EVALUADOR!r}, habilitado={self.configuracion.habilitado!r})"
+            f"revision={self._revision!r}, habilitado={self.configuracion.habilitado!r})"
         )
 
     def traza_evaluacion(self, evaluacion_id: object) -> dict[str, Any] | None:
@@ -231,9 +253,7 @@ class NeuroCNTEvaluadorInntiDev:
     def evaluar(self, solicitud: Mapping[str, Any]) -> Mapping[str, Any]:
         inicio = self._monotonic()
         trace_id = self._generador_traza()
-        prompt_version = solicitud.get("prompt_version") if isinstance(solicitud, Mapping) else None
-        if prompt_version not in PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS:
-            prompt_version = PROMPT_VERSION_NEUROCNT_EVALUADOR
+        prompt_version = self._prompt_de(solicitud)
         intentos = 0
         latencias: list[float] = []
         body: dict[str, Any] | None = None
@@ -242,7 +262,8 @@ class NeuroCNTEvaluadorInntiDev:
             "uso": "neurocnt_evaluacion_normativa",
             "servicio": SERVICIO_NEUROCNT_EVALUADOR,
             "clave_modelo": CLAVE_MODELO_NEUROCNT_EVALUADOR,
-            "revision_modelo": f"{SERVICIO_NEUROCNT_EVALUADOR}+prompt:{prompt_version}",
+            "revision_modelo": self._revision_fija
+            or f"{SERVICIO_NEUROCNT_EVALUADOR}+prompt:{prompt_version}",
             "prompt_version": prompt_version,
             "schema_version": SCHEMA_SALIDA_NEUROCNT_EVALUADOR,
             "catalogo_version": CATALOGO_VERSION_NEUROCNT_EVALUADOR,
@@ -394,19 +415,27 @@ class NeuroCNTEvaluadorInntiDev:
 
     def _preflight(self, solicitud: Mapping[str, Any]) -> None:
         try:
-            validar_solicitud_evaluacion(solicitud)
+            self._validador_entrada(solicitud)
         except (ContratoInvalido, TypeError, AttributeError) as exc:
             raise _error("neurocnt_evaluador_entrada_invalida", "preflight") from exc
         prompt_version = solicitud.get("prompt_version")
         schema_version = solicitud.get("schema_version")
         # Cada prompt lee solo las generaciones de solicitud que conoce: el v2 no sabe qué es un
         # caso de referencia y la v1 no tiene relato.
-        if prompt_version not in PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS \
-                or schema_version not in _SCHEMAS_ADMITIDOS_POR_PROMPT[prompt_version]:
-            raise _error("neurocnt_evaluador_incompatibilidad_contractual", "preflight")
-        if isinstance(solicitud.get("relato_ciudadano"), Mapping) \
-                and schema_version == SCHEMA_VERSION_SOLICITUD_EVALUACION_V1:
-            raise _error("neurocnt_evaluador_incompatibilidad_contractual", "preflight")
+        if self._prompt_fijo is not None:
+            # Modo fijo (video): solo su prompt; el relato solo en su propio contrato de entrada.
+            if prompt_version != self._prompt_fijo:
+                raise _error("neurocnt_evaluador_incompatibilidad_contractual", "preflight")
+            if isinstance(solicitud.get("relato_ciudadano"), Mapping) \
+                    and schema_version != self._schema_entrada:
+                raise _error("neurocnt_evaluador_incompatibilidad_contractual", "preflight")
+        else:
+            if prompt_version not in PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS \
+                    or schema_version not in _SCHEMAS_ADMITIDOS_POR_PROMPT[prompt_version]:
+                raise _error("neurocnt_evaluador_incompatibilidad_contractual", "preflight")
+            if isinstance(solicitud.get("relato_ciudadano"), Mapping) \
+                    and schema_version == SCHEMA_VERSION_SOLICITUD_EVALUACION_V1:
+                raise _error("neurocnt_evaluador_incompatibilidad_contractual", "preflight")
         if solicitud.get(APARTADO_CASOS_REFERENCIA) is not None and (
                 schema_version != SCHEMA_VERSION_SOLICITUD_EVALUACION_V3
                 or prompt_version != PROMPT_VERSION_NEUROCNT_EVALUADOR_V3):
@@ -454,11 +483,20 @@ class NeuroCNTEvaluadorInntiDev:
             })
         return referencias
 
-    @staticmethod
-    def _cuerpo(solicitud: Mapping[str, Any]) -> dict[str, Any]:
+    def _prompt_de(self, solicitud: object) -> str:
+        """Versión del prompt de esta evaluación: la fija del modo video o la admitida que pide la solicitud."""
+        if self._prompt_fijo is not None:
+            return self._prompt_fijo
+        prompt_version = solicitud.get("prompt_version") if isinstance(solicitud, Mapping) else None
+        if prompt_version not in PROMPT_VERSIONS_NEUROCNT_EVALUADOR_ADMITIDAS:
+            return PROMPT_VERSION_NEUROCNT_EVALUADOR
+        return str(prompt_version)
+
+    def _cuerpo(self, solicitud: Mapping[str, Any]) -> dict[str, Any]:
         """Un mensaje de sistema fijo por versión y toda la entrada (apartados incluidos) como dato."""
         entrada = json.dumps(dict(solicitud), ensure_ascii=False, separators=(",", ":"))
-        sistema = PROMPTS_EVALUACION[str(solicitud.get("prompt_version"))]
+        sistema = self._prompt_text if self._prompt_fijo is not None \
+            else PROMPTS_EVALUACION[str(solicitud.get("prompt_version"))]
         return {
             "model": SERVICIO_NEUROCNT_EVALUADOR,
             "temperature": 0,
@@ -607,6 +645,7 @@ class NeuroCNTEvaluadorInntiDev:
         return marcadas
 
     def _emitir(self, evento: Mapping[str, Any]) -> None:
+        self.ultimo_evento = dict(evento)
         if self._observador is None:
             return
         try:

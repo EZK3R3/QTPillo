@@ -250,6 +250,7 @@ describe('CentroPrivacidadService', () => {
       expect(local.claves()).toEqual(['otra-app.dato']);
       expect(pestana.length).toBe(0);
       expect(entorno.borrarBaseDeDatos).toHaveBeenCalledWith('qtpillo-cola');
+      expect(entorno.borrarBaseDeDatos).toHaveBeenCalledWith('qtpillo-cola-clips');
       expect(entorno.ir).toHaveBeenCalledWith('/');
     });
 

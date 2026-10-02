@@ -1,0 +1,41 @@
+[
+    {
+        "op": "insertar",
+        "fuente": {
+            "tipo": "resolucion",
+            "titulo": "Resolución 3027 de 2010, Ministerio de Transporte",
+            "dominio": "www.alcaldiabogota.gov.co",
+            "url_base": "https://www.alcaldiabogota.gov.co/sisjur/normas/",
+            "referencia_oficial": "SISJUR i=40067 (SUIN 30038669); D.O. 47784 del 28-jul-2010",
+            "jurisdiccion": "nacional",
+            "vigente_desde": "2010-07-28",
+            "simulada": false
+        }
+    },
+    {
+        "op": "insertar",
+        "fuente": {
+            "tipo": "ley",
+            "titulo": "Ley 769 de 2002, Código Nacional de Tránsito Terrestre",
+            "dominio": "www.funcionpublica.gov.co",
+            "url_base": "https://www.funcionpublica.gov.co/eva/gestornormativo/",
+            "referencia_oficial": "Función Pública i=5557; D.O. 44893 del 07-ago-2002",
+            "jurisdiccion": "nacional",
+            "vigente_desde": "2002-11-08",
+            "simulada": false
+        }
+    },
+    {
+        "op": "insertar",
+        "fuente": {
+            "tipo": "resolucion",
+            "titulo": "Resolución 20223040045295 de 2022, Ministerio de Transporte (Resolución Única Compilatoria en materia de Tránsito)",
+            "dominio": "www.alcaldiabogota.gov.co",
+            "url_base": "https://www.alcaldiabogota.gov.co/sisjur/normas/",
+            "referencia_oficial": "SISJUR i=154169; D.O. 52.135 del 23-ago-2022",
+            "jurisdiccion": "nacional",
+            "vigente_desde": "2022-08-04",
+            "simulada": false
+        }
+    }
+]

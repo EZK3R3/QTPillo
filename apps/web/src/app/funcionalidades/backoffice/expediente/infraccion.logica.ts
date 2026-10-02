@@ -1,5 +1,5 @@
 import { formatearCop, formatearNumero as numeroCatalogo } from '../../infracciones/valores';
-import type { FuenteClasificacion, PropuestaClasificacion } from '../propuestas.logica';
+import type { FuenteVista, PropuestaClasificacion } from '../propuestas.logica';
 import type { HechoVisual, InfraccionCatalogo } from './modelo';
 
 /**
@@ -17,12 +17,12 @@ export interface FichaInfraccion {
   readonly propuestas: readonly PropuestaClasificacion[];
   readonly hechos: readonly HechoVisual[];
   readonly confianzaMaxima: number;
-  readonly fuentes: readonly FuenteClasificacion[];
+  readonly fuentes: readonly FuenteVista[];
   /** Clasificación humana (la decisión «aprobar»), no una propuesta. */
   readonly confirmada: boolean;
 }
 
-const PRIORIDAD: Readonly<Record<FuenteClasificacion, number>> = { neurocnt: 0, vlm: 1, motor_reglas: 2, humano: 3 };
+const PRIORIDAD: Readonly<Record<FuenteVista, number>> = { neurocnt: 0, motor_video: 0, vlm: 1, motor_reglas: 2, humano: 3 };
 
 /**
  * Agrupa las propuestas por código. La clasificación humana (la decisión «aprobar») va en su propia ficha

@@ -449,7 +449,7 @@ def test_la_huella_de_materia_de_la_base_vuelve_tal_cual_al_registrar():
     assert por_reporte[REPORTE_B]["huella_caso"] != "h" * 64
 
 
-# --- persistencia (lote 134) con una conexión falsa ------------------------------
+# --- persistencia (lote 144) con una conexión falsa ------------------------------
 class _Cursor:
     def __init__(self, registro, filas, columnas, error):
         self.registro, self._filas, self._error = registro, filas, error

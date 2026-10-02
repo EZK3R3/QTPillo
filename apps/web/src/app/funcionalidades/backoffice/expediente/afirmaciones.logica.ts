@@ -189,8 +189,11 @@ function tarjetaInfraccion(d: ExpedienteCompleto): TarjetaAfirmacion {
         confianza: preferida.confianza,
         tono: marcas.length && (reglaSinCotejar(d.propuestas) || hayGuardrailActivo(preferida)) ? 'aviso' : 'neutro',
         marcas,
-        objetivo: fila('infraccion', 'clasificacion', preferida.id),
-        sistema: { codigo: preferida.codigo, literal: preferida.literal },
+        // La propuesta del clip vive en `video_propuestas`, no en `clasificaciones`: no es un objetivo de retroalimentación.
+        ...(preferida.fuente !== 'motor_video' && {
+          objetivo: fila('infraccion', 'clasificacion', preferida.id),
+          sistema: { codigo: preferida.codigo, literal: preferida.literal },
+        }),
       }),
     ],
   });

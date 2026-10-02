@@ -170,6 +170,10 @@ _TEXTOS = {
       "maxLength": 36,
       "minLength": 1,
       "type": "string"
+    },
+    "ya_recibido": {
+      "description": "True cuando la base reconocio el material ya registrado como el mismo envio (idempotencia verificada por sha256, no por un 409 a ciegas) y reemite la fila existente; ausente en la creacion.",
+      "type": "boolean"
     }
   },
   "required": [
@@ -1528,6 +1532,661 @@ _TEXTOS = {
     "evidencias"
   ],
   "title": "ingesta_reporte.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.ingesta_clip_v1.IngestaClipV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/ingesta_clip.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Frontera PWA -> ingesta write-first de un clip de vigilancia con sus 1-3 fotogramas. Extiende ingesta_reporte.v1 sin tocar su contrato: anade el objeto clip (un unico video por envio) que la PWA sube a evidencias-clips-originales/<uid>/<reporte_id>/ con el JWT del ciudadano; las evidencias (1-3 fotos) viajan por la via de siempre (POST /v1/reportes/{id}/originales). Sus claves se corresponden con los argumentos p_* de public.crear_reporte_clip. Sin datos personales: ni placa, ni correo, ni nombre, ni documento, ni IP. Los fotogramas aqui NO estan anonimizados: la anonimizacion pertenece al procesamiento posterior.",
+  "properties": {
+    "aviso_legal_id": {
+      "description": "Aviso legal (Ley 1581/2012) que el ciudadano acepto; id de public.avisos_legales.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "capturado_en": {
+      "description": "Hora declarada por el dispositivo, RFC 3339. Informativa: la probatoria es recibido_en, que fija la base.",
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "cliente_version": {
+      "description": "Version de la PWA que construyo el payload (p_cliente_version).",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "clip": {
+      "additionalProperties": false,
+      "description": "El clip original ya subido, un unico video por envio, en el orden de captura. Limites de limites_clip.v1: 33554432 bytes, duracion entre 1 y 23 s, video/mp4 o video/webm. La API recalcula sha256_servidor sobre el objeto subido y confirma que cuelga de <uid>/<reporte_id>/.",
+      "properties": {
+        "duracion_s": {
+          "maximum": 23,
+          "minimum": 1,
+          "type": "number"
+        },
+        "hash_cliente": {
+          "description": "SHA-256 hex de los bytes subidos, calculado con WebCrypto en la PWA; la base lo compara con sha256_servidor (hash_coincide).",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "mime": {
+          "enum": [
+            "video/mp4",
+            "video/webm"
+          ],
+          "type": "string"
+        },
+        "ruta_storage": {
+          "description": "Clave del objeto en evidencias-clips-originales: <uid>/<reporte_id>/<clip_uuid>.<ext>. crear_reporte_clip comprueba que cuelgue de auth.uid()/<reporte_id>/.",
+          "maxLength": 120,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp4|webm)$",
+          "type": "string"
+        },
+        "tamano_bytes": {
+          "maximum": 33554432,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ruta_storage",
+        "mime",
+        "tamano_bytes",
+        "duracion_s",
+        "hash_cliente"
+      ],
+      "type": "object"
+    },
+    "consentimiento_hash": {
+      "description": "SHA-256 hex del texto del aviso aceptado, calculado en el cliente.",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "descripcion": {
+      "description": "Texto libre del ciudadano (p_descripcion). La PWA no pide datos personales; el motor lo trata como dato, nunca como instruccion.",
+      "maxLength": 500,
+      "type": "string"
+    },
+    "evidencias": {
+      "description": "Los originales ya subidos, de 1 a 3, en el orden de captura (p_evidencias). Limites de limites_captura.v1: 1572864 bytes, lado <= 2048 px, 4 MIME.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "alto_px": {
+            "maximum": 2048,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ancho_px": {
+            "maximum": 2048,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "hash_cliente": {
+            "description": "SHA-256 hex de los bytes subidos, calculado con WebCrypto en la PWA; la base lo compara con sha256_servidor (hash_coincide).",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "mime": {
+            "enum": [
+              "image/jpeg",
+              "image/webp",
+              "image/png",
+              "image/heic"
+            ],
+            "type": "string"
+          },
+          "orden": {
+            "description": "Posicion de captura; 1 es la evidencia principal.",
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ruta_storage": {
+            "description": "Clave del objeto en evidencias-originales: <uid>/<reporte_id>/<evidencia_uuid>.<ext>. crear_reporte comprueba que cuelgue de auth.uid()/<reporte_id>/.",
+            "maxLength": 120,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png|webp|heic)$",
+            "type": "string"
+          },
+          "tamano_bytes": {
+            "maximum": 1572864,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ruta_storage",
+          "mime",
+          "tamano_bytes",
+          "ancho_px",
+          "alto_px",
+          "hash_cliente",
+          "orden"
+        ],
+        "type": "object"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "fingerprint_dispositivo": {
+      "description": "Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa envios del mismo dispositivo para la senal de rafaga.",
+      "pattern": "^[0-9a-f]{16,64}$",
+      "type": "string"
+    },
+    "metadatos_captura": {
+      "additionalProperties": false,
+      "description": "Metadatos de la captura que la PWA declara junto al reporte: via (camara en vivo o archivo de galeria), plataforma y modelo del dispositivo por UA Client Hints (nunca el User-Agent completo), ajustes de la pista de camara (track.getSettings()), formato del archivo de origen (nunca su nombre), espejo de las etiquetas EXIF que la PWA escribio en el JPEG y la procedencia de cada dato. Sin coordenadas: la ubicacion viaja solo en ingesta_reporte.v1.ubicacion; exif_escrito.gps dice unicamente si el JPEG lleva GPS. Coherencia: via camara exige camara y excluye archivo; via galeria exige archivo y excluye camara (if/then/else, aplicado por pg_jsonschema). Sin placa, correo, nombre, documento, IP ni coordenadas. dispositivo.modelo y exif_escrito.make/model identifican el telefono del autor: la retencion los elimina al purgar el expediente.",
+      "else": {
+        "not": {
+          "required": [
+            "camara"
+          ]
+        },
+        "required": [
+          "archivo"
+        ]
+      },
+      "if": {
+        "properties": {
+          "via": {
+            "const": "camara"
+          }
+        },
+        "required": [
+          "via"
+        ]
+      },
+      "properties": {
+        "archivo": {
+          "additionalProperties": false,
+          "description": "Archivo de galeria de origen: MIME declarado, si traia EXIF y si la PWA lo convirtio a JPEG. Nunca el nombre del archivo.",
+          "properties": {
+            "convertido": {
+              "type": "boolean"
+            },
+            "exif_presente": {
+              "type": "boolean"
+            },
+            "mime_origen": {
+              "enum": [
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "image/heic",
+                "image/heif"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "mime_origen",
+            "exif_presente",
+            "convertido"
+          ],
+          "type": "object"
+        },
+        "camara": {
+          "additionalProperties": false,
+          "description": "Ajustes efectivos de la pista de video (MediaStreamTrack.getSettings()) al tomar la foto.",
+          "properties": {
+            "alto_px": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "ancho_px": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "facing_mode": {
+              "enum": [
+                "user",
+                "environment",
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            "fps": {
+              "maximum": 240,
+              "minimum": 0,
+              "type": "number"
+            },
+            "torch": {
+              "type": "boolean"
+            },
+            "zoom": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "ancho_px",
+            "alto_px"
+          ],
+          "type": "object"
+        },
+        "campos": {
+          "additionalProperties": false,
+          "description": "Procedencia de cada dato de la captura: camara (sensor en vivo), exif_archivo (EXIF del archivo de galeria), gps_dispositivo (Geolocation API), generado (la PWA lo completo) o manual (lo declaro el ciudadano).",
+          "properties": {
+            "capturado_en": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "make": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "model": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "orientacion": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "ubicacion": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "capturado_en",
+            "ubicacion"
+          ],
+          "type": "object"
+        },
+        "campos_completados": {
+          "description": "Datos que la PWA completo porque el origen no los traia (por ejemplo, una foto de galeria sin EXIF).",
+          "items": {
+            "enum": [
+              "capturado_en",
+              "ubicacion",
+              "make",
+              "model",
+              "orientacion"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "dispositivo": {
+          "additionalProperties": false,
+          "description": "UA Client Hints (navigator.userAgentData): plataforma y movil son de baja entropia; modelo es de alta entropia (getHighEntropyValues) e identifica el telefono del autor, por eso la retencion lo elimina al purgar el expediente. Nunca el User-Agent completo.",
+          "properties": {
+            "modelo": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "movil": {
+              "type": "boolean"
+            },
+            "plataforma": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "escenario_demo": {
+          "description": "Clave del escenario de demostracion que origino la captura; ausente en capturas reales.",
+          "pattern": "^[a-z0-9_]{3,40}$",
+          "type": "string"
+        },
+        "exif_escrito": {
+          "additionalProperties": false,
+          "description": "Espejo de las etiquetas EXIF que la PWA escribio en el JPEG subido. Nunca coordenadas: gps solo indica si el JPEG lleva el bloque GPS.",
+          "properties": {
+            "datetime_original": {
+              "description": "DateTimeOriginal con el formato EXIF 'YYYY:MM:DD HH:MM:SS' (hora local del dispositivo, sin zona).",
+              "pattern": "^[0-9]{4}:[0-9]{2}:[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$",
+              "type": "string"
+            },
+            "gps": {
+              "type": "boolean"
+            },
+            "make": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "model": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "orientation": {
+              "maximum": 8,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "software": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "gps"
+          ],
+          "type": "object"
+        },
+        "objetivo": {
+          "additionalProperties": false,
+          "description": "Vehiculo objetivo elegido en la PWA: caja del detector en el navegador (misma forma que detecciones.v1) o la caja bajo el tap del ciudadano.",
+          "properties": {
+            "bbox": {
+              "description": "[x, y, ancho, alto] desde la esquina superior izquierda, normalizado en [0, 1], con items de un solo esquema como detecciones.v1.",
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "clase": {
+              "enum": [
+                "car",
+                "truck",
+                "bus",
+                "motorcycle",
+                "bicycle"
+              ],
+              "type": "string"
+            },
+            "confianza": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "detector": {
+              "const": "efficientdet-lite0",
+              "type": "string"
+            },
+            "seleccion": {
+              "enum": [
+                "detector",
+                "tap"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "bbox",
+            "clase",
+            "confianza",
+            "detector",
+            "seleccion"
+          ],
+          "type": "object"
+        },
+        "version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "via": {
+          "description": "camara: foto tomada con getUserMedia en la PWA; galeria: archivo elegido por el ciudadano.",
+          "enum": [
+            "camara",
+            "galeria"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "via",
+        "dispositivo",
+        "exif_escrito",
+        "campos",
+        "campos_completados"
+      ],
+      "then": {
+        "not": {
+          "required": [
+            "archivo"
+          ]
+        },
+        "required": [
+          "camara"
+        ]
+      },
+      "title": "metadatos_captura.v1",
+      "type": "object"
+    },
+    "origen_captura": {
+      "description": "Procedencia declarada de las fotos (p_origen_captura); entrada de la senal captura_en_vivo. galeria se registra y penaliza, no se rechaza.",
+      "enum": [
+        "live",
+        "galeria",
+        "desconocido"
+      ],
+      "type": "string"
+    },
+    "precision_gps_m": {
+      "description": "Precision horizontal reportada por el dispositivo, en metros (p_precision_gps_m).",
+      "maximum": 999999.9,
+      "minimum": 0,
+      "type": "number"
+    },
+    "reporte_externo_id": {
+      "description": "Identificador del reporte en el sistema que lo origino (SSDD, Dei, Innti); ausente cuando nace en la PWA.",
+      "maxLength": 80,
+      "minLength": 1,
+      "type": "string"
+    },
+    "reporte_id": {
+      "description": "UUID v4 generado por la PWA antes de subir los binarios; es el segundo segmento de ruta_storage y el id del reporte.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "tap": {
+      "additionalProperties": false,
+      "description": "Punto donde el ciudadano toco el vehiculo objetivo, normalizado 0..1 sobre la primera evidencia (p_tap).",
+      "properties": {
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "tipo_vehiculo": {
+      "description": "Tipo declarado por el ciudadano (p_tipo_vehiculo); enum public.tipo_vehiculo.",
+      "enum": [
+        "carro",
+        "moto",
+        "taxi",
+        "bus",
+        "camion",
+        "bicicleta",
+        "otro"
+      ],
+      "type": "string"
+    },
+    "ubicacion": {
+      "additionalProperties": false,
+      "description": "Posicion GPS de la captura en WGS84 (p_ubicacion).",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "reporte_id",
+    "ubicacion",
+    "aviso_legal_id",
+    "consentimiento_hash",
+    "origen_captura",
+    "clip",
+    "evidencias"
+  ],
+  "title": "ingesta_clip.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.recibo_clip_original_v1.ReciboClipOriginalV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/recibo_clip_original.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Constancia de los bytes del clip original recibidos por la API en el bucket evidencias-clips-originales; HMAC vigente siete días. Espejo de recibo_original.v1 con los MIME de video y el tope de limites_clip.v1.",
+  "properties": {
+    "expira_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "mime": {
+      "enum": [
+        "video/mp4",
+        "video/webm"
+      ],
+      "type": "string"
+    },
+    "recibo": {
+      "maxLength": 648,
+      "minLength": 1,
+      "pattern": "^v1\\.[A-Za-z0-9_-]{20,600}\\.[A-Za-z0-9_-]{43}$",
+      "type": "string"
+    },
+    "ruta_storage": {
+      "description": "Clave del objeto en evidencias-clips-originales: <uid>/<reporte_id>/<clip_uuid>.<ext>. crear_reporte_clip comprueba que cuelgue de auth.uid()/<reporte_id>/.",
+      "maxLength": 120,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp4|webm)$",
+      "type": "string"
+    },
+    "sha256_servidor": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "tamano_bytes": {
+      "maximum": 33554432,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "ruta_storage",
+    "sha256_servidor",
+    "tamano_bytes",
+    "mime",
+    "recibo",
+    "expira_en"
+  ],
+  "title": "recibo_clip_original.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.limites_clip_v1.LimitesClipV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/limites_clip.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Contrato unico del clip de video. La PWA reduce ANTES de subir: el original es exactamente el archivo subido y su sha256 cubre esos bytes, no una version recomprimida por el servidor. Debe coincidir con el file_size_limit y los MIME del bucket evidencias-clips-originales. No amplia los limites de limites_captura.v1 (fotos), que siguen intactos.",
+  "properties": {
+    "max_bytes": {
+      "maximum": 33554432,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "max_duracion_s": {
+      "maximum": 23,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "mime": {
+      "items": {
+        "enum": [
+          "video/mp4",
+          "video/webm"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "min_duracion_s": {
+      "maximum": 23,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "max_bytes",
+    "min_duracion_s",
+    "max_duracion_s",
+    "mime"
+  ],
+  "title": "limites_clip.v1",
   "type": "object"
 }""",
     'qtpillo_contratos.evaluacion_corrida_v1.EvaluacionCorridaV1': r"""{
@@ -11681,7 +12340,7 @@ _TEXTOS = {
       }
     }
   ],
-  "description": "Un reporte real en el dataset de entrenamiento: objeto casos/v1/<seudonimo>.json del bucket privado de Cloudflare R2, escrito por python -m qtpillo_worker.exportar_dataset_cli con la materia que entrega public.casos_entrenamiento_pendientes() (lote 134, solo qtpillo_worker) más el seudónimo, el nivel y las fotos. seudonimo = HMAC-SHA256(QTPILLO_DATASET_SAL, reporte_id) en hexadecimal; la sal vive fuera de la base. Nivel completo cuando el aviso aceptado es 2026-10-v4 o posterior y las fotos no están excluidas: lleva las derivadas redactadas (fotos/v1/<seudonimo>/<orden>.jpg) y la placa del OCR y la corregida. Nivel reducido con aviso 2026-09-v3 o anterior, o con las fotos excluidas: sin fotos, sin placa, sin marca y sin texto libre (ni las claves fotos y placa, ni marca en los vehículos, ni placa o marca corregidas en la retroalimentación). En ningún nivel el original, coordenadas, la dirección, el relato, comentarios, el motivo de la decisión, rutas de Storage ni ids reales: los vehículos se nombran por su posición en la lista y el territorio es la ciudad, la comuna y el barrio.",
+  "description": "Un reporte real en el dataset de entrenamiento: objeto casos/v1/<seudonimo>.json del bucket privado de Cloudflare R2, escrito por python -m qtpillo_worker.exportar_dataset_cli con la materia que entrega public.casos_entrenamiento_pendientes() (lote 144, solo qtpillo_worker) más el seudónimo, el nivel y las fotos. seudonimo = HMAC-SHA256(QTPILLO_DATASET_SAL, reporte_id) en hexadecimal; la sal vive fuera de la base. Nivel completo cuando el aviso aceptado es 2026-10-v4 o posterior y las fotos no están excluidas: lleva las derivadas redactadas (fotos/v1/<seudonimo>/<orden>.jpg) y la placa del OCR y la corregida. Nivel reducido con aviso 2026-09-v3 o anterior, o con las fotos excluidas: sin fotos, sin placa, sin marca y sin texto libre (ni las claves fotos y placa, ni marca en los vehículos, ni placa o marca corregidas en la retroalimentación). En ningún nivel el original, coordenadas, la dirección, el relato, comentarios, el motivo de la decisión, rutas de Storage ni ids reales: los vehículos se nombran por su posición en la lista y el territorio es la ciudad, la comuna y el barrio.",
   "properties": {
     "aviso_version": {
       "description": "Versión del aviso de privacidad que aceptó el reporte (avisos_legales.version).",
@@ -12478,7 +13137,7 @@ _TEXTOS = {
   "$id": "https://qtpillo.quipux.com/schemas/manifiesto_entrenamiento.v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 134). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
+  "description": "Manifiesto de una corrida de exportación del dataset de entrenamiento: objeto manifiestos/<AAAA-MM-DD>/<HHMMSS>Z.json del bucket privado de Cloudflare R2, escrito al final de la corrida por python -m qtpillo_worker.exportar_dataset_cli; su SHA-256 queda en public.exportaciones_entrenamiento al cerrar (lote 144). Lista los casos que la corrida escribió o encontró sin cambios (clave, sha256 del objeto, nivel y fotos) y los totales. huella_sal identifica la sal del seudónimo sin revelarla. Sin ids reales, rutas de Storage, placas ni datos de los casos.",
   "properties": {
     "casos": {
       "description": "Ordenados por clave, sin repetirla.",

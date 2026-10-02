@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
@@ -10,8 +10,10 @@ import { PUERTO_CAPTCHA, type PuertoCaptcha } from '../../compartido/captcha/pue
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
 import { PUERTO_MEDICION, type EventoPantalla } from '../../compartido/medicion/puerto-medicion';
-import { CARGAR_GALERIA, MODO_GALERIA } from './galeria/modo-galeria';
+import { CARGAR_GALERIA, CARGAR_TESTIMONIO, MODO_GALERIA } from './galeria/modo-galeria';
+import { MEDIR_TESTIMONIO, type MedidaTestimonio } from './galeria/testimonio-galeria.component';
 import { ErrorIngesta, PUERTO_INGESTA } from './ingesta/puerto-ingesta';
+import { ColaClipsService } from './vigilancia/cola-clips.service';
 import type { DatosRevision, DisparoVisor, FotoCapturada } from './modelo';
 import { ReportarComponent } from './reportar.component';
 import { ALMACEN_COLA, AlmacenColaMemoria, type EntradaCola } from './servicios/almacen-cola';
@@ -20,8 +22,10 @@ import { construirMetadatosGaleria } from './servicios/metadatos-captura';
 import { ColaOfflineService, FABRICA_CANAL_COLA } from './servicios/cola-offline.service';
 import { SubidaEvidenciasService } from './servicios/subida-evidencias.service';
 import { ConsentimientoService, ErrorConsentimiento, type AvisoLegal, type ConsentimientoGuardado } from './servicios/consentimiento.service';
+import { GpsService } from './servicios/gps.service';
 import { HuellaService } from './servicios/huella.service';
 import { ImagenService, LIMITES_RESPALDO } from './servicios/imagen.service';
+import { VigilanciaComponent } from './vigilancia/vigilancia.component';
 import { VisorCamaraComponent } from './visor-camara.component';
 
 /**
@@ -98,6 +102,30 @@ class GaleriaFalsa {
   readonly archivo = input.required<File>();
   readonly lista = output<DisparoVisor>();
   readonly cancelar = output<void>();
+}
+
+/** Doble de vigilancia: mismo selector; no enciende cámara ni detector. */
+@Component({
+  selector: 'qx-vigilancia',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<div data-testid="vigilancia-falsa" [attr.data-origen]="contexto()?.origen_captura ?? 'sin-contexto'">Vigilancia</div>`,
+})
+class VigilanciaFalsa {
+  readonly contexto = input<{ readonly origen_captura: string } | null>(null);
+}
+
+/** Doble del paso de Testimonio: misma entrada y salidas; no mide ni previsualiza. */
+@Component({
+  selector: 'qx-testimonio-galeria',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<div data-testid="testimonio-falso" [attr.data-archivo]="archivo().size" [attr.data-origen]="contexto()?.origen_captura ?? 'sin-contexto'"></div>`,
+})
+class TestimonioFalso {
+  readonly archivo = input.required<File>();
+  readonly contexto = input<{ readonly origen_captura: string } | null>(null);
+  readonly cancelar = output<void>();
+  readonly elegirOtro = output<File>();
+  readonly enviado = output<{ readonly reporte_id: string; readonly numero_expediente?: string }>();
 }
 
 /** Disparo de galería: vía `galeria` con archivo y sin cámara, como lo arma `qx-captura-galeria`. */
@@ -196,8 +224,21 @@ interface OpcionesMontaje {
   puerto?: PuertoCaptcha;
   /** Sustituye el visor por el doble (solo las pruebas que emiten disparos; el resto usa el visor real). */
   visorFalso?: boolean;
+  /** Sustituye la vigilancia embebida por el doble (no enciende cámara/detector en jsdom). */
+  vigilanciaFalsa?: boolean;
+  /** Sustituye la carga del paso de Testimonio (`CARGAR_TESTIMONIO`) por su doble. */
+  testimonioFalso?: boolean;
+  /** Dobla la medición del video de Testimonio (jsdom no decodifica video). */
+  medirTestimonio?: MedidaTestimonio;
   /** Usa el `ColaOfflineService` real; la prueba provee su almacén, su ingesta y su subida. */
   colaReal?: boolean;
+  /** Sustituye el GPS (por defecto, sin posición: el envío de clips queda sin contexto). */
+  gps?: unknown;
+}
+
+/** GPS simulado: sin posición por defecto (jsdom no tiene geolocation). */
+function gpsSimulado(posicion: { lat: number; lon: number; precision_m: number } | null = null) {
+  return { iniciar: vi.fn(), detener: vi.fn(), posicion: signal(posicion), estado: signal(posicion ? 'listo' : 'inactivo') };
 }
 
 async function montar(op: OpcionesMontaje = {}) {
@@ -210,14 +251,28 @@ async function montar(op: OpcionesMontaje = {}) {
       ...(op.supabase ? [{ provide: SupabaseService, useValue: op.supabase }] : []),
       ...(op.puerto ? [{ provide: PUERTO_CAPTCHA, useValue: op.puerto }] : []),
       { provide: ConsentimientoService, useValue: consentimientos },
+      { provide: ColaClipsService, useValue: { refrescar: vi.fn(async () => undefined), entradas: signal([]), procesar: vi.fn(async () => ({ enviados: [], errores: [] })), reintentar: vi.fn(async () => ({ enviados: [], errores: [] })), descartar: vi.fn(async () => undefined), encolar: vi.fn(async () => ({ ok: true })) } },
       ...(op.colaReal ? [] : [{ provide: ColaOfflineService, useValue: cola }]),
       { provide: ImagenService, useValue: { cargarLimites: vi.fn(async () => LIMITES_RESPALDO), limites: signal(LIMITES_RESPALDO), capturarFotograma: vi.fn() } },
       { provide: HuellaService, useValue: { huella: vi.fn(async () => 'f'.repeat(32)) } },
+      { provide: GpsService, useValue: op.gps ?? gpsSimulado() },
       { provide: MODO_GALERIA, useValue: op.galeria ?? '' },
       ...(op.galeriaFalsa ? [{ provide: CARGAR_GALERIA, useValue: async () => GaleriaFalsa }] : []),
+      ...(op.testimonioFalso ? [{ provide: CARGAR_TESTIMONIO, useValue: async () => TestimonioFalso }] : []),
+      ...(op.medirTestimonio ? [{ provide: MEDIR_TESTIMONIO, useValue: async () => op.medirTestimonio }] : []),
     ],
   });
-  if (op.visorFalso) TestBed.overrideComponent(ReportarComponent, { remove: { imports: [VisorCamaraComponent] }, add: { imports: [VisorFalso] } });
+  const quitar: Type<unknown>[] = [];
+  const agregar: Type<unknown>[] = [];
+  if (op.visorFalso) {
+    quitar.push(VisorCamaraComponent);
+    agregar.push(VisorFalso);
+  }
+  if (op.vigilanciaFalsa) {
+    quitar.push(VigilanciaComponent);
+    agregar.push(VigilanciaFalsa);
+  }
+  if (quitar.length) TestBed.overrideComponent(ReportarComponent, { remove: { imports: quitar }, add: { imports: agregar } });
   await TestBed.compileComponents();
   const fixture = TestBed.createComponent(ReportarComponent);
   return { fixture, cola, consentimientos };
@@ -245,6 +300,14 @@ async function enviarSinVisor(fixture: ComponentFixture<ReportarComponent>): Pro
 
 function visorFalso(fixture: ComponentFixture<ReportarComponent>): VisorFalso {
   return fixture.debugElement.query(By.directive(VisorFalso)).componentInstance as VisorFalso;
+}
+
+/** Dispara el `<input type="file">` de la galería secundaria con un archivo dado. */
+function elegirDeGaleria(fixture: ComponentFixture<ReportarComponent>, archivo: File): void {
+  const entrada = raiz(fixture).querySelector<HTMLInputElement>('[data-testid="input-galeria"]');
+  expect(entrada).not.toBeNull();
+  Object.defineProperty(entrada, 'files', { configurable: true, value: [archivo] });
+  entrada?.dispatchEvent(new Event('change'));
 }
 
 describe('ReportarComponent', () => {
@@ -762,14 +825,15 @@ describe('ReportarComponent', () => {
       expect(raiz(fixture).querySelector('input[type="file"]')).toBeNull();
     });
 
-    it('demo: «Subir desde galería» sin insignias; el input acepta solo imágenes del contrato y no lleva capture', async () => {
+    it('demo: «Aportar desde galería» sin insignias; el input acepta imágenes del contrato + videos y no lleva capture', async () => {
       const { fixture } = await abrirConGaleria();
       const boton = porTestid(fixture, 'btn-subir-galeria') as HTMLButtonElement;
-      expect(boton.textContent?.trim()).toBe('Subir desde galería');
+      expect(boton.textContent).toContain('Aportar desde galería');
+      expect(boton.textContent).toContain('Foto o video existente');
       expect(porTestid(fixture, 'insignia-modo-demo')).toBeNull();
       const entradas = raiz(fixture).querySelectorAll<HTMLInputElement>('input[type="file"]');
       expect(entradas).toHaveLength(1);
-      expect(entradas[0]?.accept).toBe('image/jpeg,image/png,image/webp,image/heic,image/heif');
+      expect(entradas[0]?.accept).toBe('image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/webm,video/quicktime');
       expect(entradas[0]?.hasAttribute('capture')).toBe(false);
       const clic = vi.spyOn(entradas[0]!, 'click').mockImplementation(() => undefined);
       boton.click();
@@ -857,6 +921,152 @@ describe('ReportarComponent', () => {
     });
   });
 
+  describe('vista unificada Foto/Vigilancia (CA-captura-unificada-modos)', () => {
+    async function abrirUnificada(op: OpcionesMontaje = {}) {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const montado = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos, visorFalso: true, vigilanciaFalsa: true, ...op });
+      await esperarPaso(montado.fixture, 'captura');
+      return montado;
+    }
+
+    it('un único selector: en Vigilancia el control principal es qx-vigilancia y se ocultan la revisión de fotos y la galería', async () => {
+      const { fixture } = await abrirUnificada();
+      expect(porTestid(fixture, 'selector-modo')?.getAttribute('data-modo')).toBe('foto');
+      expect(porTestid(fixture, 'visor-falso')).not.toBeNull();
+      expect(raiz(fixture).querySelector('qx-vigilancia')).toBeNull();
+
+      porTestid(fixture, 'modo-vigilancia')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(porTestid(fixture, 'selector-modo')?.getAttribute('data-modo')).toBe('vigilancia');
+      expect(raiz(fixture).querySelector('qx-vigilancia')).not.toBeNull();
+      expect(porTestid(fixture, 'aviso-primer-plano')?.textContent).toContain('primer plano');
+      expect(porTestid(fixture, 'limites-vigilancia-resumen')?.textContent).toContain('3 clips');
+      expect(porTestid(fixture, 'btn-revisar')).toBeNull();
+      expect(porTestid(fixture, 'btn-subir-galeria')).toBeNull();
+
+      porTestid(fixture, 'modo-foto')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(porTestid(fixture, 'selector-modo')?.getAttribute('data-modo')).toBe('foto');
+      expect(porTestid(fixture, 'visor-falso')).not.toBeNull();
+      expect(interno(fixture).anuncio()).toBe('Modo Foto activo');
+    });
+
+    it('cambiar de modo 3 veces preserva las fotos y «Revisar y enviar (N)» solo aparece en modo Foto', async () => {
+      const { fixture } = await abrirUnificada();
+      const visor = visorFalso(fixture);
+      visor.disparo.emit(disparo(1));
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(interno(fixture).fotos()).toHaveLength(1);
+      });
+      visor.disparo.emit(disparo(2));
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(interno(fixture).fotos()).toHaveLength(2);
+      });
+      expect(porTestid(fixture, 'btn-revisar')?.textContent).toContain('Revisar y enviar (2)');
+
+      for (let i = 0; i < 3; i++) {
+        porTestid(fixture, 'modo-vigilancia')?.click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'btn-revisar')).toBeNull();
+        porTestid(fixture, 'modo-foto')?.click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'btn-revisar')?.textContent).toContain('Revisar y enviar (2)');
+      }
+      expect(interno(fixture).fotos()).toHaveLength(2);
+    });
+
+    it('un error de Testimonio no muta las fotos ni bloquea el disparador', async () => {
+      const { fixture } = await abrirUnificada({ galeria: 'demo', medirTestimonio: { duracionS: Number.NaN, reproducible: false } });
+      // Una foto de galería mantiene disponible la acción secundaria (el origen lo fija la primera foto).
+      interno(fixture).fotos.set([{ ...FOTO, metadatos: disparoGaleria().metadatos }]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(porTestid(fixture, 'btn-subir-galeria')).not.toBeNull();
+
+      const mp4 = new File([new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0])], 'v.mp4', { type: 'video/mp4' });
+      elegirDeGaleria(fixture, mp4);
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'error-testimonio')).not.toBeNull();
+      });
+      expect(interno(fixture).fotos()).toHaveLength(1);
+      expect(porTestid(fixture, 'error-testimonio')?.textContent).toContain('Código TES-VERIFICAR');
+
+      [...raiz(fixture).querySelectorAll<HTMLButtonElement>('[data-testid="error-testimonio"] button')].find((b) => b.textContent?.includes('Volver a la cámara'))?.click();
+      await esperarPaso(fixture, 'captura');
+      expect(interno(fixture).fotos()).toHaveLength(1);
+      expect(porTestid(fixture, 'visor-falso')).not.toBeNull();
+      expect(porTestid(fixture, 'btn-revisar')?.textContent).toContain('Revisar y enviar (1)');
+    });
+  });
+
+  describe('galería unificada imagen/video (CA-captura-unificada-modos)', () => {
+    async function abrirConArchivos(op: OpcionesMontaje = {}) {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const montado = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos, visorFalso: true, galeria: 'demo', galeriaFalsa: true, testimonioFalso: true, ...op });
+      await esperarPaso(montado.fixture, 'captura');
+      return montado;
+    }
+
+    const png = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'f.png', { type: 'image/png' });
+    const mp4 = () => new File([new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0])], 'v.mp4', { type: 'video/mp4' });
+
+    it('una imagen va al flujo de galería de fotos (no a Testimonio)', async () => {
+      const { fixture } = await abrirConArchivos();
+      elegirDeGaleria(fixture, png());
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'galeria-falsa')).not.toBeNull();
+      });
+      expect(porTestid(fixture, 'testimonio-falso')).toBeNull();
+    });
+
+    it('un video va a Testimonio y su cancelación no pierde fotos', async () => {
+      const { fixture } = await abrirConArchivos();
+      elegirDeGaleria(fixture, mp4());
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'testimonio-falso')).not.toBeNull();
+      });
+      expect(porTestid(fixture, 'galeria-falsa')).toBeNull();
+      expect(porTestid(fixture, 'testimonio-falso')?.getAttribute('data-archivo')).toBe('16');
+
+      const doble = fixture.debugElement.query(By.directive(TestimonioFalso)).componentInstance as TestimonioFalso;
+      doble.cancelar.emit();
+      await esperarPaso(fixture, 'captura');
+      expect(interno(fixture).fotos()).toHaveLength(0);
+      expect(porTestid(fixture, 'btn-subir-galeria')).not.toBeNull();
+    });
+
+    it('«Elegir otro video» reasigna el archivo del paso Testimonio', async () => {
+      const { fixture } = await abrirConArchivos();
+      elegirDeGaleria(fixture, mp4());
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'testimonio-falso')).not.toBeNull();
+      });
+      const doble = fixture.debugElement.query(By.directive(TestimonioFalso)).componentInstance as TestimonioFalso;
+      doble.elegirOtro.emit(new File([new Uint8Array(32)], 'otro.webm', { type: 'video/webm' }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(porTestid(fixture, 'testimonio-falso')?.getAttribute('data-archivo')).toBe('32');
+    });
+  });
+
   describe('medición anónima del embudo (R5.5)', () => {
     /** Puerto de medición falso: lo que la pantalla registra, en orden. */
     function medicionFalsa() {
@@ -914,6 +1124,50 @@ describe('ReportarComponent', () => {
       const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesionSimulada(null, true) } });
       await esperarPaso(fixture, 'error');
       expect(codigos(eventos)).toEqual(['SES-INI']);
+    });
+  });
+
+  describe('envío de clips y regresión de fotos (CA-vigilancia-envio-clips, T8)', () => {
+    it('al entrar en Vigilancia observa el GPS (contexto de envío); sin posición no hay envío', async () => {
+      const conGps = gpsSimulado({ lat: 6.24, lon: -75.58, precision_m: 12 });
+      const { fixture } = await montar({
+        sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) },
+        consentimientos: consentimientoSimulado({ aceptado: true, guardado: ACEPTADO }),
+        visorFalso: true,
+        vigilanciaFalsa: true,
+        gps: conGps,
+      });
+      await esperarPaso(fixture, 'captura');
+      porTestid(fixture, 'modo-vigilancia')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(conGps.iniciar).toHaveBeenCalled();
+      expect(conGps.detener).not.toHaveBeenCalled();
+      porTestid(fixture, 'modo-foto')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(conGps.detener).toHaveBeenCalled();
+    });
+
+    it('las fotos no se mutan ni se reclasifican al cambiar de modo', async () => {
+      const { fixture } = await montar({
+        sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) },
+        consentimientos: consentimientoSimulado({ aceptado: true, guardado: ACEPTADO }),
+        visorFalso: true,
+        vigilanciaFalsa: true,
+      });
+      await esperarPaso(fixture, 'captura');
+      visorFalso(fixture).disparo.emit(disparo(1));
+      await vi.waitFor(() => expect(interno(fixture).fotos()).toHaveLength(1));
+      const antes = interno(fixture).fotos()[0];
+      porTestid(fixture, 'modo-vigilancia')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      porTestid(fixture, 'modo-foto')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(interno(fixture).fotos()).toHaveLength(1);
+      expect(interno(fixture).fotos()[0]).toBe(antes);
     });
   });
 });

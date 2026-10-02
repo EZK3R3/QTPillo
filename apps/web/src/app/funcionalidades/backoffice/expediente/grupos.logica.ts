@@ -137,6 +137,7 @@ function resumenVehiculo(d: ExpedienteCompleto): string {
   const partes = [tipo, placa.estado === 'obtenida' ? `placa ${placa.texto}` : placa.mensaje.toLowerCase(), cotejo];
   const registro = objetivo?.comparacionVehiculo ?? null;
   if (registro) partes.push(atributosDiscrepantes(registro).length ? 'difiere del registro' : 'registro sin diferencias');
+  if (d.tieneClip) partes.push('con clip de video');
   return partes.join(' · ');
 }
 

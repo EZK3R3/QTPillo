@@ -29,6 +29,13 @@ from .neurocnt_vlm import (
     PROMPT_VERSION_NEUROCNT_VLM,
     REVISION_NEUROCNT_VLM,
 )
+from .neurocnt_vlm_video import (
+    CLAVE_MODELO_NEUROCNT_VLM_VIDEO,
+    ErrorNeuroCNTVideo,
+    NeuroCNTVLMVideoInntiDev,
+    PROMPT_VERSION_NEUROCNT_VLM_VIDEO,
+    REVISION_NEUROCNT_VLM_VIDEO,
+)
 from .runt_mock import (
     CASOS_RUNT,
     MODELO_RUNT_MOCK,
@@ -66,10 +73,15 @@ __all__ = [
     "productor_runt_desactivado",
     "productor_runt_mock",
     "CLAVE_MODELO_NEUROCNT_VLM",
+    "CLAVE_MODELO_NEUROCNT_VLM_VIDEO",
     "ErrorNeuroCNTVLM",
+    "ErrorNeuroCNTVideo",
     "NeuroCNTVLMInntiDev",
+    "NeuroCNTVLMVideoInntiDev",
     "PROMPT_VERSION_NEUROCNT_VLM",
+    "PROMPT_VERSION_NEUROCNT_VLM_VIDEO",
     "REVISION_NEUROCNT_VLM",
+    "REVISION_NEUROCNT_VLM_VIDEO",
     "productor_ia_generada_desactivado",
     "revision_autorizada",
 ]

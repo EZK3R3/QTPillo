@@ -59,7 +59,7 @@ select is(
       and (t.tgtype & 2) = 2 and (t.tgtype & 4) = 4),
   array['trg_reportes_antes_insert', 'trg_reportes_exclusion_entrenamiento', 'trg_reportes_zz_limite_ingesta',
         'trg_reportes_zz_numero_expediente'],
-  'los BEFORE INSERT de reportes se disparan por nombre: sesion y consentimiento, fecha de la exclusion de las fotos del entrenamiento (lote 133), limite de ingesta y al final el numero');
+  'los BEFORE INSERT de reportes se disparan por nombre: sesion y consentimiento, fecha de la exclusion de las fotos del entrenamiento (lote 143), limite de ingesta y al final el numero');
 select ok(
   (select prosecdef from pg_proc where oid = 'public.reportes_asignar_numero()'::regprocedure),
   'reportes_asignar_numero es SECURITY DEFINER: el autor no tiene USAGE sobre la secuencia');

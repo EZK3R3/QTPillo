@@ -1,7 +1,7 @@
 -- =============================================================================
 -- QTPillo · test 67 · identidad del evaluador normativo NeuroCNT (CA-neurocnt-evaluador)
 -- Valida el estado que dejan las migraciones 20260927000100_89 (identidad v1) y
--- 20261003000200_109 (identidad a prompt v2 con el relato del ciudadano) y 20261010000600_135
+-- 20261003000200_109 (identidad a prompt v2 con el relato del ciudadano) y 20261020000600_145
 -- (prompt v3 con los casos de referencia): una sola fila neurocnt-evaluador-innti-dev con tipo,
 -- proveedor, revision, prompt v3, licencia, esquema de entrada v3 y parametros exactos; UUID distinto de innti-dev y de la identidad VLM;
 -- la unicidad de la clave que sostiene su on conflict (clave) do nothing; la lectura del

@@ -95,6 +95,8 @@ describe('grupos del expediente', () => {
     expect(r.analisis).toBe('trazabilidad no disponible · cadena rota');
     expect(r.vehiculo).toContain('placa ABC12D');
     expect(r.vehiculo).toContain('las fuentes no coinciden');
+    expect(r.vehiculo).not.toContain('clip');
+    expect(resumenesGrupos({ ...base, tieneClip: true }).vehiculo).toMatch(/ · con clip de video$/);
 
     const sinCard = resumenesGrupos({ ...base, score: { id: SCORE, card: null } });
     expect(sinCard.evaluacion).toContain('SC-FORMA');

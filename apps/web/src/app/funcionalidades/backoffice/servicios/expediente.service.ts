@@ -25,6 +25,7 @@ import {
   leerMetadatosCaptura,
   type FilaHecho,
 } from '../expediente/lectura';
+import { leerPropuestasVideo } from '../expediente/propuestas-video.logica';
 import type {
   ClaveFirmaVista,
   ContextoHecho,
@@ -204,6 +205,8 @@ export interface ExpedienteCompleto {
   readonly catalogo?: Lectura<Readonly<Record<string, InfraccionCatalogo>>>;
   readonly claves?: readonly ClaveFirmaVista[];
   readonly picoPlaca?: DatosPicoPlaca | null;
+  /** true si el reporte tiene un clip de video (habilita el visor de secuencia anonimizada). */
+  readonly tieneClip?: boolean;
 }
 
 const vacio = <T>(datos: T): Lectura<T> => ({ datos, disponible: false });
@@ -246,7 +249,7 @@ export class ExpedienteService {
     if (error) throw error;
     if (!r) return null;
 
-    const [evidencias, clasificaciones, custodia, auditoria, integridad, decisiones, score, corridas, contexto, neurocnt, vehiculosRes] =
+    const [evidencias, clasificaciones, custodia, auditoria, integridad, decisiones, score, corridas, contexto, neurocnt, vehiculosRes, clipRes, propuestasVideoRes, hechosVideoRes] =
       await Promise.all([
         c
           .from('evidencias')
@@ -303,6 +306,17 @@ export class ExpedienteService {
           .order('creado_en', { ascending: false })
           .limit(5),
         this.vehiculos(id),
+        c.from('reportes_clips').select('reporte_id').eq('reporte_id', id).maybeSingle(),
+        // Propuestas de video del motor (lote 130): revisión humana, nunca sanción.
+        c
+          .from('video_propuestas')
+          .select('id, reporte_id, analisis_id, traza_id, backend, modelo_id, codigo, literal, confianza, hechos_ids, explicacion, creado_en')
+          .eq('reporte_id', id)
+          .order('creado_en', { ascending: false }),
+        c
+          .from('video_hechos')
+          .select('id, clave, valor, indeterminado, instante_ms, inicio_ms, fin_ms, fotogramas, descripcion')
+          .eq('reporte_id', id),
       ]);
     if (evidencias.error) throw evidencias.error;
     if (custodia.error) throw custodia.error;
@@ -336,6 +350,14 @@ export class ExpedienteService {
       creadoEn: x.creado_en,
       neurocntEjecucionId: x.neurocnt_ejecucion_id ?? null,
     }));
+    // Propuestas de video: se anexan a las clasificaciones como «propuesta para revisión humana».
+    // Si la lectura no está disponible (RLS/reporte sin clips) queda vacío, nunca rompe la ficha.
+    propuestas.push(
+      ...leerPropuestasVideo(
+        propuestasVideoRes.error ? [] : (propuestasVideoRes.data ?? []),
+        hechosVideoRes.error ? [] : (hechosVideoRes.data ?? []),
+      ),
+    );
     const filasCustodia = custodia.data ?? [];
     const filasAuditoria = auditoria.error ? [] : (auditoria.data ?? []);
     const totalAuditoria = auditoria.error ? 0 : (auditoria.count ?? filasAuditoria.length);
@@ -538,6 +560,7 @@ export class ExpedienteService {
       catalogo,
       claves,
       picoPlaca: datosPicoPlaca,
+      tieneClip: !clipRes.error && !!clipRes.data,
     };
   }
 

@@ -48,6 +48,7 @@ ESTADO_POR_TIPO: Mapping[str, int] = {
 }
 ESTADO_POR_CODE: Mapping[str, int] = {
     "original_demasiado_grande": 413,
+    "clip_demasiado_grande": 413,
     "cuerpo_demasiado_grande": 413,
     "mime_no_permitido": 415,
     "autenticacion_no_disponible": 503,
@@ -61,9 +62,13 @@ TITULOS: Mapping[str, str] = {
     "ruta_ajena": "La ruta del original no pertenece a la sesion",
     "original_ya_subido": "Ya existe un original distinto con ese nombre",
     "original_demasiado_grande": "El original supera el tamano maximo",
+    "clip_demasiado_grande": "El clip supera el tamano maximo",
     "cuerpo_demasiado_grande": "El cuerpo de la solicitud supera el tamano maximo",
-    "mime_no_permitido": "Tipo de imagen no admitido",
+    "mime_no_permitido": "Tipo de archivo no admitido",
     "recibo_original_invalido": "Recibo de original invalido",
+    "recibo_clip_invalido": "Recibo de clip invalido",
+    "clip_original_invalido": "El clip original no cumple el contrato",
+    "clip_duracion_invalida": "La duracion del clip esta fuera de rango",
     "metadatos_incoherentes": "Los metadatos de captura no corresponden al origen declarado",
     "consentimiento_invalido": "El consentimiento no corresponde al aviso legal vigente",
     "aviso_legal_no_vigente": "El aviso legal no existe o ya no esta vigente",
@@ -79,6 +84,12 @@ TITULOS: Mapping[str, str] = {
     "aviso_no_encontrado": "Aviso saliente no encontrado",
     "aviso_no_reenviable": "El aviso ya fue enviado o no admite esa accion manual",
     "no_autorizado": "La accion exige rol de validacion o administracion",
+    "sin_fotogramas": "El reporte no tiene fotogramas anonimizados listos",
+    "video_no_disponible": "El video anonimizado no esta disponible",
+    "video_vencido": "La copia temporal del video ya vencio",
+    "video_en_proceso": "El video anonimizado se esta generando",
+    "clip_no_verificable": "El clip original no se pudo verificar",
+    "anonimizacion_fallida": "No fue posible anonimizar el video",
     "confirmacion_rechazada": "La persona cancelo la confirmacion de la decision",
     "decision_solicitud_invalida": "Solicitud de decision invalida",
     "decision_estado_invalido": "El reporte no admite esa decision en su estado",
@@ -117,8 +128,9 @@ CODE_POR_ESTADO_HTTP: Mapping[int, str] = {
 DETALLES_FIJOS: Mapping[str, str] = {
     "limite_ingesta": "Reintente cuando termine la ventana indicada en Retry-After.",
     "original_demasiado_grande": "El original admite como maximo 1572864 bytes.",
+    "clip_demasiado_grande": "El clip admite como maximo 33554432 bytes.",
     "cuerpo_demasiado_grande": "La solicitud admite como maximo 65536 bytes.",
-    "mime_no_permitido": "Se admiten image/jpeg, image/png, image/webp e image/heic, coherentes con los bytes y la extension.",
+    "mime_no_permitido": "Se admiten image/jpeg, image/png, image/webp e image/heic para las fotos y video/mp4 y video/webm para el clip, coherentes con los bytes y la extension.",
     "metadatos_incoherentes": "metadatos_captura.via camara exige origen_captura live; via galeria exige origen_captura galeria.",
     "limite_asistente": "Reintenta cuando termine la espera indicada en Retry-After.",
     "asistente_ocupado": "Reintenta en unos segundos.",
@@ -189,9 +201,9 @@ def desde_error_dominio(
         cabeceras["WWW-Authenticate"] = "Bearer"
     if code in RETRY_AFTER_DEPENDENCIA:
         cabeceras["Retry-After"] = RETRY_AFTER_DEPENDENCIA[code]
-    if exc.code == "recibo_original_invalido" and isinstance(exc.detalle.get("motivo"), str):
+    if exc.code in {"recibo_original_invalido", "recibo_clip_invalido"} and isinstance(exc.detalle.get("motivo"), str):
         detail = f"motivo: {exc.detalle['motivo']}"[:300]
-    if exc.code in {"contrato_invalido", "metadatos_incoherentes"} and isinstance(exc.detalle.get("campo"), str):
+    if exc.code in {"contrato_invalido", "metadatos_incoherentes", "clip_duracion_invalida"} and isinstance(exc.detalle.get("campo"), str):
         errores = [{"ruta": f"$/{exc.detalle['campo']}"[:MAX_TEXTO], "mensaje": "no cumple el contrato"}]
     return ProblemaHttp(status, code, detail=detail, errores=errores, cabeceras=cabeceras)
 

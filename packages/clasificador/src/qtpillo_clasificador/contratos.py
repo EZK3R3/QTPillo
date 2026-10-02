@@ -44,19 +44,24 @@ CONTRATO_CASOS_PARECIDOS = "casos_parecidos"
 #: Logical name of the published switch of the reference cases (`configuraciones`).
 CONTRATO_CASOS_REFERENCIA_CONFIGURACION = "casos_referencia_configuracion"
 
+#: Video perception super-set contract (image facts vocabulary + clip duration + temporal facts).
+#: A sibling of the ten image-path v1 contracts: it never rewrites nor replaces them.
+CONTRATO_HECHOS_VIDEO = "hechos_video"
+
 #: Published `schema_version` constants of the evaluation request, one per contract generation.
 SCHEMA_VERSION_SOLICITUD_EVALUACION_V1 = "neurocnt_solicitud_evaluacion_normativa.v1"
 SCHEMA_VERSION_SOLICITUD_EVALUACION_V2 = "neurocnt_solicitud_evaluacion_normativa.v2"
 SCHEMA_VERSION_SOLICITUD_EVALUACION_V3 = "neurocnt_solicitud_evaluacion_normativa.v3"
 
 #: Logical contract name -> published file name. Every v1 contract keeps its historical name; the
-#: v2 evaluation request is a sibling file, never a rewrite of v1.
+#: v2 evaluation request and the video super-set are sibling files, never rewrites of v1.
 ARCHIVOS: dict[str, str] = {
     **{nombre: f"neurocnt_{nombre}.v1.json" for nombre in CONTRATOS},
     CONTRATO_SOLICITUD_EVALUACION_V2: "neurocnt_solicitud_evaluacion_normativa.v2.json",
     CONTRATO_SOLICITUD_EVALUACION_V3: "neurocnt_solicitud_evaluacion_normativa.v3.json",
     CONTRATO_CASOS_PARECIDOS: "casos_parecidos.v1.json",
     CONTRATO_CASOS_REFERENCIA_CONFIGURACION: "neurocnt_casos_referencia.v1.json",
+    CONTRATO_HECHOS_VIDEO: "neurocnt_hechos_video.v1.json",
 }
 
 #: Vocabulario cerrado de capacidades (orden estable de la partición).
@@ -431,6 +436,7 @@ __all__ = [
     "CLAVES_CAPACIDADES",
     "CONTRATO_CASOS_PARECIDOS",
     "CONTRATO_CASOS_REFERENCIA_CONFIGURACION",
+    "CONTRATO_HECHOS_VIDEO",
     "CONTRATO_SOLICITUD_EVALUACION_V2",
     "CONTRATO_SOLICITUD_EVALUACION_V3",
     "CONTRATOS",

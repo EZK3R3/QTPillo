@@ -1,11 +1,11 @@
 """Reportes: original con recibo (ruta 2), ingesta write-first (ruta 3) y decisión humana (ruta 5).
 
-La ruta de originales es `async` para leer el multipart sin bloquear; todo lo demás (Storage con httpx síncrono y la
-constancia en la base) corre en el threadpool con `run_in_threadpool`, porque una llamada síncrona dentro del event
-loop retiene todas las rutas del proceso, también `GET /v1/salud`. Antes de leer el archivo cuenta la subida en
-`LimitadorOriginales` por `sub` del JWT (también anónimo) y por dirección (429 `limite_originales`): la cuota de
-`crear_reporte()` llega después y no protege Storage. Las demás rutas son `def` y FastAPI ya las corre en el
-threadpool.
+Las rutas de originales (`…/originales` y `…/clip`) son `async` para leer el multipart sin bloquear; todo lo demás
+(Storage con httpx síncrono y la constancia en la base) corre en el threadpool con `run_in_threadpool`, porque una
+llamada síncrona dentro del event loop retiene todas las rutas del proceso, también `GET /v1/salud`. Antes de leer el
+archivo, ambas cuentan la subida en los mismos `LimitadorOriginales` por `sub` del JWT (también anónimo) y por
+dirección (429 `limite_originales`): la cuota de `crear_reporte()` llega después y no protege Storage. Las demás rutas
+son `def` y FastAPI ya las corre en el threadpool.
 
 Tras una decisión humana final notificable y FUERA de la transacción de decisión, dispara el aviso saliente
 (CA-webhook-saliente-ssdd): crea el aviso una sola vez por `(reporte_id, evento_id)` e intenta la primera entrega.
@@ -23,9 +23,18 @@ from fastapi import APIRouter, File, Form, Header, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from qtpillo_contratos import DecisionRegistradaV1, DecisionSolicitudV1, IngestaReporteV1, ReciboOriginalV1, ReporteCreadoV1
+from qtpillo_contratos import (
+    DecisionRegistradaV1,
+    DecisionSolicitudV1,
+    IngestaClipV1,
+    IngestaReporteV1,
+    ReciboClipOriginalV1,
+    ReciboOriginalV1,
+    ReporteCreadoV1,
+)
 from qtpillo_dominio.casos_uso.decisiones import registrar_decision
 from qtpillo_dominio.casos_uso.ingesta import TAMANO_MAXIMO_ORIGINAL, ingerir_reporte, recibir_original
+from qtpillo_dominio.casos_uso.ingesta_clip import TAMANO_MAXIMO_CLIP, ingerir_reporte_clip, recibir_clip_original
 from qtpillo_dominio.casos_uso.webhook_saliente import (
     AvisoSaliente,
     canonizar_cuerpo,
@@ -45,6 +54,7 @@ _log = logging.getLogger("qtpillo_api.reportes")
 
 router = APIRouter(prefix="/reportes", tags=["reportes"])
 CABECERA_RECIBOS = "Qtpillo-Recibos"
+CABECERA_RECIBO_CLIP = "Qtpillo-Recibo-Clip"
 MAX_RECIBOS = 3
 
 
@@ -160,6 +170,13 @@ def separar_recibos(cabecera: str | None) -> list[str]:
     return [parte.strip() for parte in cabecera.split(",") if parte.strip()][: MAX_RECIBOS + 1]
 
 
+def separar_recibo_clip(cabecera: str | None) -> str | None:
+    """`Qtpillo-Recibo-Clip: rc` → recibo del clip sin espacios; vacío o ausente → `None`."""
+    if not cabecera:
+        return None
+    return cabecera.strip() or None
+
+
 @router.post(
     "/{reporte_id}/originales",
     status_code=status.HTTP_201_CREATED,
@@ -207,6 +224,54 @@ async def recibir_original_http(
 
 
 @router.post(
+    "/{reporte_id}/clip",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ReciboClipOriginalV1,
+    summary="Recibe el clip original y emite su recibo",
+    operation_id="recibirClip",
+    responses={
+        200: {"model": ReciboClipOriginalV1, "description": "Mismo contenido ya subido por la API: recibo nuevo."},
+        **respuestas_problema(400, 401, 403, 409, 413, 415, 422, 429, 502),
+    },
+)
+async def recibir_clip_http(
+    reporte_id: UUID,
+    request: Request,
+    usuario: UsuarioActual,
+    adaptadores: AdaptadoresApp,
+    servicio: ServicioPeticion,
+    archivo: Annotated[UploadFile, File(description="Bytes del clip (mp4 o webm), maximo 33554432 bytes.")],
+    duracion_s: Annotated[float, Form(description="Duracion del clip en segundos, entre 1 y 23.")],
+    nombre: Annotated[str | None, Form(description="<uuid>.<mp4|webm>; si falta, la API genera uno.")] = None,
+) -> JSONResponse:
+    estado = request.app.state
+    admitir_todas(
+        ((estado.limitador_originales, f"sub:{usuario.uid}"), (estado.limitador_originales_ip, f"ip:{ip_de(request)}"))
+    )
+    # Segunda barrera: el tope de `seguridad/cuerpo.py` ya rechazó por Content-Length o cortó el stream antes de llegar aquí.
+    contenido = await archivo.read(TAMANO_MAXIMO_CLIP + 1)
+    await archivo.close()
+    try:
+        recibo, creado = await run_in_threadpool(
+            recibir_clip_original,
+            usuario,
+            reporte_id,
+            contenido,
+            archivo.content_type or "",
+            nombre,
+            duracion_s,
+            almacen=adaptadores.almacen,
+            servicio=servicio,
+            huella=adaptadores.huella,
+            emisor=adaptadores.emisor,
+            reloj=adaptadores.reloj,
+        )
+    except ErrorDominio as exc:
+        raise desde_error_dominio(exc, estados={"contrato_invalido": status.HTTP_400_BAD_REQUEST}) from exc
+    return json_contrato(recibo, status.HTTP_201_CREATED if creado else status.HTTP_200_OK)
+
+
+@router.post(
     "",
     status_code=status.HTTP_201_CREATED,
     response_model=ReporteCreadoV1,
@@ -214,10 +279,10 @@ async def recibir_original_http(
     response_model_exclude_none=True,
     summary="Ingesta write-first del reporte",
     operation_id="crearReporte",
-    responses=respuestas_problema(401, 409, 413, 422, 429, 502, 503),
+    responses=respuestas_problema(400, 401, 409, 413, 415, 422, 429, 502, 503),
 )
 def crear_reporte_http(
-    cuerpo: IngestaReporteV1,
+    cuerpo: IngestaReporteV1 | IngestaClipV1,
     usuario: UsuarioActual,
     adaptadores: AdaptadoresApp,
     servicio: ServicioPeticion,
@@ -225,8 +290,30 @@ def crear_reporte_http(
         str | None,
         Header(alias=CABECERA_RECIBOS, description="Recibos de los originales separados por coma, uno por evidencia."),
     ] = None,
-) -> ReporteCreadoV1:
-    return ingerir_reporte(
+    qtpillo_recibo_clip: Annotated[
+        str | None,
+        Header(alias=CABECERA_RECIBO_CLIP, description="Recibo del clip; exigido cuando el cuerpo trae el objeto clip."),
+    ] = None,
+) -> JSONResponse:
+    if isinstance(cuerpo, IngestaClipV1):
+        recibo_clip = separar_recibo_clip(qtpillo_recibo_clip)
+        if recibo_clip is None:
+            raise ErrorDominio("contrato_invalido", "invalido", {"campo": CABECERA_RECIBO_CLIP})
+        reporte, creado = ingerir_reporte_clip(
+            usuario,
+            cuerpo,
+            recibo_clip,
+            separar_recibos(qtpillo_recibos),
+            repo=adaptadores.repo_usuario,
+            verificador=adaptadores.verificador,
+            reloj=adaptadores.reloj,
+            auditor=servicio,
+        )
+        return JSONResponse(
+            reporte.model_dump(mode="json", exclude_none=True),
+            status_code=status.HTTP_201_CREATED if creado else status.HTTP_200_OK,
+        )
+    reporte = ingerir_reporte(
         usuario,
         cuerpo,
         separar_recibos(qtpillo_recibos),
@@ -235,6 +322,7 @@ def crear_reporte_http(
         reloj=adaptadores.reloj,
         auditor=servicio,
     )
+    return JSONResponse(reporte.model_dump(mode="json", exclude_none=True), status_code=status.HTTP_201_CREATED)
 
 
 @router.post(
@@ -265,4 +353,11 @@ def registrar_decision_http(
     return decision
 
 
-__all__ = ["CABECERA_RECIBOS", "crear_aviso_de_decision", "router", "separar_recibos"]
+__all__ = [
+    "CABECERA_RECIBO_CLIP",
+    "CABECERA_RECIBOS",
+    "crear_aviso_de_decision",
+    "router",
+    "separar_recibo_clip",
+    "separar_recibos",
+]

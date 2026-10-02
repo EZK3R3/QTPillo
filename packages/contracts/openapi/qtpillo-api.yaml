@@ -222,6 +222,28 @@ components:
       minimum: 0.0
       title: BboxItem
       type: number
+    Body_recibirClip:
+      properties:
+        archivo:
+          contentMediaType: application/octet-stream
+          description: Bytes del clip (mp4 o webm), maximo 33554432 bytes.
+          title: Archivo
+          type: string
+        duracion_s:
+          description: Duracion del clip en segundos, entre 1 y 23.
+          title: Duracion S
+          type: number
+        nombre:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: <uuid>.<mp4|webm>; si falta, la API genera uno.
+          title: Nombre
+      required:
+      - archivo
+      - duracion_s
+      title: Body_recibirClip
+      type: object
     Body_recibirOriginal:
       properties:
         archivo:
@@ -423,6 +445,46 @@ components:
       minLength: 1
       title: ClaveFirmaId
       type: string
+    Clip:
+      additionalProperties: false
+      properties:
+        duracion_s:
+          maximum: 23.0
+          minimum: 1.0
+          title: Duracion S
+          type: number
+        hash_cliente:
+          description: SHA-256 hex de los bytes subidos, calculado con WebCrypto en la PWA; la base lo compara con
+            sha256_servidor (hash_coincide).
+          pattern: ^[0-9a-f]{64}$
+          title: Hash Cliente
+          type: string
+        mime:
+          enum:
+          - video/mp4
+          - video/webm
+          title: Mime
+          type: string
+        ruta_storage:
+          description: 'Clave del objeto en evidencias-clips-originales: <uid>/<reporte_id>/<clip_uuid>.<ext>. crear_reporte_clip
+            comprueba que cuelgue de auth.uid()/<reporte_id>/.'
+          maxLength: 120
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|webm)$
+          title: Ruta Storage
+          type: string
+        tamano_bytes:
+          maximum: 33554432.0
+          minimum: 1.0
+          title: Tamano Bytes
+          type: integer
+      required:
+      - ruta_storage
+      - mime
+      - tamano_bytes
+      - duracion_s
+      - hash_cliente
+      title: Clip
+      type: object
     Cobertura:
       additionalProperties: false
       properties:
@@ -839,6 +901,26 @@ components:
       - conteos
       title: EstadisticasIntegracionV1
       type: object
+    EstadoVideoTemporalV1:
+      description: Respuesta de `GET /v1/reportes/{id}/video-temporal/estado`.
+      properties:
+        estado:
+          title: Estado
+          type: string
+        expira_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Expira En
+        solicitud_id:
+          title: Solicitud Id
+          type: string
+      required:
+      - solicitud_id
+      - estado
+      - expira_en
+      title: EstadoVideoTemporalV1
+      type: object
     EventosDetalleItem:
       additionalProperties: false
       properties:
@@ -1028,6 +1110,48 @@ components:
       minimum: 0.0
       title: F1
       type: number
+    FotogramaSecuencia:
+      description: 'Un fotograma de la secuencia: identidad, posición temporal y URL firmada corta.'
+      properties:
+        alto_px:
+          title: Alto Px
+          type: integer
+        ancho_px:
+          title: Ancho Px
+          type: integer
+        id:
+          title: Id
+          type: string
+        indice:
+          title: Indice
+          type: integer
+        origen:
+          title: Origen
+          type: string
+        t_ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: T Ms
+        tipo:
+          title: Tipo
+          type: string
+        url_firmada:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Url Firmada
+      required:
+      - id
+      - tipo
+      - indice
+      - origen
+      - t_ms
+      - ancho_px
+      - alto_px
+      - url_firmada
+      title: FotogramaSecuencia
+      type: object
     FraudeItem:
       additionalProperties: false
       properties:
@@ -1147,6 +1271,145 @@ components:
       pattern: ^[0-9a-f]{64}$
       title: Huella
       type: string
+    IngestaClipV1:
+      additionalProperties: false
+      properties:
+        aviso_legal_id:
+          description: Aviso legal (Ley 1581/2012) que el ciudadano acepto; id de public.avisos_legales.
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          title: Aviso Legal Id
+          type: string
+        capturado_en:
+          anyOf:
+          - maxLength: 40
+            minLength: 20
+            type: string
+          - type: 'null'
+          description: 'Hora declarada por el dispositivo, RFC 3339. Informativa: la probatoria es recibido_en,
+            que fija la base.'
+          title: Capturado En
+        cliente_version:
+          anyOf:
+          - maxLength: 40
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: Version de la PWA que construyo el payload (p_cliente_version).
+          title: Cliente Version
+        clip:
+          $ref: '#/components/schemas/Clip'
+          description: 'El clip original ya subido, un unico video por envio, en el orden de captura. Limites de
+            limites_clip.v1: 33554432 bytes, duracion entre 1 y 23 s, video/mp4 o video/webm. La API recalcula sha256_servidor
+            sobre el objeto subido y confirma que cuelga de <uid>/<reporte_id>/.'
+        consentimiento_hash:
+          description: SHA-256 hex del texto del aviso aceptado, calculado en el cliente.
+          pattern: ^[0-9a-f]{64}$
+          title: Consentimiento Hash
+          type: string
+        descripcion:
+          anyOf:
+          - maxLength: 500
+            type: string
+          - type: 'null'
+          description: Texto libre del ciudadano (p_descripcion). La PWA no pide datos personales; el motor lo trata
+            como dato, nunca como instruccion.
+          title: Descripcion
+        evidencias:
+          description: 'Los originales ya subidos, de 1 a 3, en el orden de captura (p_evidencias). Limites de limites_captura.v1:
+            1572864 bytes, lado <= 2048 px, 4 MIME.'
+          items:
+            $ref: '#/components/schemas/qtpillo_contratos__ingesta_clip_v1__Evidencia'
+          maxItems: 3
+          minItems: 1
+          title: Evidencias
+          type: array
+        fingerprint_dispositivo:
+          anyOf:
+          - pattern: ^[0-9a-f]{16,64}$
+            type: string
+          - type: 'null'
+          description: Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa
+            envios del mismo dispositivo para la senal de rafaga.
+          title: Fingerprint Dispositivo
+        metadatos_captura:
+          anyOf:
+          - $ref: '#/components/schemas/MetadatosCaptura'
+          - type: 'null'
+          description: 'Metadatos de la captura que la PWA declara junto al reporte: via (camara en vivo o archivo
+            de galeria), plataforma y modelo del dispositivo por UA Client Hints (nunca el User-Agent completo),
+            ajustes de la pista de camara (track.getSettings()), formato del archivo de origen (nunca su nombre),
+            espejo de las etiquetas EXIF que la PWA escribio en el JPEG y la procedencia de cada dato. Sin coordenadas:
+            la ubicacion viaja solo en ingesta_reporte.v1.ubicacion; exif_escrito.gps dice unicamente si el JPEG
+            lleva GPS. Coherencia: via camara exige camara y excluye archivo; via galeria exige archivo y excluye
+            camara (if/then/else, aplicado por pg_jsonschema). Sin placa, correo, nombre, documento, IP ni coordenadas.
+            dispositivo.modelo y exif_escrito.make/model identifican el telefono del autor: la retencion los elimina
+            al purgar el expediente.'
+          title: metadatos_captura.v1
+        origen_captura:
+          description: Procedencia declarada de las fotos (p_origen_captura); entrada de la senal captura_en_vivo.
+            galeria se registra y penaliza, no se rechaza.
+          enum:
+          - live
+          - galeria
+          - desconocido
+          title: Origen Captura
+          type: string
+        precision_gps_m:
+          anyOf:
+          - maximum: 999999.9
+            minimum: 0.0
+            type: number
+          - type: 'null'
+          description: Precision horizontal reportada por el dispositivo, en metros (p_precision_gps_m).
+          title: Precision Gps M
+        reporte_externo_id:
+          anyOf:
+          - maxLength: 80
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: Identificador del reporte en el sistema que lo origino (SSDD, Dei, Innti); ausente cuando
+            nace en la PWA.
+          title: Reporte Externo Id
+        reporte_id:
+          description: UUID v4 generado por la PWA antes de subir los binarios; es el segundo segmento de ruta_storage
+            y el id del reporte.
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          title: Reporte Id
+          type: string
+        tap:
+          anyOf:
+          - $ref: '#/components/schemas/Tap'
+          - type: 'null'
+          description: Punto donde el ciudadano toco el vehiculo objetivo, normalizado 0..1 sobre la primera evidencia
+            (p_tap).
+        tipo_vehiculo:
+          anyOf:
+          - enum:
+            - carro
+            - moto
+            - taxi
+            - bus
+            - camion
+            - bicicleta
+            - otro
+            type: string
+          - type: 'null'
+          description: Tipo declarado por el ciudadano (p_tipo_vehiculo); enum public.tipo_vehiculo.
+          title: Tipo Vehiculo
+        ubicacion:
+          $ref: '#/components/schemas/Ubicacion'
+          description: Posicion GPS de la captura en WGS84 (p_ubicacion).
+      required:
+      - reporte_id
+      - ubicacion
+      - aviso_legal_id
+      - consentimiento_hash
+      - origen_captura
+      - clip
+      - evidencias
+      title: IngestaClipV1
+      type: object
     IngestaReporteV1:
       additionalProperties: false
       properties:
@@ -1863,6 +2126,53 @@ components:
       minimum: 0.0
       title: Recall
       type: number
+    ReciboClipOriginalV1:
+      additionalProperties: false
+      properties:
+        expira_en:
+          maxLength: 40
+          minLength: 1
+          title: Expira En
+          type: string
+        mime:
+          enum:
+          - video/mp4
+          - video/webm
+          title: Mime
+          type: string
+        recibo:
+          maxLength: 648
+          minLength: 1
+          pattern: ^v1\.[A-Za-z0-9_-]{20,600}\.[A-Za-z0-9_-]{43}$
+          title: Recibo
+          type: string
+        ruta_storage:
+          description: 'Clave del objeto en evidencias-clips-originales: <uid>/<reporte_id>/<clip_uuid>.<ext>. crear_reporte_clip
+            comprueba que cuelgue de auth.uid()/<reporte_id>/.'
+          maxLength: 120
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|webm)$
+          title: Ruta Storage
+          type: string
+        sha256_servidor:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Sha256 Servidor
+          type: string
+        tamano_bytes:
+          maximum: 33554432.0
+          minimum: 1.0
+          title: Tamano Bytes
+          type: integer
+      required:
+      - ruta_storage
+      - sha256_servidor
+      - tamano_bytes
+      - mime
+      - recibo
+      - expira_en
+      title: ReciboClipOriginalV1
+      type: object
     ReciboOriginalV1:
       additionalProperties: false
       properties:
@@ -2010,6 +2320,13 @@ components:
           minLength: 1
           title: Reporte Id
           type: string
+        ya_recibido:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          description: True cuando la base reconocio el material ya registrado como el mismo envio (idempotencia
+            verificada por sha256, no por un 409 a ciegas) y reemite la fila existente; ausente en la creacion.
+          title: Ya Recibido
       required:
       - reporte_id
       - estado
@@ -2041,6 +2358,32 @@ components:
       minLength: 1
       title: ScoreId
       type: string
+    SecuenciaClipV1:
+      description: Respuesta de `GET /v1/reportes/{id}/secuencia`; 200 incluso sin fotogramas (nunca el original).
+      properties:
+        estado_clip:
+          title: Estado Clip
+          type: string
+        fotogramas:
+          items:
+            $ref: '#/components/schemas/FotogramaSecuencia'
+          title: Fotogramas
+          type: array
+        mensaje:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Mensaje
+        reporte_id:
+          title: Reporte Id
+          type: string
+      required:
+      - reporte_id
+      - estado_clip
+      - mensaje
+      - fotogramas
+      title: SecuenciaClipV1
+      type: object
     SelloId:
       maxLength: 36
       minLength: 1
@@ -2089,6 +2432,20 @@ components:
       - estado_notificado
       - decidido_en
       title: Sobre
+      type: object
+    SolicitudVideoTemporalV1:
+      description: Respuesta de `POST /v1/reportes/{id}/video-temporal` (202).
+      properties:
+        estado:
+          title: Estado
+          type: string
+        solicitud_id:
+          title: Solicitud Id
+          type: string
+      required:
+      - solicitud_id
+      - estado
+      title: SolicitudVideoTemporalV1
       type: object
     Sugerencia:
       maxLength: 120
@@ -2189,6 +2546,24 @@ components:
       - ttl_segundos
       - expira_en
       title: UrlEvidenciaV1
+      type: object
+    UrlVideoTemporalV1:
+      description: Respuesta de `GET /v1/reportes/{id}/video-temporal/url` (solo listo y vigente).
+      properties:
+        expira_en:
+          title: Expira En
+          type: string
+        ttl_segundos:
+          title: Ttl Segundos
+          type: integer
+        url:
+          title: Url
+          type: string
+      required:
+      - url
+      - ttl_segundos
+      - expira_en
+      title: UrlVideoTemporalV1
       type: object
     VerificacionExpedienteV1:
       additionalProperties: false
@@ -2790,6 +3165,61 @@ components:
       - placa_legible
       title: Vehiculo
       type: object
+    qtpillo_contratos__ingesta_clip_v1__Evidencia:
+      additionalProperties: false
+      properties:
+        alto_px:
+          maximum: 2048.0
+          minimum: 1.0
+          title: Alto Px
+          type: integer
+        ancho_px:
+          maximum: 2048.0
+          minimum: 1.0
+          title: Ancho Px
+          type: integer
+        hash_cliente:
+          description: SHA-256 hex de los bytes subidos, calculado con WebCrypto en la PWA; la base lo compara con
+            sha256_servidor (hash_coincide).
+          pattern: ^[0-9a-f]{64}$
+          title: Hash Cliente
+          type: string
+        mime:
+          enum:
+          - image/jpeg
+          - image/webp
+          - image/png
+          - image/heic
+          title: Mime
+          type: string
+        orden:
+          description: Posicion de captura; 1 es la evidencia principal.
+          maximum: 3.0
+          minimum: 1.0
+          title: Orden
+          type: integer
+        ruta_storage:
+          description: 'Clave del objeto en evidencias-originales: <uid>/<reporte_id>/<evidencia_uuid>.<ext>. crear_reporte
+            comprueba que cuelgue de auth.uid()/<reporte_id>/.'
+          maxLength: 120
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|heic)$
+          title: Ruta Storage
+          type: string
+        tamano_bytes:
+          maximum: 1572864.0
+          minimum: 1.0
+          title: Tamano Bytes
+          type: integer
+      required:
+      - ruta_storage
+      - mime
+      - tamano_bytes
+      - ancho_px
+      - alto_px
+      - hash_cliente
+      - orden
+      title: Evidencia
+      type: object
     qtpillo_contratos__ingesta_reporte_v1__Evidencia:
       additionalProperties: false
       properties:
@@ -3124,9 +3554,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
-            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
-            | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
         '502':
           content:
             application/problem+json:
@@ -3938,9 +4368,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
-            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
-            | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
         '429':
           content:
             application/problem+json:
@@ -4207,11 +4637,24 @@ paths:
           - type: 'null'
           description: Recibos de los originales separados por coma, uno por evidencia.
           title: Qtpillo-Recibos
+      - description: Recibo del clip; exigido cuando el cuerpo trae el objeto clip.
+        in: header
+        name: Qtpillo-Recibo-Clip
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Recibo del clip; exigido cuando el cuerpo trae el objeto clip.
+          title: Qtpillo-Recibo-Clip
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/IngestaReporteV1'
+              anyOf:
+              - $ref: '#/components/schemas/IngestaReporteV1'
+              - $ref: '#/components/schemas/IngestaClipV1'
+              title: Cuerpo
         required: true
       responses:
         '201':
@@ -4220,6 +4663,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ReporteCreadoV1'
           description: Successful Response
+        '400':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Solicitud mal formada (contrato_invalido).
         '401':
           content:
             application/problem+json:
@@ -4238,16 +4687,22 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande)
-            o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande),
+            clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+        '415':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: MIME no admitido o incoherente con los bytes (mime_no_permitido).
         '422':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
-            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
-            | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
         '429':
           content:
             application/problem+json:
@@ -4272,6 +4727,102 @@ paths:
       security:
       - bearer_jwt: []
       summary: Ingesta write-first del reporte
+      tags:
+      - reportes
+  /v1/reportes/{reporte_id}/clip:
+    post:
+      operationId: recibirClip
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_recibirClip'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReciboClipOriginalV1'
+          description: 'Mismo contenido ya subido por la API: recibo nuevo.'
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReciboClipOriginalV1'
+          description: Successful Response
+        '400':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Solicitud mal formada (contrato_invalido).
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '409':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Conflicto (original_ya_subido | reporte_ya_recibido | evidencia_no_subida | decision_estado_invalido
+            | score_desactualizado).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande),
+            clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+        '415':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: MIME no admitido o incoherente con los bytes (mime_no_permitido).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por
+            sesion o por direccion (limite_originales) o verificaciones por direccion (limite_verificacion); cabecera
+            Retry-After en segundos.'
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Recibe el clip original y emite su recibo
       tags:
       - reportes
   /v1/reportes/{reporte_id}/decisiones:
@@ -4329,16 +4880,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande)
-            o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande),
+            clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
         '422':
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
-            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
-            | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
         '502':
           content:
             application/problem+json:
@@ -4418,8 +4969,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande)
-            o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande),
+            clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
         '415':
           content:
             application/problem+json:
@@ -4431,9 +4982,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
-            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
-            | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
         '429':
           content:
             application/problem+json:
@@ -4460,6 +5011,263 @@ paths:
       summary: Recibe un original y emite su recibo
       tags:
       - reportes
+  /v1/reportes/{reporte_id}/secuencia:
+    get:
+      operationId: obtenerSecuenciaClip
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecuenciaClipV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Secuencia visual de los fotogramas anonimizados de un clip
+      tags:
+      - videos
+  /v1/reportes/{reporte_id}/video-temporal:
+    post:
+      operationId: solicitarVideoTemporal
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolicitudVideoTemporalV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande),
+            clip de mas de 33554432 bytes (clip_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Solicita (o reutiliza) la generación del video anonimizado temporal
+      tags:
+      - videos
+  /v1/reportes/{reporte_id}/video-temporal/estado:
+    get:
+      operationId: obtenerEstadoVideoTemporal
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      - description: Solicitud concreta; sin él, la activa del reporte.
+        in: query
+        name: solicitud_id
+        required: false
+        schema:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          description: Solicitud concreta; sin él, la activa del reporte.
+          title: Solicitud Id
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoVideoTemporalV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Estado de la solicitud de video temporal del reporte
+      tags:
+      - videos
+  /v1/reportes/{reporte_id}/video-temporal/url:
+    get:
+      operationId: obtenerUrlVideoTemporal
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      - description: Solicitud `listo` y vigente.
+        in: query
+        name: solicitud_id
+        required: true
+        schema:
+          description: Solicitud `listo` y vigente.
+          format: uuid
+          title: Solicitud Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlVideoTemporalV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '410':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: URL firmada de vida corta del video anonimizado listo y vigente
+      tags:
+      - videos
   /v1/salud:
     get:
       operationId: salud
@@ -4506,9 +5314,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
-            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
-            | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
+            | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
+            | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
         '429':
           content:
             application/problem+json:

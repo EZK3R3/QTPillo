@@ -41,7 +41,7 @@ Cambiar de vista (`control-vista` o la tecla `v`) fija el estado de los apartado
    |---|---|---|---|
    | 1 | `guia` | `#exp-guia` | `qx-guia-estado` (significado, «Antes de decidir», «Qué NO hacer», detalle a demanda y la guía completa) |
    | 2 | `infraccion` | `#exp-infraccion` | aviso «Regla sin cotejar», `qx-ficha-infraccion` por código, soportes y catálogo no disponibles, `qx-pico-placa-explicado` (`#exp-picoplaca`) y `qx-contexto-hecho` con el relato del ciudadano (`#exp-contexto`) |
-   | 3 | `vehiculo` | `#exp-vehiculo` | «Vehículo y captura»: `qx-vehiculo-objetivo` (lupa, tipo por fuente, hechos de NeuroCNT, placa y la comparación registral observado ↔ registro) y `qx-metadatos-captura` (`#exp-captura`) |
+   | 3 | `vehiculo` | `#exp-vehiculo` | «Vehículo y captura»: `qx-vehiculo-objetivo` (lupa, tipo por fuente, hechos de NeuroCNT, placa y la comparación registral observado ↔ registro), `qx-metadatos-captura` (`#exp-captura`) y, si el reporte trae un clip (`tieneClip`), `qx-visor-secuencia` (`visor-secuencia/`: fotogramas anonimizados en orden, reproducir, video completo anonimizado bajo demanda como `blob:` revocable, nunca el original; flechas y espacio solo con el foco dentro del visor); el resumen suma «con clip de video» |
    | 4 | `evaluacion` | `#exp-score` | score card (o su aviso: corrida anterior, SC-FORMA, sin evaluación) |
    | 5 | `analisis` | `#exp-analisis` | `qx-trazabilidad-analisis` y `qx-chain-timeline` (`#exp-cadena`) |
    | 6 | `decisiones` | `#exp-decisiones` | decisiones registradas con su firma verificada |
@@ -182,3 +182,8 @@ Secciones: `resumen-caso`, `resumen-que`, `resumen-vehiculo`, `resumen-respaldo`
 `traza-finalizado`, `traza-barra`, `traza-etapa` (`data-etapa`, `data-estado`), `traza-recaptura` (`data-orden`: una
 línea por foto con la observación de recaptura), `traza-neurocnt`, `traza-anteriores`, `traza-vacia`,
 `decision-previa`, `decision-firma-verificada` (`data-estado`), `decision-sin-firma`, `decision-motivo-retirado`.
+Secuencia del clip (`visor-secuencia/`): `visor-secuencia`, `secuencia-cargando`, `secuencia-sin-fotogramas`,
+`secuencia-error`, `fotograma-seleccionado`, `fotograma-posicion`, `fotograma-tiempo`, `fotograma-sin-tiempo`, `play`,
+`linea-tiempo`, `fotograma-<i>`, `pedir-video`, `video-solicitando`, `video-generando`, `video-temporal`, `cerrar-video`,
+`video-vencido`, `video-error`, `reintentar-video`; propuesta del motor de video: `propuesta` (`data-fuente="motor_video"`),
+`propuesta-revision-humana`.

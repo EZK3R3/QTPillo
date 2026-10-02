@@ -84,6 +84,7 @@ import { alertasChips, alertasPrimerVistazo, contextoCadena, resumenCaso } from 
 import { TrazabilidadAnalisisComponent } from './expediente/trazabilidad-analisis.component';
 import { VehiculoObjetivoComponent } from './expediente/vehiculo-objetivo.component';
 import { evidenciaPrincipal, objetivoDelExpediente } from './expediente/vehiculo.logica';
+import { VisorSecuenciaComponent } from './expediente/visor-secuencia/visor-secuencia.component';
 import { ETIQUETA_VISTA, VistaExpedienteService, type ModoVista } from './expediente/vista-expediente.service';
 import { abrirMotivoOriginal } from './motivo-original.component';
 import { NavegacionBackofficeComponent } from './navegacion-backoffice.component';
@@ -118,7 +119,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
  * (`VistaExpedienteService`): arriba la cabecera en una línea y, en el primer pliegue, la evidencia junto al panel de
  * afirmaciones (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia y pico y placa) con las
  * alertas como chips; debajo, siete apartados plegables con su resumen (guía, infracción y contexto,
- * vehículo y captura, evaluación, análisis y custodia, decisiones, retroalimentación) cuyo contenido se crea al abrirlos por
+ * vehículo y captura —con la secuencia anonimizada si el reporte trae un clip—, evaluación, análisis y custodia, decisiones, retroalimentación) cuyo contenido se crea al abrirlos por
  * primera vez —sin `@defer`: así un apartado abre al instante y la impresión los pinta todos en el acto; la ruta entera
  * sigue siendo diferida—; la Detallada los abre todos y suma «el caso en diez segundos». La decisión queda en la barra fija
  * de abajo (una fila; en móvil, «Decidir» con su hoja). Atajos: `v` alterna la vista, `e` expande o contrae todo y
@@ -157,6 +158,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
     ContenidoPlegableDirective,
     PanelAfirmacionesComponent,
     AlertasChipsComponent,
+    VisorSecuenciaComponent,
   ],
   host: {
     '(document:keydown)': 'alTeclaGlobal($event)',
@@ -271,6 +273,9 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
                       />
                       <h3 class="sub" id="exp-captura" tabindex="-1">Metadatos de la captura</h3>
                       <qx-metadatos-captura [reporte]="d.reporte" [originales]="d.originales" />
+                      @if (d.tieneClip) {
+                        <qx-visor-secuencia [reporteId]="d.reporte.id" />
+                      }
                     </div>
                   </ng-template>
                 </qx-plegable>

@@ -1,4 +1,4 @@
-"""Dobles de la exportación del dataset (sin base ni red): repositorio del lote 134, Storage, objetos en memoria y
+"""Dobles de la exportación del dataset (sin base ni red): repositorio del lote 144, Storage, objetos en memoria y
 validadores sobre los JSON Schema publicados de ``caso_entrenamiento.v1`` y ``manifiesto_entrenamiento.v1``."""
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 """Exportación del dataset de entrenamiento a Cloudflare R2 (DA-91, DA-92; RD-06 a RD-09).
 
 Reglas puras (seudónimo, claves, composición, minimización, manifiesto) y la orquestación de una corrida sobre
-tres puertos inyectados: el repositorio (funciones del lote 134, solo ``qtpillo_worker``), el almacén de objetos
+tres puertos inyectados: el repositorio (funciones del lote 144, solo ``qtpillo_worker``), el almacén de objetos
 (R2) y Storage (la derivada redactada). Este módulo no abre red ni base: cada puerto llama y vuelve, de modo que
 ninguna llamada de red ocurre dentro de una transacción.
 
