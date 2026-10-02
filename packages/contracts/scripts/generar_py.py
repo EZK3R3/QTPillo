@@ -33,6 +33,7 @@ PUBLICADOS_PY = (
     'neurocnt_casos_referencia.v1', 'metricas_concordancia_evaluador.v1',
     'caso_entrenamiento.v1', 'manifiesto_entrenamiento.v1',
     'oauth_transaccion.v1',
+    'ficha_integrada.v1',
 )
 CABECERA = '"""GENERADO por generar_py.py; editar los JSON Schema, no estos modelos."""'
 MAX_ERRORES = 5

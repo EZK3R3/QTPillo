@@ -28,7 +28,9 @@ from qtpillo_dominio.puertos import (
     FirmadorEventos,
     FirmadorUrls,
     Huella,
+    LectorFicha,
     MotorConversacional,
+    ProveedorRegistros,
     Reloj,
     RepositorioServicio,
     RepositorioUsuario,
@@ -69,6 +71,9 @@ class Adaptadores:
     avisos: RepositorioAvisosPostgres | None = None
     publicador: PublicadorEnrutado | None = None
     firmador_aviso: FirmadorAvisoEd25519 | None = None
+    # Ficha integrada (DA-96): rol y vehículo objetivo con el JWT; RUNT y SIMIT por el proveedor configurado.
+    lector_ficha: LectorFicha | None = None
+    registros: ProveedorRegistros | None = None
 
     @classmethod
     def para_documentacion(cls) -> Adaptadores:

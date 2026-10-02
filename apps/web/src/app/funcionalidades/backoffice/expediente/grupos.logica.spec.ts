@@ -24,23 +24,26 @@ import {
   tiempoRelativo,
 } from './resumen.logica';
 
-/** RA-08: siete apartados con ancla, atajo y resumen; Detallada = todos abiertos. RA-05/RA-06: cabecera y chips. */
+/** RA-08: ocho apartados con ancla, atajo y resumen; Detallada = todos abiertos. RA-05/RA-06: cabecera y chips. */
 
 describe('grupos del expediente', () => {
-  it('siete grupos en orden, con sus anclas #exp-*, atajos 1–7 y dos columnas', () => {
-    expect(IDS_GRUPOS).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion', 'analisis', 'decisiones', 'retroalimentacion']);
-    expect(GRUPOS.map((g) => g.ancla)).toEqual(['exp-guia', 'exp-infraccion', 'exp-vehiculo', 'exp-score', 'exp-analisis', 'exp-decisiones', 'exp-retro']);
-    expect(GRUPOS.map((g) => g.atajo)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+  it('ocho grupos en orden, con sus anclas #exp-*, atajos 1–8 y dos columnas', () => {
+    expect(IDS_GRUPOS).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion', 'analisis', 'decisiones', 'retroalimentacion', 'registros']);
+    expect(GRUPOS.map((g) => g.ancla)).toEqual(['exp-guia', 'exp-infraccion', 'exp-vehiculo', 'exp-score', 'exp-analisis', 'exp-decisiones', 'exp-retro', 'exp-registros']);
+    expect(GRUPOS.map((g) => g.atajo)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+    expect(definicionGrupo('registros').titulo).toBe('Registros RUNT y SIMIT');
+    expect(GRUPOS.filter((g) => g.columna === 2).map((g) => g.id)).toEqual(['analisis', 'decisiones', 'retroalimentacion', 'registros']);
     expect(definicionGrupo('vehiculo').titulo).toBe('Vehículo y captura');
     expect(GRUPOS.filter((g) => g.columna === 1).map((g) => g.id)).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion']);
     expect(definicionGrupo('evaluacion').titulo).toBe('Evaluación de la evidencia');
   });
 
-  it('atajos: 1–7 llevan a su grupo; otra tecla no', () => {
+  it('atajos: 1–8 llevan a su grupo; otra tecla no', () => {
     expect(grupoDeAtajo('1')).toBe('guia');
     expect(grupoDeAtajo('4')).toBe('evaluacion');
     expect(grupoDeAtajo('7')).toBe('retroalimentacion');
-    expect(grupoDeAtajo('8')).toBeNull();
+    expect(grupoDeAtajo('8')).toBe('registros');
+    expect(grupoDeAtajo('9')).toBeNull();
     expect(grupoDeAtajo('0')).toBeNull();
   });
 
@@ -75,6 +78,8 @@ describe('grupos del expediente', () => {
     expect(r.analisis).toBe('Versión 1 · Terminado · cadena íntegra (2 eventos)');
     expect(r.decisiones).toBe('Todavía no hay decisiones humanas');
     expect(r.retroalimentacion).toBe('Sin retroalimentación registrada');
+    // El expediente lo reemplaza con el estado de la ficha integrada.
+    expect(r.registros).toBe('Consultando RUNT y SIMIT…');
   });
 
   it('resúmenes con score, decisión, lecturas que fallan y cadena rota', () => {

@@ -25,8 +25,10 @@ from qtpillo_dominio.modelos import (
     AccesoEvidencia,
     AccesoFotograma,
     AccesoVideoTemporal,
+    ExpedienteFicha,
     ReporteCreadoV1,
     SolicitudVideoTemporal,
+    VehiculoObjetivo,
     instante,
 )
 
@@ -44,11 +46,49 @@ ROLES_PERFIL = frozenset({"ciudadano", "validador", "administrador"})
 ACEPTA_OBJETO = "application/vnd.pgrst.object+json"
 
 
+COLUMNAS_OBJETIVO = (
+    "placa,placa_legible,tipo_vehiculo,color,marca,runt_snapshot,"
+    "color_obs,color_obs_conf,marca_obs,marca_obs_conf,clase_obs,clase_obs_conf"
+)
+
+
 def _json(respuesta: httpx.Response) -> object:
     try:
         return respuesta.json()
     except ValueError:
         return None
+
+
+def _texto(valor: object) -> str | None:
+    return valor if isinstance(valor, str) and valor.strip() else None
+
+
+def _confianza(valor: object) -> float | None:
+    if isinstance(valor, bool) or not isinstance(valor, (int, float, str)):
+        return None
+    try:
+        numero = float(valor)
+    except ValueError:
+        return None
+    return numero if 0.0 <= numero <= 1.0 else None
+
+
+def _vehiculo_objetivo(fila: Mapping[str, object]) -> VehiculoObjetivo:
+    snapshot = fila.get("runt_snapshot")
+    return VehiculoObjetivo(
+        placa=_texto(fila.get("placa")),
+        placa_legible=fila.get("placa_legible") is not False,
+        tipo_vehiculo=_texto(fila.get("tipo_vehiculo")),
+        color=_texto(fila.get("color")),
+        marca=_texto(fila.get("marca")),
+        runt_snapshot=snapshot if isinstance(snapshot, Mapping) else None,
+        color_observado=_texto(fila.get("color_obs")),
+        color_observado_confianza=_confianza(fila.get("color_obs_conf")),
+        marca_observada=_texto(fila.get("marca_obs")),
+        marca_observada_confianza=_confianza(fila.get("marca_obs_conf")),
+        clase_observada=_texto(fila.get("clase_obs")),
+        clase_observada_confianza=_confianza(fila.get("clase_obs_conf")),
+    )
 
 
 class RepositorioPostgrest:
@@ -271,6 +311,52 @@ class RepositorioPostgrest:
         except ValueError as exc:
             raise ErrorDominio("respuesta_invalida", "dependencia") from exc
         return str(fila.get("id")), str(fila.get("estado")), expira_en
+
+    # ------------------------------------------------ ficha integrada (DA-96, puerto `LectorFicha`)
+
+    def rol_perfil(self, usuario: Usuario) -> str | None:
+        """Rol de `perfiles` con el JWT; `None` sin fila o con un rol fuera de `ROLES_PERFIL`. A diferencia de
+        `rol_de`, un fallo de la base es `base_datos_no_disponible` (la ficha no confunde una caída con un 403)."""
+        filas = self._get(usuario, "perfiles", {"select": "rol", "id": f"eq.{usuario.uid}"})
+        rol = filas[0].get("rol") if len(filas) == 1 else None
+        return rol if isinstance(rol, str) and rol in ROLES_PERFIL else None
+
+    def expediente_ficha(self, usuario: Usuario, reporte_id: UUID) -> ExpedienteFicha | None:
+        """Reporte (ciudad, tipo declarado) y su vehículo objetivo, leídos con el JWT; la ciudad, del catálogo público
+        (un fallo ahí deja el nombre en null, nunca rompe la ficha)."""
+        reportes = self._get(
+            usuario, "reportes", {"select": "id,ciudad_id,tipo_vehiculo_declarado", "id": f"eq.{reporte_id}", "limit": "1"}
+        )
+        if not reportes:
+            return None
+        reporte = reportes[0]
+        filas = self._get(
+            usuario,
+            "vehiculos_reporte",
+            {
+                "select": COLUMNAS_OBJETIVO,
+                "reporte_id": f"eq.{reporte_id}",
+                "es_objetivo": "is.true",
+                "limit": "1",
+            },
+        )
+        ciudad_id = reporte.get("ciudad_id") if isinstance(reporte.get("ciudad_id"), str) else None
+        ciudad_nombre = None
+        if ciudad_id:
+            try:
+                ciudades = self._get(usuario, "ciudades", {"select": "nombre", "codigo_dane": f"eq.{ciudad_id}", "limit": "1"})
+                nombre = ciudades[0].get("nombre") if ciudades else None
+                ciudad_nombre = nombre if isinstance(nombre, str) else None
+            except ErrorDominio:
+                ciudad_nombre = None
+        declarado = reporte.get("tipo_vehiculo_declarado")
+        return ExpedienteFicha(
+            reporte_id=reporte_id,
+            ciudad_codigo=ciudad_id,
+            ciudad_nombre=ciudad_nombre,
+            tipo_vehiculo_declarado=declarado if isinstance(declarado, str) else None,
+            vehiculo=_vehiculo_objetivo(filas[0]) if filas else None,
+        )
 
     def rol_de(self, usuario: Usuario) -> str | None:
         """Rol de `perfiles` para el propio usuario (RLS con su JWT); `None` ante cualquier fallo o sin fila."""

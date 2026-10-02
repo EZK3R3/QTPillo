@@ -20,6 +20,8 @@ Las guardas viven en `qtpillo_adaptadores.configuracion` (compartidas con el ser
   `disponible: false`.
 - Protección (`LimitesProteccion`): originales por sesión y por dirección por hora, verificaciones por dirección por
   minuto con su caché, y rechazos de api key por dirección y ventana, cada uno con defecto y rango acotado.
+- Ficha integrada (DA-96): `QTPILLO_REGISTROS_PROVEEDOR` (defecto y único valor admitido hoy `simulado`; cualquier otro
+  aborta el arranque) y `QTPILLO_REGISTROS_SEMILLA` (entero 0..2147483647, defecto 3027) del proveedor simulado.
 - Conexiones a la base (`qtpillo_adaptadores.postgres.LimitesConexion`): `QTPILLO_DB_POOL_*`,
   `QTPILLO_DB_CONNECT_TIMEOUT_SEGUNDOS` y `QTPILLO_DB_STATEMENT_TIMEOUT_MS`, compartidas con el servidor MCP.
 """
@@ -58,6 +60,12 @@ from qtpillo_adaptadores.configuracion import (
 )
 from qtpillo_adaptadores.innti import MODELO_POR_DEFECTO, RAZONAMIENTO_POR_DEFECTO, RAZONAMIENTOS
 from qtpillo_adaptadores.postgres import LimitesConexion
+from qtpillo_adaptadores.registros_simulados import (
+    NOMBRE_PROVEEDOR as PROVEEDOR_REGISTROS_POR_DEFECTO,
+    PROVEEDORES_REGISTROS,
+    SEMILLA_MAXIMA,
+    SEMILLA_POR_DEFECTO,
+)
 
 PATRON_MODELO_ASISTENTE = re.compile(r"^[A-Za-z0-9._:/-]{1,60}$")
 PATRON_NOMBRE_VOZ = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -209,6 +217,8 @@ class Configuracion:
     voz: ConfiguracionVoz = ConfiguracionVoz()
     proteccion: LimitesProteccion = LimitesProteccion()
     postgres: LimitesConexion = LimitesConexion()
+    registros_proveedor: str = PROVEEDOR_REGISTROS_POR_DEFECTO
+    registros_semilla: int = SEMILLA_POR_DEFECTO
 
     @property
     def asistente_configurado(self) -> bool:
@@ -235,7 +245,8 @@ class Configuracion:
             f"port={self.port}, log_level={self.log_level!r}, refs_permitidos={sorted(self.refs_permitidos)!r}, "
             f"jwt_algoritmos={self.jwt_algoritmos!r}, asistente_configurado={self.asistente_configurado}, "
             f"asistente_modelo={self.asistente_modelo!r}, voz_habilitada={self.voz.habilitada}, "
-            f"voz={self.voz.nombre!r}, proteccion={self.proteccion!r}, postgres={self.postgres!r})"
+            f"voz={self.voz.nombre!r}, proteccion={self.proteccion!r}, postgres={self.postgres!r}, "
+            f"registros_proveedor={self.registros_proveedor!r})"
         )
 
     __str__ = __repr__
@@ -293,6 +304,10 @@ class Configuracion:
         if voz.max_normalizados < voz.max_caracteres:
             raise ErrorConfiguracion("QTPILLO_VOZ_MAX_NORMALIZADOS: no menor que QTPILLO_VOZ_MAX_CARACTERES")
         proteccion = LimitesProteccion(*(_entero(env, nombre, *rango) for nombre, rango in LIMITES_PROTECCION.items()))
+        proveedor_registros = (env.get("QTPILLO_REGISTROS_PROVEEDOR") or PROVEEDOR_REGISTROS_POR_DEFECTO).strip().lower()
+        if proveedor_registros not in PROVEEDORES_REGISTROS:
+            raise ErrorConfiguracion("QTPILLO_REGISTROS_PROVEEDOR: " + " o ".join(sorted(PROVEEDORES_REGISTROS)))
+        semilla_registros = _entero(env, "QTPILLO_REGISTROS_SEMILLA", SEMILLA_POR_DEFECTO, 0, SEMILLA_MAXIMA)
 
         return cls(
             supabase_url=supabase_url,
@@ -317,6 +332,8 @@ class Configuracion:
             voz=voz,
             proteccion=proteccion,
             postgres=LimitesConexion.desde_entorno(env),
+            registros_proveedor=proveedor_registros,
+            registros_semilla=semilla_registros,
         )
 
     @classmethod

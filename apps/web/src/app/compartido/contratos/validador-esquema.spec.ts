@@ -6,6 +6,8 @@ import metricasRetroalimentacionValido from '@contratos/examples/metricas_retroa
 import metricasRetroalimentacionInvalido from '@contratos/examples/metricas_retroalimentacion.v1.invalido.json';
 import casosParecidosValido from '@contratos/examples/casos_parecidos.v1.valido.json';
 import casosParecidosInvalido from '@contratos/examples/casos_parecidos.v1.invalido.json';
+import fichaIntegradaValida from '@contratos/examples/ficha_integrada.v1.valido.json';
+import fichaIntegradaInvalida from '@contratos/examples/ficha_integrada.v1.invalido.json';
 import preferenciaEntrenamientoValido from '@contratos/examples/preferencia_entrenamiento.v1.valido.json';
 import preferenciaEntrenamientoInvalido from '@contratos/examples/preferencia_entrenamiento.v1.invalido.json';
 import metricasConcordanciaEvaluadorValido from '@contratos/examples/metricas_concordancia_evaluador.v1.valido.json';
@@ -76,7 +78,7 @@ import {
 } from './validador-esquema';
 
 describe('validarContraEsquema', () => {
-  it('valida la retroalimentación, los casos parecidos, la preferencia de entrenamiento y las métricas nuevas con sus ejemplos', async () => {
+  it('valida la retroalimentación, los casos parecidos, la preferencia de entrenamiento, las métricas nuevas y la ficha integrada con sus ejemplos', async () => {
     const casos: readonly [NombreEsquema, unknown, unknown][] = [
       ['retroalimentacion_solicitud.v1', retroalimentacionSolicitudValido.value, retroalimentacionSolicitudInvalido.value],
       ['retroalimentacion_expediente.v1', retroalimentacionExpedienteValido.value, retroalimentacionExpedienteInvalido.value],
@@ -84,6 +86,7 @@ describe('validarContraEsquema', () => {
       ['casos_parecidos.v1', casosParecidosValido.value, casosParecidosInvalido.value],
       ['preferencia_entrenamiento.v1', preferenciaEntrenamientoValido.value, preferenciaEntrenamientoInvalido.value],
       ['metricas_concordancia_evaluador.v1', metricasConcordanciaEvaluadorValido.value, metricasConcordanciaEvaluadorInvalido.value],
+      ['ficha_integrada.v1', fichaIntegradaValida.value, fichaIntegradaInvalida.value],
     ];
     for (const [nombre, valido, invalido] of casos) {
       expect((await validarContraEsquema(nombre, valido)).valido, nombre).toBe(true);
@@ -128,6 +131,7 @@ describe('validarContraEsquema', () => {
         'preferencia_entrenamiento.v1',
         'metricas_concordancia_evaluador.v1',
         'neurocnt_casos_referencia.v1',
+        'ficha_integrada.v1',
       ].sort(),
     );
   });

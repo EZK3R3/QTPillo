@@ -42,6 +42,8 @@ Variables (plantilla en [`.env.example`](../../.env.example); se cargan en el en
 | `QTPILLO_API_VERIFICACION_POR_MINUTO`, `QTPILLO_API_VERIFICACION_GLOBAL_POR_MINUTO`, `QTPILLO_API_VERIFICACION_CACHE_SEGUNDOS` | no | `30` verificaciones por dirección y `600` en el proceso por minuto (429 `limite_verificacion`); caché de `30` s por número (0..300; 0 la apaga) |
 | `QTPILLO_API_RECHAZOS_POR_VENTANA`, `QTPILLO_API_RECHAZOS_VENTANA_SEGUNDOS`, `QTPILLO_API_RECHAZOS_AUDITADOS_POR_MINUTO` | no | `20` credenciales rechazadas por dirección en `60` s antes del 429 `limite_llamadas` de integración; `600` filas con dirección por minuto, al momento o del volcado (el exceso, en una fila agregada sin dirección) |
 | `QTPILLO_API_AVISOS_MANUALES_POR_VENTANA`, `QTPILLO_API_AVISOS_MANUALES_VENTANA_SEGUNDOS`, `QTPILLO_API_AVISOS_MANUALES_GLOBAL_POR_MINUTO` | no | `200` avisos enviados a mano por validador en `600` s y `300` por minuto en el proceso (429 `limite_llamadas`) |
+| `QTPILLO_REGISTROS_PROVEEDOR` | no | proveedor de la ficha integrada (RUNT y SIMIT, DA-96); defecto y único valor hoy `simulado` (`RegistrosSimulados`, sin red); otro valor aborta el arranque |
+| `QTPILLO_REGISTROS_SEMILLA` | no | `3027` (0..2147483647): semilla del proveedor simulado; la misma placa y semilla dan la misma ficha |
 | `FORWARDED_ALLOW_IPS` | no | variable de uvicorn: pares TCP de los que se acepta `X-Forwarded-*`. La imagen trae `10.0.1.0/24` (red `dokploy-network` de Traefik); en local, el defecto de uvicorn (`127.0.0.1,::1`) |
 
 La configuración falla al arrancar si falta una obligatoria o si una guarda no se cumple; su `repr` nunca muestra secretos.
@@ -55,6 +57,7 @@ La configuración falla al arrancar si falta una obligatoria o si una guarda no 
 | `POST /reportes` (`ingesta_reporte.v1` + cabecera `Qtpillo-Recibos: r1,r2,r3`; `excluir_fotos_entrenamiento: true` llega como `p_excluir_fotos_entrenamiento`, DA-94; con `ingesta_clip.v1` + `Qtpillo-Recibo-Clip` el mismo campo opcional llega a `crear_reporte_clip()`, solo cuando es true) | JWT | 201 `reporte_creado.v1` con `numero_expediente` (lo asigna la base al crear) | 401 · 409 `reporte_ya_recibido\|evidencia_no_subida` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|recibo_original_invalido\|evidencias_invalidas\|ruta_storage_invalida\|metadatos_incoherentes\|consentimiento_invalido\|aviso_legal_no_vigente` · 429 `limite_ingesta` + `Retry-After` · 502 · 503 |
 | `GET /evidencias/{evidencia_id}/url?motivo=` | JWT | 200 `url_evidencia.v1` | 401 · 403 `acceso_denegado` · 404 `evidencia_no_encontrada` · 422 `motivo_invalido` · 502 · 503 |
 | `POST /reportes/{reporte_id}/decisiones` (`decision_solicitud.v1`) | JWT validador o administrador | 201 `decision_registrada.v1` | 401 `token_invalido\|decision_sin_identidad` · 403 `decision_no_autorizada\|decision_autoevaluacion` · 404 `reporte_no_encontrado` · 409 `decision_estado_invalido\|score_desactualizado` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|decision_solicitud_invalida` · 502 · 503 |
+| `GET /reportes/{reporte_id}/ficha-integrada` | JWT validador o administrador (rol de `perfiles` leído con el JWT) | 200 `ficha_integrada.v1`, `Cache-Control: no-store` (`estado: sin_placa` sin consultar fuentes si el objetivo no tiene placa legible) | 401 `token_invalido` · 403 `no_autorizado` (ciudadanía y sesiones anónimas) · 404 `reporte_no_encontrado` · 422 · 502 `base_datos_no_disponible\|respuesta_invalida` · 503 (ver «Ficha integrada») |
 | `GET /verificar/{numero_expediente}` (`^QTP-[0-9]{4}-[0-9]{6}$`) | pública | 200 `verificacion_expediente.v1` | 404 `expediente_no_encontrado` · 422 · 429 `limite_verificacion` + `Retry-After` · 500 `contrato_salida_invalido` · 502 |
 | `GET /integracion/expedientes/{numero_expediente}/integridad` | `Authorization: Bearer qtp_<64 hex>` con scope `integridad:verificar` | 200 `verificacion_expediente.v1` | 401 `api_key_invalida` · 403 `scope_insuficiente` · 404 `expediente_inexistente` · 422 · 500 `contrato_salida_invalido` · 502 |
 | `GET /integracion/expedientes/{numero_expediente}` | api key con `expedientes:leer` | 200 `expediente_integracion.v1` | ver «Espejo REST de integración» |
@@ -104,6 +107,23 @@ curl -s -X POST -H "Authorization: Bearer $KEY" -H "Qtpillo-Validador: Bearer $J
 ```
 
 Sin QTPillo desplegado, SSDD/Dei desarrollan contra el mock Prism descrito en [`packages/contracts/openapi/README.md`](../../packages/contracts/openapi/README.md).
+
+## Ficha integrada
+
+`rutas/ficha.py` → `qtpillo_dominio.casos_uso.ficha_integrada.consultar_ficha_integrada` (DA-96, contrato
+[`ficha_integrada.v1`](../../packages/contracts/schemas/ficha_integrada.v1.json)). El rol se lee de `perfiles` con el JWT
+(`RepositorioPostgrest.rol_perfil`, que no confunde una base caída con un 403) **antes** de leer el expediente: la RLS
+deja al autor ver el vehículo de su propio reporte, así que no basta. Luego `expediente_ficha` lee con el mismo JWT
+`reportes` (ciudad y tipo declarado), la fila `es_objetivo` de `vehiculos_reporte` (placa, lo observado y lo
+registral persistido) y el nombre de la ciudad. La placa nunca llega del cliente. El proveedor es el puerto
+`ProveedorRegistros`; hoy `qtpillo_adaptadores.registros_simulados.RegistrosSimulados` (`QTPILLO_REGISTROS_PROVEEDOR`).
+Cada desenlace deja una fila `consultar_ficha_integrada` en `auditoria_log` (`objeto_tipo = reporte`; `reporte_id`
+solo cuando el reporte se leyó) con `detalle = {proveedor, estado, fuentes: {sistema: estado}}`: nunca la placa ni un
+dato de la ficha. La ficha no se guarda.
+
+```bash
+curl -s -H "Authorization: Bearer $JWT_VALIDADOR" http://127.0.0.1:8000/v1/reportes/<reporte_id>/ficha-integrada
+```
 
 ## Asistente
 
@@ -220,7 +240,7 @@ src/qtpillo_api/
                         · cabeceras.py (CabecerasSeguridad)
   voz/                  normalizacion.py · fonetica.py · piper.py (preparar) · motor.py (MotorVoz: tope, ONNX Runtime, WAV) · cola.py (ColaVoz)
   adaptadores/          postgrest.py · storage.py · postgres.py · recibos.py · firma.py · sellos.py · auditoria.py · traduccion.py · reloj.py · huella.py
-  rutas/                errores.py (problema.v1) · salud · reportes · evidencias · verificacion · integracion · asistente · voz
+  rutas/                errores.py (problema.v1) · salud · reportes · evidencias · ficha · verificacion · integracion · asistente · voz
   herramientas/claves.py
 herramientas/descargar_voz.py  descarga verificada de la voz (voz.manifiesto.json), sin dependencias
 src/evidencias/acceso.py  lógica pura de acceso a evidencias que importan las pruebas del worker (no se mueve)

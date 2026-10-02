@@ -133,7 +133,7 @@ components:
         fuentes:
           anyOf:
           - items:
-              $ref: '#/components/schemas/Fuente'
+              $ref: '#/components/schemas/qtpillo_contratos__asistente_evento_v1__Fuente'
             maxItems: 3
             minItems: 0
             type: array
@@ -373,6 +373,107 @@ components:
       pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
       title: CapturadoEn
       type: string
+    Caracteristicas:
+      additionalProperties: false
+      properties:
+        capacidad_pasajeros:
+          maximum: 120.0
+          minimum: 1.0
+          title: Capacidad Pasajeros
+          type: integer
+        carroceria:
+          $ref: '#/components/schemas/Texto'
+        cilindraje_cc:
+          anyOf:
+          - $ref: '#/components/schemas/CilindrajeCc'
+          - type: 'null'
+        clase:
+          enum:
+          - automovil
+          - camioneta
+          - campero
+          - motocicleta
+          - bus
+          - buseta
+          - microbus
+          - camion
+          - tractocamion
+          - volqueta
+          title: Clase
+          type: string
+        color:
+          $ref: '#/components/schemas/Texto'
+        combustible:
+          enum:
+          - gasolina
+          - diesel
+          - gas_gasolina
+          - electrico
+          - hibrido
+          title: Combustible
+          type: string
+        linea:
+          $ref: '#/components/schemas/Texto'
+        marca:
+          $ref: '#/components/schemas/Texto'
+        modelo:
+          maximum: 2100.0
+          minimum: 1950.0
+          title: Modelo
+          type: integer
+        puertas:
+          anyOf:
+          - $ref: '#/components/schemas/Puertas'
+          - type: 'null'
+        servicio:
+          enum:
+          - particular
+          - publico
+          - oficial
+          - diplomatico
+          title: Servicio
+          type: string
+      required:
+      - marca
+      - linea
+      - modelo
+      - color
+      - clase
+      - servicio
+      - carroceria
+      - combustible
+      - cilindraje_cc
+      - capacidad_pasajeros
+      - puertas
+      title: Caracteristicas
+      type: object
+    Categoria:
+      additionalProperties: false
+      properties:
+        categoria:
+          enum:
+          - A1
+          - A2
+          - B1
+          - B2
+          - B3
+          - C1
+          - C2
+          - C3
+          title: Categoria
+          type: string
+        vigente_hasta:
+          $ref: '#/components/schemas/Fecha'
+      required:
+      - categoria
+      - vigente_hasta
+      title: Categoria
+      type: object
+    CilindrajeCc:
+      maximum: 20000.0
+      minimum: 50.0
+      title: CilindrajeCc
+      type: integer
     Ciudad:
       maxLength: 120
       minLength: 1
@@ -540,6 +641,52 @@ components:
       pattern: ^[A-H][.][0-9]{2}$
       title: CodigoInfraccion
       type: string
+    Comparendo:
+      additionalProperties: false
+      properties:
+        ciudad:
+          $ref: '#/components/schemas/Texto'
+        codigo:
+          pattern: ^[A-H]\.[0-9]{2}$
+          title: Codigo
+          type: string
+        descripcion:
+          maxLength: 200
+          minLength: 1
+          title: Descripcion
+          type: string
+        estado:
+          enum:
+          - pendiente
+          - pagado
+          - acuerdo_pago
+          - impugnado
+          - cobro_coactivo
+          title: Estado
+          type: string
+        fecha:
+          $ref: '#/components/schemas/Fecha'
+        numero:
+          maxLength: 30
+          minLength: 4
+          pattern: ^[0-9A-Z-]+$
+          title: Numero
+          type: string
+        valor:
+          maximum: 100000000.0
+          minimum: 0.0
+          title: Valor
+          type: integer
+      required:
+      - numero
+      - fecha
+      - codigo
+      - descripcion
+      - ciudad
+      - estado
+      - valor
+      title: Comparendo
+      type: object
     ConfirmadoEn:
       maxLength: 40
       minLength: 1
@@ -594,6 +741,12 @@ components:
       - herramientas
       title: Contexto
       type: object
+    Correo:
+      format: email
+      maxLength: 120
+      minLength: 6
+      title: Correo
+      type: string
     Custodia:
       additionalProperties: false
       properties:
@@ -816,6 +969,29 @@ components:
           - type: 'null'
           title: Plataforma
       title: Dispositivo
+      type: object
+    Documento:
+      additionalProperties: false
+      properties:
+        numero:
+          maxLength: 20
+          minLength: 4
+          pattern: ^[0-9A-Z-]+$
+          title: Numero
+          type: string
+        tipo:
+          enum:
+          - CC
+          - CE
+          - NIT
+          - PA
+          - PPT
+          title: Tipo
+          type: string
+      required:
+      - tipo
+      - numero
+      title: Documento
       type: object
     Enlace:
       additionalProperties: false
@@ -1111,6 +1287,80 @@ components:
       minimum: 0.0
       title: F1
       type: number
+    Fecha:
+      maxLength: 10
+      minLength: 10
+      pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+      title: Fecha
+      type: string
+    FechaONull:
+      anyOf:
+      - $ref: '#/components/schemas/Fecha'
+      - type: 'null'
+      title: FechaONull
+    FichaIntegradaV1:
+      additionalProperties: false
+      properties:
+        consultado_en:
+          maxLength: 40
+          minLength: 20
+          title: Consultado En
+          type: string
+        estado:
+          enum:
+          - consultada
+          - sin_placa
+          title: Estado
+          type: string
+        fuentes:
+          items:
+            $ref: '#/components/schemas/qtpillo_contratos__ficha_integrada_v1__Fuente'
+          maxItems: 4
+          title: Fuentes
+          type: array
+        licencia:
+          anyOf:
+          - $ref: '#/components/schemas/Licencia'
+          - type: 'null'
+        placa:
+          anyOf:
+          - $ref: '#/components/schemas/PlacaFicha'
+          - type: 'null'
+        propietario:
+          anyOf:
+          - $ref: '#/components/schemas/Propietario'
+          - type: 'null'
+        reporte_id:
+          $ref: '#/components/schemas/Uuid'
+        schema_version:
+          const: ficha_integrada.v1
+          title: Schema Version
+          type: string
+        simit:
+          anyOf:
+          - $ref: '#/components/schemas/Simit'
+          - type: 'null'
+        simulado:
+          title: Simulado
+          type: boolean
+        vehiculo:
+          anyOf:
+          - $ref: '#/components/schemas/qtpillo_contratos__ficha_integrada_v1__Vehiculo'
+          - type: 'null'
+      required:
+      - schema_version
+      - reporte_id
+      - estado
+      - simulado
+      - consultado_en
+      - placa
+      - fuentes
+      - vehiculo
+      - propietario
+      - licencia
+      - simit
+      title: FichaIntegradaV1
+      type: object
     FotogramaSecuencia:
       description: 'Un fotograma de la secuencia: identidad, posición temporal y URL firmada corta.'
       properties:
@@ -1205,25 +1455,6 @@ components:
       - f1
       title: FraudeItem
       type: object
-    Fuente:
-      additionalProperties: false
-      properties:
-        id:
-          maxLength: 60
-          minLength: 3
-          pattern: ^[a-z0-9.-]{3,60}$
-          title: Id
-          type: string
-        titulo:
-          maxLength: 80
-          minLength: 1
-          title: Titulo
-          type: string
-      required:
-      - id
-      - titulo
-      title: Fuente
-      type: object
     Guardrails:
       additionalProperties: false
       properties:
@@ -1272,6 +1503,32 @@ components:
       pattern: ^[0-9a-f]{64}$
       title: Huella
       type: string
+    Identificacion:
+      additionalProperties: false
+      properties:
+        numero_chasis:
+          anyOf:
+          - $ref: '#/components/schemas/NumeroChasis'
+          - type: 'null'
+        numero_motor:
+          anyOf:
+          - $ref: '#/components/schemas/NumeroMotor'
+          - type: 'null'
+        numero_serie:
+          anyOf:
+          - $ref: '#/components/schemas/NumeroSerie'
+          - type: 'null'
+        vin:
+          anyOf:
+          - $ref: '#/components/schemas/Vin'
+          - type: 'null'
+      required:
+      - vin
+      - numero_motor
+      - numero_chasis
+      - numero_serie
+      title: Identificacion
+      type: object
     IngestaClipV1:
       additionalProperties: false
       properties:
@@ -1673,6 +1930,62 @@ components:
       - total_p95_ms
       title: Latencia
       type: object
+    Licencia:
+      additionalProperties: false
+      properties:
+        categorias:
+          items:
+            $ref: '#/components/schemas/Categoria'
+          maxItems: 8
+          minItems: 1
+          title: Categorias
+          type: array
+        estado:
+          enum:
+          - vigente
+          - vencida
+          - suspendida
+          - cancelada
+          title: Estado
+          type: string
+        expedida_en:
+          $ref: '#/components/schemas/Fecha'
+        numero:
+          maxLength: 20
+          minLength: 4
+          pattern: ^[0-9A-Z-]+$
+          title: Numero
+          type: string
+        organismo:
+          $ref: '#/components/schemas/Texto'
+      required:
+      - numero
+      - estado
+      - organismo
+      - expedida_en
+      - categorias
+      title: Licencia
+      type: object
+    Limitacione:
+      additionalProperties: false
+      properties:
+        desde:
+          $ref: '#/components/schemas/Fecha'
+        entidad:
+          $ref: '#/components/schemas/Texto'
+        tipo:
+          enum:
+          - prenda
+          - embargo
+          - limitacion_propiedad
+          title: Tipo
+          type: string
+      required:
+      - tipo
+      - entidad
+      - desde
+      title: Limitacione
+      type: object
     ListadoReportesV1:
       additionalProperties: false
       properties:
@@ -1933,6 +2246,36 @@ components:
       - consultar_cifras_publicas
       title: NombreHerramienta
       type: string
+    NumeroCertificado:
+      maxLength: 25
+      minLength: 4
+      pattern: ^[A-Z0-9-]+$
+      title: NumeroCertificado
+      type: string
+    NumeroChasis:
+      maxLength: 25
+      minLength: 4
+      pattern: ^[A-Z0-9-]+$
+      title: NumeroChasis
+      type: string
+    NumeroMotor:
+      maxLength: 25
+      minLength: 4
+      pattern: ^[A-Z0-9-]+$
+      title: NumeroMotor
+      type: string
+    NumeroPoliza:
+      maxLength: 25
+      minLength: 4
+      pattern: ^[A-Z0-9-]+$
+      title: NumeroPoliza
+      type: string
+    NumeroSerie:
+      maxLength: 25
+      minLength: 4
+      pattern: ^[A-Z0-9-]+$
+      title: NumeroSerie
+      type: string
     Objetivo:
       additionalProperties: false
       properties:
@@ -2021,6 +2364,12 @@ components:
       minLength: 6
       pattern: ^[A-Z]{3}([0-9]{2}[0-9A-Z]|[*]{3})$
       title: Placa
+      type: string
+    PlacaFicha:
+      maxLength: 6
+      minLength: 6
+      pattern: ^[A-Z]{3}[0-9]{2}[0-9A-Z]$
+      title: PlacaFicha
       type: string
     PorCodigoItem:
       additionalProperties: false
@@ -2131,6 +2480,51 @@ components:
       - code
       title: ProblemaV1
       type: object
+    Propietario:
+      additionalProperties: false
+      properties:
+        correo:
+          anyOf:
+          - $ref: '#/components/schemas/Correo'
+          - type: 'null'
+        direccion:
+          anyOf:
+          - $ref: '#/components/schemas/TextoONull'
+          - type: 'null'
+        documento:
+          $ref: '#/components/schemas/Documento'
+        municipio:
+          $ref: '#/components/schemas/Texto'
+        nombre:
+          $ref: '#/components/schemas/Texto'
+        propietario_desde:
+          $ref: '#/components/schemas/Fecha'
+        telefono:
+          anyOf:
+          - $ref: '#/components/schemas/Telefono'
+          - type: 'null'
+        tipo_persona:
+          enum:
+          - natural
+          - juridica
+          title: Tipo Persona
+          type: string
+      required:
+      - tipo_persona
+      - nombre
+      - documento
+      - municipio
+      - direccion
+      - telefono
+      - correo
+      - propietario_desde
+      title: Propietario
+      type: object
+    Puertas:
+      maximum: 6.0
+      minimum: 0.0
+      title: Puertas
+      type: integer
     Recall:
       maximum: 1.0
       minimum: 0.0
@@ -2293,6 +2687,41 @@ components:
       - disponible
       title: Recomendacion
       type: object
+    Registro:
+      additionalProperties: false
+      properties:
+        blindado:
+          title: Blindado
+          type: boolean
+        estado:
+          enum:
+          - activo
+          - inactivo
+          - cancelado
+          title: Estado
+          type: string
+        fecha_matricula:
+          $ref: '#/components/schemas/Fecha'
+        importado:
+          title: Importado
+          type: boolean
+        limitaciones:
+          items:
+            $ref: '#/components/schemas/Limitacione'
+          maxItems: 5
+          title: Limitaciones
+          type: array
+        organismo_transito:
+          $ref: '#/components/schemas/Texto'
+      required:
+      - estado
+      - fecha_matricula
+      - organismo_transito
+      - blindado
+      - importado
+      - limitaciones
+      title: Registro
+      type: object
     ReporteCreadoV1:
       additionalProperties: false
       properties:
@@ -2348,6 +2777,46 @@ components:
       minLength: 1
       title: ReporteDuplicadoDe
       type: string
+    Rtm:
+      additionalProperties: false
+      properties:
+        cda:
+          anyOf:
+          - $ref: '#/components/schemas/TextoONull'
+          - type: 'null'
+        estado:
+          enum:
+          - vigente
+          - vencida
+          - no_exigible
+          - sin_registro
+          title: Estado
+          type: string
+        numero_certificado:
+          anyOf:
+          - $ref: '#/components/schemas/NumeroCertificado'
+          - type: 'null'
+        primera_exigible:
+          anyOf:
+          - $ref: '#/components/schemas/FechaONull'
+          - type: 'null'
+        vigente_desde:
+          anyOf:
+          - $ref: '#/components/schemas/FechaONull'
+          - type: 'null'
+        vigente_hasta:
+          anyOf:
+          - $ref: '#/components/schemas/FechaONull'
+          - type: 'null'
+      required:
+      - estado
+      - cda
+      - numero_certificado
+      - vigente_desde
+      - vigente_hasta
+      - primera_exigible
+      title: Rtm
+      type: object
     Salud:
       additionalProperties: false
       properties:
@@ -2405,6 +2874,69 @@ components:
       pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})[|][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
       title: SiguienteCursor
       type: string
+    Simit:
+      additionalProperties: false
+      properties:
+        acuerdos_pago:
+          maximum: 50.0
+          minimum: 0.0
+          title: Acuerdos Pago
+          type: integer
+        comparendos:
+          items:
+            $ref: '#/components/schemas/Comparendo'
+          maxItems: 20
+          title: Comparendos
+          type: array
+        paz_y_salvo:
+          title: Paz Y Salvo
+          type: boolean
+        total_pendiente:
+          maximum: 1000000000.0
+          minimum: 0.0
+          title: Total Pendiente
+          type: integer
+      required:
+      - paz_y_salvo
+      - total_pendiente
+      - acuerdos_pago
+      - comparendos
+      title: Simit
+      type: object
+    Soat:
+      additionalProperties: false
+      properties:
+        aseguradora:
+          anyOf:
+          - $ref: '#/components/schemas/TextoONull'
+          - type: 'null'
+        estado:
+          enum:
+          - vigente
+          - vencido
+          - sin_registro
+          title: Estado
+          type: string
+        numero_poliza:
+          anyOf:
+          - $ref: '#/components/schemas/NumeroPoliza'
+          - type: 'null'
+        vigente_desde:
+          anyOf:
+          - $ref: '#/components/schemas/FechaONull'
+          - type: 'null'
+        vigente_hasta:
+          anyOf:
+          - $ref: '#/components/schemas/FechaONull'
+          - type: 'null'
+      required:
+      - estado
+      - aseguradora
+      - numero_poliza
+      - vigente_desde
+      - vigente_hasta
+      title: Soat
+      type: object
     Sobre:
       additionalProperties: false
       properties:
@@ -2490,6 +3022,22 @@ components:
       minimum: 0.0
       title: TasaDeteccion
       type: number
+    Telefono:
+      maxLength: 20
+      minLength: 7
+      pattern: ^\+?[0-9 ]+$
+      title: Telefono
+      type: string
+    Texto:
+      maxLength: 120
+      minLength: 1
+      title: Texto
+      type: string
+    TextoONull:
+      anyOf:
+      - $ref: '#/components/schemas/Texto'
+      - type: 'null'
+      title: TextoONull
     TotalP50Ms:
       minimum: 0.0
       title: TotalP50Ms
@@ -2575,6 +3123,12 @@ components:
       - expira_en
       title: UrlVideoTemporalV1
       type: object
+    Uuid:
+      maxLength: 36
+      minLength: 36
+      pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      title: Uuid
+      type: string
     VerificacionExpedienteV1:
       additionalProperties: false
       properties:
@@ -2656,6 +3210,12 @@ components:
       - verificado_en
       title: VerificacionExpedienteV1
       type: object
+    Vin:
+      maxLength: 17
+      minLength: 17
+      pattern: ^[A-HJ-NPR-Z0-9]{17}$
+      title: Vin
+      type: string
     VozEstadoV1:
       additionalProperties: false
       properties:
@@ -2756,6 +3316,25 @@ components:
       - nombre
       - argumentos
       title: Llamada
+      type: object
+    qtpillo_contratos__asistente_evento_v1__Fuente:
+      additionalProperties: false
+      properties:
+        id:
+          maxLength: 60
+          minLength: 3
+          pattern: ^[a-z0-9.-]{3,60}$
+          title: Id
+          type: string
+        titulo:
+          maxLength: 80
+          minLength: 1
+          title: Titulo
+          type: string
+      required:
+      - id
+      - titulo
+      title: Fuente
       type: object
     qtpillo_contratos__asistente_evento_v1__Llamada:
       additionalProperties: false
@@ -3173,6 +3752,59 @@ components:
       - tipo
       - placa
       - placa_legible
+      title: Vehiculo
+      type: object
+    qtpillo_contratos__ficha_integrada_v1__Fuente:
+      additionalProperties: false
+      properties:
+        estado:
+          enum:
+          - ok
+          - sin_resultado
+          - no_disponible
+          title: Estado
+          type: string
+        modo:
+          enum:
+          - simulado
+          - real
+          title: Modo
+          type: string
+        sistema:
+          enum:
+          - runt_vehiculos
+          - runt_personas
+          - runt_licencias
+          - simit
+          title: Sistema
+          type: string
+      required:
+      - sistema
+      - modo
+      - estado
+      title: Fuente
+      type: object
+    qtpillo_contratos__ficha_integrada_v1__Vehiculo:
+      additionalProperties: false
+      properties:
+        caracteristicas:
+          $ref: '#/components/schemas/Caracteristicas'
+        identificacion:
+          $ref: '#/components/schemas/Identificacion'
+        registro:
+          $ref: '#/components/schemas/Registro'
+        rtm:
+          $ref: '#/components/schemas/Rtm'
+          description: 'Revisión técnico-mecánica. no_exigible: el vehículo aún no la necesita por su antigüedad;
+            primera_exigible dice desde cuándo.'
+        soat:
+          $ref: '#/components/schemas/Soat'
+      required:
+      - identificacion
+      - caracteristicas
+      - registro
+      - soat
+      - rtm
       title: Vehiculo
       type: object
     qtpillo_contratos__ingesta_clip_v1__Evidencia:
@@ -4987,6 +5619,72 @@ paths:
       security:
       - bearer_jwt: []
       summary: Registra la decision humana, la firma y solicita el sello
+      tags:
+      - reportes
+  /v1/reportes/{reporte_id}/ficha-integrada:
+    get:
+      description: 'Registro del vehiculo, propietario, licencia del propietario y estado de cuenta SIMIT del vehiculo
+        objetivo del expediente (ficha_integrada.v1). La placa sale del expediente; sin placa legible responde estado
+        sin_placa sin consultar ninguna fuente. Con el proveedor simulado, simulado = true y cada fuente declara
+        modo simulado: todos los datos son inventados. Se compone en cada consulta, no se guarda y cada consulta
+        queda en auditoria_log sin datos de la ficha. Cache-Control: no-store.'
+      operationId: obtenerFichaIntegrada
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FichaIntegradaV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: La ficha exige rol de validacion o administracion; la ciudadania y las sesiones anonimas
+            nunca la reciben (no_autorizado).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El reporte no existe o la sesion no lo puede ver (reporte_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: reporte_id no es un uuid (contrato_invalido).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Base de datos no disponible o ficha fuera de contrato (base_datos_no_disponible | respuesta_invalida).
+        '503':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El JWKS del proyecto no respondio (autenticacion_no_disponible); cabecera Retry-After en
+            segundos.
+      security:
+      - bearer_jwt: []
+      summary: Ficha integrada del vehiculo objetivo (RUNT y SIMIT) para validacion y administracion
       tags:
       - reportes
   /v1/reportes/{reporte_id}/originales:

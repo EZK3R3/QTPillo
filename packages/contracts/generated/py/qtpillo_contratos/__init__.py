@@ -43,3 +43,4 @@ from .metricas_concordancia_evaluador_v1 import MetricasConcordanciaEvaluadorV1 
 from .caso_entrenamiento_v1 import CasoEntrenamientoV1 as CasoEntrenamientoV1
 from .manifiesto_entrenamiento_v1 import ManifiestoEntrenamientoV1 as ManifiestoEntrenamientoV1
 from .oauth_transaccion_v1 import OauthTransaccionV1 as OauthTransaccionV1
+from .ficha_integrada_v1 import FichaIntegradaV1 as FichaIntegradaV1

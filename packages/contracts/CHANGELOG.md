@@ -13,6 +13,10 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 - `mapa_territorial.v1` y `detalle_territorial.v1`: `k_minimo` pasa a admitir 1..100; las funciones aplican k = 1, cifras exactas (DA-97). Ampliación compatible de v1: la forma `{n, suprimido}` y las reglas de supresión para cualquier k no cambian.
 
+- `ficha_integrada.v1` (DA-96): ficha RUNT y SIMIT del vehículo objetivo para el personal, salida de
+  `GET /v1/reportes/{reporte_id}/ficha-integrada` (`obtenerFichaIntegrada`). Modelo Pydantic publicado (`PUBLICADOS_PY`)
+  42) y operación en `openapi/qtpillo-api.yaml`; la placa se define en `$defs/placa_ficha` para que su componente
+  (`PlacaFicha`) no choque con el `Placa` de `expediente_integracion.v1`, que `qtpillo-integracion.yaml` conserva.
 - `ingesta_clip.v1`: campo opcional `excluir_fotos_entrenamiento` (booleano; ausente = fotos y fotogramas incluidos), ampliacion compatible de v1 con el precedente de `ingesta_reporte.v1`; la API lo pasa a `crear_reporte_clip()` como `p_excluir_fotos_entrenamiento` solo cuando es true (DA-94, lote 143). Pydantic, TS y `qtpillo-api.yaml` regenerados.
 - Diez contratos del change `reto1-expediente-validador` (DA-89 a DA-95), con pareja de ejemplos `.valido`/`.invalido`
   (el inválido falla por dos motivos o más), lint `pg_jsonschema` limpio y semánticas 2020-12 y draft-7 iguales. Tipos TS

@@ -12,9 +12,9 @@ solo cuando hace falta, abriendo el apartado que corresponde.
 `qtpillo.backoffice.vista-expediente` = `{ esquema: 1, modo }` (lectura con fallo cerrado: otra forma deja la vista
 por defecto y se borra; sin almacenamiento la vista cambia igual y no se recuerda).
 
-- **Simplificada** (por defecto): cabecera, chips de alertas, evidencia y panel de afirmaciones, los siete apartados
+- **Simplificada** (por defecto): cabecera, chips de alertas, evidencia y panel de afirmaciones, los ocho apartados
   plegados con su línea de resumen y la barra de decisión.
-- **Detallada**: los siete apartados abiertos, «el caso en diez segundos» (`qx-resumen-caso`) y, en la cabecera, la
+- **Detallada**: los ocho apartados abiertos, «el caso en diez segundos» (`qx-resumen-caso`) y, en la cabecera, la
   versión del análisis y el autor («ciudadano»).
 
 Cambiar de vista (`control-vista` o la tecla `v`) fija el estado de los apartados, lo guarda y lo anuncia
@@ -46,6 +46,7 @@ Cambiar de vista (`control-vista` o la tecla `v`) fija el estado de los apartado
    | 5 | `analisis` | `#exp-analisis` | `qx-trazabilidad-analisis` y `qx-chain-timeline` (`#exp-cadena`) |
    | 6 | `decisiones` | `#exp-decisiones` | decisiones registradas con su firma verificada |
    | 7 | `retroalimentacion` | `#exp-retro` | retroalimentación del equipo (sin registros todavía) |
+   | 8 | `registros` | `#exp-registros` | `qx-registros-integrados`: la ficha integrada completa del vehículo objetivo (RUNT y SIMIT, DA-96) |
 
    El contenido de un apartado se crea la primera vez que se abre y se conserva oculto al plegarlo (sin `@defer`: abre
    al instante y la impresión lo pinta en el acto; la ruta entera sigue siendo diferida). `btn-alternar-grupos` o `e`
@@ -65,12 +66,47 @@ visión —cada uno con su cotejo frente a la ficha registral en la descripción
 comparación registral en una línea —lo que difiere, «Coincide con el registro» o «Sin cotejo registral», con la ficha
 simulada dicha como tal—), `evaluacion` (`qx-medidor-score` con los
 umbrales del score card), `hechos` (hechos clave de NeuroCNT), `cadena` (integridad, cotejo de los archivos y firmas
-comprobadas; `afirmacion-cadena` con `data-integra`) y, si aplica, `picoplaca` en una línea. Sin dato la tarjeta no
+comprobadas; `afirmacion-cadena` con `data-integra`), después las dos tarjetas de registros (`qx-tarjeta-registro`, ver
+abajo) y, si aplica, `picoplaca` en una línea. Sin dato la tarjeta no
 desaparece: «Sin propuesta» y por qué. «Detalle» abre su apartado. Cada afirmación que el equipo puede confirmar o
 corregir lleva su `objetivo` con la forma de `retroalimentacion_solicitud.v1` (infracción → `clasificacion`; tipo,
 placa, color y marca → `vehiculo`, o el tipo declarado → `reporte` con `objetivo_id` null y clave `declarado`; hecho →
 `hecho`; evaluación → `score`) y su `sistema`, que solo precarga el editor; la cadena, la confirmación humana, la línea
 de registro y el pico y placa no llevan objetivo.
+
+## Registros RUNT y SIMIT (DA-96)
+
+`FichaIntegradaService` (`../servicios/ficha-integrada.service.ts`, lo provee `qx-expediente`) pide
+`GET /v1/reportes/{reporte_id}/ficha-integrada` a la API con el JWT del personal (`ApiCustodiaCliente`) al abrir el
+expediente, sin esperar por ella: una consulta por reporte mientras la pantalla vive (memoria por `reporte_id`; nada
+en el dispositivo; una recarga no repite la consulta, solo «Reintentar»). La respuesta se valida contra
+`ficha_integrada.v1` y su `reporte_id` contra el pedido (fallo cerrado `FICHA-CONTRATO`). Estados: `cargando`, `lista`,
+`sin_placa`, `no_configurada` (sin `PUBLIC_API_URL`; no sale ninguna petición) y `error` con `FICHA-RED`,
+`FICHA-SESION`, `FICHA-ACCESO`, `FICHA-SIN-REPORTE`, `FICHA-LIMITE`, `FICHA-SERVIDOR` o `FICHA-DESC`.
+
+`ficha-integrada.logica.ts` deriva, sin red:
+
+- `tarjetasRegistro(estado, contexto)`: «Registro RUNT» (registro con marca, línea y modelo; SOAT; RTM, también «No
+  exigible hasta …»; limitaciones en una línea) y «Propietario y SIMIT» (nombre y documento; licencia con estado y
+  categorías; comparendos pendientes y total de la fuente en pesos; reincidencia). Tono de borde = la línea más grave y
+  el texto lo dice; distintivo «Simulado» cuando la responde el proveedor simulado; sin «Opinar».
+- `reincidencia(simit, codigo, recibidoEn)`: comparendos con el mismo código que la infracción del expediente
+  (`codigoInfraccionExpediente`: la confirmada o la propuesta preferida) fechados en los 12 meses anteriores al día
+  de recepción en Bogotá, ambos extremos incluidos; los posteriores al hecho no cuentan.
+- `resumenRegistros(estado)`: la línea del apartado plegado; `filas*`: los bloques del detalle.
+
+`qx-registros-integrados` (apartado 8) pinta la ficha completa: vehículo (identificación, características, registro y
+limitaciones), SOAT y RTM, propietario con todos sus datos, licencia con sus categorías, SIMIT con la tabla de
+comparendos (la reincidencia marcada con texto) y las fuentes con su modo, su resultado y la hora de la consulta; con
+el proveedor simulado, el aviso fijo de datos simulados. Tablas con `caption` y `scope`, dentro de una región
+desplazable con nombre y foco.
+
+`data-testid`: `tarjeta-registro` (`data-tipo` `runt` | `propietario`, `data-estado`, `data-tono`), `registro-linea`
+(`data-clave`), `distintivo-simulado`, `registro-cargando`, `registro-mensaje`, `btn-ver-detalle-runt`,
+`btn-ver-detalle-propietario`, `btn-reintentar-registros`; en el apartado `registros-detalle`, `aviso-registros-simulados`,
+`registros-consulta`, `registros-bloque-{vehiculo,soat-rtm,propietario,licencia,simit,fuentes}`, `tabla-categorias`,
+`tabla-comparendos`, `fila-comparendo` (`data-reincide`), `tabla-fuentes`, `registros-reincidencia`, `registros-sin-placa`,
+`registros-sin-api`, `registros-error` y `btn-reintentar-registros-detalle`.
 
 ## Retroalimentación del equipo (DA-89)
 
@@ -104,7 +140,9 @@ un apartado (`grupoDeDestino`), «Ver en …» lo abre y le da el foco.
 | `modelo.ts` | Modelos de vista de las secciones (`ContextoHecho`, `TrazaAnalisis`, `HechoVisual`, `InfraccionCatalogo`, `DatosPicoPlaca`, `ClaveFirmaVista`, `Lectura<T>` = datos + `disponible`) |
 | `lectura.ts` | Lectores tolerantes de los JSONB (`metadatos_captura.v1`, `exif_saneado` sin coordenadas, `contexto_reporte`, capacidades omitidas, hechos con regiones) y la distancia haversine |
 | `vista-expediente.service.ts` | Vista Simplificada o Detallada con su preferencia en `localStorage` (`leerPreferenciaVista`, fallo cerrado) |
-| `grupos.logica.ts` | Los siete apartados (`GRUPOS`: id, título, ancla, atajo y columna), su estado por vista, «expandir/contraer todo», atajos 1–7, el apartado de cada alerta y la línea de resumen de cada uno |
+| `grupos.logica.ts` | Los ocho apartados (`GRUPOS`: id, título, ancla, atajo y columna), su estado por vista, «expandir/contraer todo», atajos 1–8, el apartado de cada alerta y la línea de resumen de cada uno |
+| `ficha-integrada.logica.ts` | Ficha integrada (DA-96): ruta, estados y errores `FICHA-*`, formatos es-CO (pesos, días, documento), las dos tarjetas de registros, la reincidencia, el resumen y los bloques del apartado 8 |
+| `tarjeta-registro.component.ts`, `registros-integrados.component.ts` | Tarjeta «Registro RUNT» / «Propietario y SIMIT» (el lenguaje de la tarjeta de afirmaciones, en `tarjeta-registro.component.css`) y el apartado «Registros RUNT y SIMIT» |
 | `afirmaciones.logica.ts` | Tarjetas del panel con sus objetivos y valores del sistema, el color y la marca observados, el cotejo de tipos del expediente (`comparacionDeTipos`) y el pico y placa en una línea |
 | `retroalimentacion.logica.ts` | Veredictos por campo, borrador y valor corregido, solicitud `retroalimentacion_solicitud.v1`, opinión vigente propia, presentación sin ids y errores `RET-*` |
 | `retroalimentacion.estado.ts` | Estado de la retroalimentación del expediente (lista, habilitada, guardado por objetivo, código sugerido) |
@@ -129,7 +167,7 @@ un apartado (`grupoDeDestino`), «Ver en …» lo abre y le da el foco.
 ## Atajos del expediente
 
 `a`, `r`, `d`, `u` preparan la acción; `b` vuelve a la bandeja; `g` abre la guía de estados y eventos; `v` alterna la
-vista; `e` expande o contrae todos los apartados; `1`–`7` abren o pliegan su apartado y le dan el foco; `?` abre la
+vista; `e` expande o contrae todos los apartados; `1`–`8` abren o pliegan su apartado y le dan el foco; `?` abre la
 ayuda. Se ignoran con modificadores, en campos editables y con un diálogo abierto (`esTeclaDeAtajo`).
 
 ## `data-testid`

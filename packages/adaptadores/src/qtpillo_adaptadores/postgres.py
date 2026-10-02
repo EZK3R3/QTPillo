@@ -287,6 +287,7 @@ RESULTADOS_DENEGADOS = frozenset(
         "acceso_denegado",
         "token_invalido",
         "decision_no_autorizada",
+        "no_autorizado",
     }
 )
 SQL_INSERT_AUDITORIA = (

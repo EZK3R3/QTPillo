@@ -33,6 +33,7 @@ import { construirCajas, leerPunto } from '../../compartido/ui/evidence-viewer.l
 import { formatearFechaHora, formatearNumero } from '../../compartido/ui/formato-es-co';
 import {
   qxAnalisis,
+  qxBase,
   qxContraer,
   qxDecisiones,
   qxDocumento,
@@ -56,6 +57,7 @@ import { CasosParecidosComponent } from './expediente/casos-parecidos.component'
 import { origenCasosParecidos } from './expediente/casos-parecidos.logica';
 import { ContextoHechoComponent } from './expediente/contexto-hecho.component';
 import { FichaInfraccionComponent } from './expediente/ficha-infraccion.component';
+import { codigoInfraccionExpediente, resumenRegistros, tarjetasRegistro, type ContextoRegistros } from './expediente/ficha-integrada.logica';
 import {
   GRUPOS,
   alternarGrupo,
@@ -76,6 +78,7 @@ import { MetadatosCapturaComponent } from './expediente/metadatos-captura.compon
 import { PanelAfirmacionesComponent } from './expediente/panel-afirmaciones.component';
 import { PicoPlacaExplicadoComponent } from './expediente/pico-placa-explicado.component';
 import { explicarPicoPlaca } from './expediente/picoplaca.logica';
+import { RegistrosIntegradosComponent } from './expediente/registros-integrados.component';
 import { ResumenCasoComponent } from './expediente/resumen-caso.component';
 import { RetroalimentacionEquipoComponent } from './expediente/retroalimentacion-equipo.component';
 import { RetroalimentacionEstado } from './expediente/retroalimentacion.estado';
@@ -92,6 +95,7 @@ import { reglaSinCotejar } from './propuestas.logica';
 import { BandejaService } from './servicios/bandeja.service';
 import { EvidenciaOriginalService, type OriginalAbierto } from './servicios/evidencia-original.service';
 import { ExpedienteService, type EvidenciaDerivada, type ExpedienteCompleto } from './servicios/expediente.service';
+import { FichaIntegradaService } from './servicios/ficha-integrada.service';
 
 type EstadoCarga = 'cargando' | 'listo' | 'no-encontrado' | 'error';
 
@@ -112,26 +116,29 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
   analisis: qxAnalisis,
   decisiones: qxDecisiones,
   retroalimentacion: qxRetroalimentacion,
+  registros: qxBase,
 };
 
 /**
  * Expediente como mesa de decisión (DA-88). Vista Simplificada (por defecto) o Detallada, guardada en el navegador
  * (`VistaExpedienteService`): arriba la cabecera en una línea y, en el primer pliegue, la evidencia junto al panel de
- * afirmaciones (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia y pico y placa) con las
- * alertas como chips; debajo, siete apartados plegables con su resumen (guía, infracción y contexto,
- * vehículo y captura —con la secuencia anonimizada si el reporte trae un clip—, evaluación, análisis y custodia, decisiones, retroalimentación) cuyo contenido se crea al abrirlos por
+ * afirmaciones (infracción, vehículo y placa, evaluación con su medidor, hechos, custodia, los registros RUNT y SIMIT
+ * del vehículo y pico y placa) con las alertas como chips; debajo, ocho apartados plegables con su resumen (guía,
+ * infracción y contexto, vehículo y captura —con la secuencia anonimizada si el reporte trae un clip—, evaluación,
+ * análisis y custodia, decisiones, retroalimentación y registros RUNT y SIMIT) cuyo contenido se crea al abrirlos por
  * primera vez —sin `@defer`: así un apartado abre al instante y la impresión los pinta todos en el acto; la ruta entera
  * sigue siendo diferida—; la Detallada los abre todos y suma «el caso en diez segundos». La decisión queda en la barra fija
  * de abajo (una fila; en móvil, «Decidir» con su hoja). Atajos: `v` alterna la vista, `e` expande o contrae todo y
- * `1`–`7` abren o pliegan un apartado y le dan el foco; al imprimir se abren todos. Cambiar de vista, abrir, plegar o
- * imprimir no lee de nuevo ni escribe nada: al cargar solo se registran los accesos de las redactadas; el mapa forense
+ * `1`–`8` abren o pliegan un apartado y le dan el foco; al imprimir se abren todos. Cambiar de vista, abrir, plegar o
+ * imprimir no lee de nuevo ni escribe nada: al cargar solo se registran los accesos de las redactadas y la ficha
+ * integrada se pide una vez por reporte a la API (`FichaIntegradaService`, DA-96), sin esperar por ella; el mapa forense
  * se pide al abrir su pestaña (N-04) y el original solo lo abre administración con motivo (DA-06). Autor: «ciudadano»,
  * nunca su id. Placas en claro solo aquí (V/A).
  */
 @Component({
   selector: 'qx-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [RetroalimentacionEstado],
+  providers: [RetroalimentacionEstado, FichaIntegradaService],
   imports: [
     CasosParecidosComponent,
     RetroalimentacionEquipoComponent,
@@ -150,6 +157,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
     GuiaEstadoComponent,
     FichaInfraccionComponent,
     PicoPlacaExplicadoComponent,
+    RegistrosIntegradosComponent,
     VehiculoObjetivoComponent,
     MetadatosCapturaComponent,
     ContextoHechoComponent,
@@ -185,7 +193,12 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
         }
         @case ('listo') {
           @if (datos(); as d) {
-            <qx-cabecera-expediente [reporte]="d.reporte" [version]="versionAnalisis()" [modo]="modo()" (modoCambio)="cambiarVista($event)" />
+            <qx-cabecera-expediente [reporte]="d.reporte" [version]="versionAnalisis()" [modo]="modo()" (modoCambio)="cambiarVista($event)">
+              <button qxAccionCabecera type="button" class="alternar-todos" data-testid="btn-alternar-grupos" aria-keyshortcuts="e" [title]="(todosAbiertos() ? 'Contraer' : 'Expandir') + ' todos los apartados (e)'" (click)="alternarTodos()">
+                <ng-icon [svg]="todosAbiertos() ? iconoContraer : iconoExpandir" size="16" strokeWidth="1.5" aria-hidden="true" />
+                <span class="qx-visually-hidden">{{ todosAbiertos() ? 'Contraer todos los apartados' : 'Expandir todos los apartados' }}</span>
+              </button>
+            </qx-cabecera-expediente>
 
             <div class="mesa" [class.con-alertas]="chips().length > 0" data-testid="mesa-decision">
               @if (chips().length) {
@@ -211,7 +224,7 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
               </section>
               <section class="propuesta" aria-labelledby="exp-propuesta">
                 <h2 id="exp-propuesta" class="qx-visually-hidden" tabindex="-1">Lo que afirma el sistema</h2>
-                <qx-panel-afirmaciones [tarjetas]="tarjetas()" (verDetalle)="abrirGrupo($event)" />
+                <qx-panel-afirmaciones [tarjetas]="tarjetas()" [registros]="tarjetasRegistros()" (verDetalle)="abrirGrupo($event)" (reintentarRegistros)="reintentarRegistros()" />
               </section>
             </div>
 
@@ -371,11 +384,12 @@ const ICONO_GRUPO: Readonly<Record<IdGrupo, string>> = {
                   </ng-template>
                 </qx-plegable>
 
-                <button type="button" class="alternar-todos" data-testid="btn-alternar-grupos" aria-keyshortcuts="e" (click)="alternarTodos()">
-                  <ng-icon [svg]="todosAbiertos() ? iconoContraer : iconoExpandir" size="16" strokeWidth="1.5" aria-hidden="true" />
-                  {{ todosAbiertos() ? 'Contraer todos los apartados' : 'Expandir todos los apartados' }}
-                  <kbd aria-hidden="true">e</kbd>
-                </button>
+                <qx-plegable clave="registros" testid="grupo-expediente" prefijo="grupo" [titulo]="g.registros.titulo" [ancla]="g.registros.ancla" [atajo]="g.registros.atajo" [icono]="iconoGrupo.registros" [resumen]="resumenes()?.registros ?? ''" [abierto]="grupos().registros" (abiertoChange)="ponerGrupo('registros', $event)">
+                  <ng-template qxContenidoPlegable>
+                    <qx-registros-integrados [estado]="ficha.estado()" [contexto]="contextoRegistros()" (reintentar)="reintentarRegistros()" />
+                  </ng-template>
+                </qx-plegable>
+
               </div>
             </div>
 
@@ -396,6 +410,8 @@ export class ExpedienteComponent {
   private readonly servicio = inject(ExpedienteService);
   /** Retroalimentación del equipo de ESTE expediente (lectura al abrir; escritura solo con «Guardar»). */
   protected readonly retro = inject(RetroalimentacionEstado);
+  /** Ficha integrada (RUNT y SIMIT) del vehículo objetivo de ESTE expediente: una consulta por reporte (DA-96). */
+  protected readonly ficha = inject(FichaIntegradaService);
   private readonly originalServicio = inject(EvidenciaOriginalService);
   private readonly sesion = inject(SesionService);
   private readonly bandeja = inject(BandejaService);
@@ -492,7 +508,9 @@ export class ExpedienteComponent {
   });
   protected readonly resumenes = computed(() => {
     const d = this.datos();
-    return d ? { ...resumenesGrupos(d), retroalimentacion: resumenRetro(this.retro.items(), this.retro.disponible) } : null;
+    return d
+      ? { ...resumenesGrupos(d), retroalimentacion: resumenRetro(this.retro.items(), this.retro.disponible), registros: resumenRegistros(this.ficha.estado()) }
+      : null;
   });
   protected readonly principal = computed(() => evidenciaPrincipal(this.datos()?.originales ?? []));
   /** Origen con el que se buscan los casos parecidos (el de la corrida vigente; DA-67). */
@@ -540,6 +558,13 @@ export class ExpedienteComponent {
     const d = this.datos();
     return d ? tarjetasAfirmacion(d, this.firmas(), this.picoPlaca()) : [];
   });
+  /** Lo que los registros necesitan del expediente: el código de su infracción (reincidencia) y la recepción. */
+  protected readonly contextoRegistros = computed<ContextoRegistros>(() => {
+    const d = this.datos();
+    return { codigoInfraccion: d ? codigoInfraccionExpediente(d.propuestas) : null, recibidoEn: d?.reporte.recibidoEn ?? null };
+  });
+  /** Tarjetas «Registro RUNT» y «Propietario y SIMIT» del panel, en cualquier estado de la consulta. */
+  protected readonly tarjetasRegistros = computed(() => tarjetasRegistro(this.ficha.estado(), this.contextoRegistros()));
   protected readonly contexto = computed<ContextoDecision>(() => {
     const r = this.datos()?.reporte;
     return {
@@ -727,6 +752,11 @@ export class ExpedienteComponent {
     void this.cargar(this.id(), true);
   }
 
+  /** «Reintentar» de los registros: vuelve a consultar la ficha del reporte abierto (no recarga el expediente). */
+  protected reintentarRegistros(): void {
+    void this.ficha.reintentar();
+  }
+
   protected volverABandeja(): void {
     this.bandeja.seleccionId.set(null);
     void this.router.navigateByUrl('/backoffice');
@@ -878,6 +908,7 @@ export class ExpedienteComponent {
       void this.verificarFirmas(datos);
       if (!silencioso || anterior?.reporte.id !== datos.reporte.id) {
         void this.retro.cargar(datos.reporte.id, datos.reporte.esPropio === true);
+        void this.ficha.cargar(datos.reporte.id);
         this.cerrarOriginal();
         this.liberarUrls();
         this.evidenciaVisor.set(this.determinanteId() ?? datos.originales[0]?.id ?? null);

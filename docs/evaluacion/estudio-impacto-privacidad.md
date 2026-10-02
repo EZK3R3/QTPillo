@@ -3,8 +3,8 @@
 | campo | valor |
 |---|---|
 | Documento | Estudio de impacto de privacidad (EIP) del piloto QTPillo |
-| Versión | 1.3 |
-| Fecha | 2026-10-01 |
+| Versión | 1.4 |
+| Fecha | 2026-10-02 |
 | Estado | Borrador para aprobación del responsable del tratamiento |
 | Marco | Circular Externa SIC 002 de 2024 (instrucciones I a X, en especial la IV); Ley 1581 de 2012; Decreto 1377 de 2013, compilado en el Decreto 1074 de 2015; Circular Externa SIC 005 de 2017 y Título V de la Circular Única (versión del 29-09-2022) |
 | Responsable del tratamiento | Organismo de tránsito del piloto, con domicilio en Medellín, Antioquia, Colombia, y canales `@qtpillo.com` (política 1.2). Su razón social, NIT, dirección y teléfono, la recepción de los buzones `@qtpillo.com` (el dominio no tiene MX) y la evaluación del RNBD quedan pendientes antes de recibir reportes de ciudadanos reales ([HANDOVER](../HANDOVER.md) §4) |
@@ -199,6 +199,7 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 | R30 | Nivel reducido sobre reportes que aceptaron un aviso `2026-09-v3` o anterior, que no declaraba la finalidad de entrenamiento | Ciudadano | alta | bajo | medio | Sin fotos, placa ni texto libre; seudónimo; solo datos estructurados del reporte, de las salidas y de las decisiones | medio |
 | R31 | Reidentificación desde el dataset: el seudónimo es estable, el caso trae comuna, barrio, contexto y, en el nivel completo, la placa y la foto difuminada; quien tenga la base y la sal une el caso con el reporte | Ciudadano, terceros | baja | medio | medio | Sal fuera de la base; funciones de exportación solo del worker; token de objetos limitado al bucket como requisito de encendido (hoy con alcance de cuenta, A33); sin coordenadas, hora exacta, descripción ni comentarios; la tabla de exportados solo para el worker | medio (bajo cuando se cierre A33) |
 | R32 | Inferencia por cifras pequeñas y por fechas: en `casos_parecidos`, `otros` suma los grupos de menos de k casos y puede valer de 1 a k − 1, y comparar respuestas sucesivas del mismo nivel puede revelar la decisión de un caso concreto; en el dataset, cada manifiesto lleva la fecha y la hora de su corrida, así que la primera aparición de un caso ubica su decisión o su retroalimentación con un margen de un día | Ciudadano, personal | baja | bajo | bajo | `casos_parecidos` solo para validación, administración y el worker, audiencias que ya leen cada expediente; k ≥ 5 por grupo publicado y supresión del nivel sin k casos; sin ids, fechas ni textos en la salida; manifiestos solo en el bucket privado, con seudónimos y sin datos del caso | bajo |
+| R33 | Datos del propietario y su historial de comparendos a la vista del personal en la ficha integrada del expediente (DA-96) cuando se conecte a RUNT y SIMIT reales: consulta sin necesidad del caso, copia o captura de pantalla, y exposición de un tercero que no siempre es quien conducía. Hoy el proveedor es simulado y todos los datos son inventados | Terceros (propietario) | baja (media con proveedor real) | alto | medio | Solo validación y administración; la placa sale del vehículo objetivo del expediente, sin búsquedas libres; cada consulta en `auditoria_log` sin datos de la ficha; respuesta `no-store` y nada se guarda; la ciudadanía nunca la recibe; distintivo «Simulado» y `simulado = true` en el contrato | bajo con el proveedor simulado; medio con uno real hasta cerrar A35 |
 
 ## 6. Medidas
 
@@ -280,6 +281,7 @@ Los riesgos altos deben quedar en nivel medio o bajo antes de recibir reportes d
 | A32 | Fijar el plazo del ciclo de vida del bucket, el de las filas de `casos_entrenamiento_exportados` después del retiro total y una comprobación periódica de que los retiros se aplicaron | R29, R31 | media | no |
 | A33 | Recrear el token de objetos del worker limitado al bucket del dataset (el emitido tiene alcance de cuenta) y comprobarlo con un 403 en un bucket ajeno antes de encender la exportación | R29, R31 | alta | sí |
 | A34 | Valorar publicar `otros` de `casos_parecidos` solo cuando valga 0 o al menos k, y fechar los manifiestos por día sin hora | R32 | baja | no |
+| A35 | Antes de conectar la ficha integrada a RUNT y SIMIT reales: base jurídica de la consulta del propietario por la autoridad (verificar en docs la notificación al propietario de la Ley 1843 de 2017), convenio o encargo con cada fuente, aviso y política actualizados, qué datos de contacto se muestran y revisión periódica de las consultas auditadas | R33 | alta | sí |
 
 ## 9. Diferencias entre el sistema, la norma y los textos publicados
 
@@ -316,6 +318,7 @@ El tratamiento es idóneo y razonable para la finalidad de recibir reportes ciud
 | Actualizó (relato del ciudadano en la evaluación) | CA-relato-ciudadano-evaluador-neurocnt: aviso `2026-09-v3`, política 1.1, contrato v2, identidad prompt v2 y defensas (R22) | 2026-09-28 |
 | Actualizó (acceso con correo y contraseña) | reto1-acceso-correo-contrasena: política 1.2 (también la lectura en voz), términos 1.1, declaración de accesibilidad 1.2, Resend como encargado, auditoría de cookies, riesgos R24 a R27 (la toma previa de cuenta, neutralizada al guardar la contraseña elegida y comprobada con correo real), y el responsable y los canales publicados sin marca de demostración (R15, A28) | 2026-09-29 |
 | Actualizó (finalidad de entrenamiento y exclusión de las fotos) | reto1-expediente-validador: finalidad 12, aviso `2026-10-v4`, política 1.3, Cloudflare R2 como encargado, retroalimentación del equipo, dataset en dos niveles, exclusión al reportar y desde «Mis reportes», riesgos R28 a R31 y acciones A29 a A32 | 2026-10-01 |
+| Actualizó (ficha integrada del vehículo) | reto1-ficha-integrada: ficha RUNT/SIMIT del vehículo objetivo para el personal con proveedor simulado (DA-96), sin persistencia y auditada; riesgo R33 y acción A35 para la conexión real | 2026-10-02 |
 | Revisó (protección de datos) | [pendiente] | — |
 | Aprobó (responsable del tratamiento) | [pendiente] | — |
 

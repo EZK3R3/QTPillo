@@ -13768,6 +13768,840 @@ _TEXTOS = {
   "title": "oauth_transaccion.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.ficha_integrada_v1.FichaIntegradaV1': r"""{
+  "$defs": {
+    "fecha": {
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "fecha_o_null": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/fecha"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "fuente": {
+      "additionalProperties": false,
+      "description": "Sistema consultado y resultado. sin_resultado: la fuente respondió que no tiene registro; no_disponible: la fuente no respondió y su sección va en null.",
+      "properties": {
+        "estado": {
+          "enum": [
+            "ok",
+            "sin_resultado",
+            "no_disponible"
+          ],
+          "type": "string"
+        },
+        "modo": {
+          "enum": [
+            "simulado",
+            "real"
+          ],
+          "type": "string"
+        },
+        "sistema": {
+          "enum": [
+            "runt_vehiculos",
+            "runt_personas",
+            "runt_licencias",
+            "simit"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "sistema",
+        "modo",
+        "estado"
+      ],
+      "type": "object"
+    },
+    "licencia": {
+      "additionalProperties": false,
+      "description": "Licencia de conducción del propietario (persona natural). No identifica a quien conducía en la captura.",
+      "properties": {
+        "categorias": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "categoria": {
+                "enum": [
+                  "A1",
+                  "A2",
+                  "B1",
+                  "B2",
+                  "B3",
+                  "C1",
+                  "C2",
+                  "C3"
+                ],
+                "type": "string"
+              },
+              "vigente_hasta": {
+                "$ref": "#/$defs/fecha"
+              }
+            },
+            "required": [
+              "categoria",
+              "vigente_hasta"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "estado": {
+          "enum": [
+            "vigente",
+            "vencida",
+            "suspendida",
+            "cancelada"
+          ],
+          "type": "string"
+        },
+        "expedida_en": {
+          "$ref": "#/$defs/fecha"
+        },
+        "numero": {
+          "maxLength": 20,
+          "minLength": 4,
+          "pattern": "^[0-9A-Z-]+$",
+          "type": "string"
+        },
+        "organismo": {
+          "$ref": "#/$defs/texto"
+        }
+      },
+      "required": [
+        "numero",
+        "estado",
+        "organismo",
+        "expedida_en",
+        "categorias"
+      ],
+      "type": "object"
+    },
+    "placa_ficha": {
+      "maxLength": 6,
+      "minLength": 6,
+      "pattern": "^[A-Z]{3}[0-9]{2}[0-9A-Z]$",
+      "type": "string"
+    },
+    "propietario": {
+      "additionalProperties": false,
+      "properties": {
+        "correo": {
+          "anyOf": [
+            {
+              "format": "email",
+              "maxLength": 120,
+              "minLength": 6,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "direccion": {
+          "$ref": "#/$defs/texto_o_null"
+        },
+        "documento": {
+          "additionalProperties": false,
+          "properties": {
+            "numero": {
+              "maxLength": 20,
+              "minLength": 4,
+              "pattern": "^[0-9A-Z-]+$",
+              "type": "string"
+            },
+            "tipo": {
+              "enum": [
+                "CC",
+                "CE",
+                "NIT",
+                "PA",
+                "PPT"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "tipo",
+            "numero"
+          ],
+          "type": "object"
+        },
+        "municipio": {
+          "$ref": "#/$defs/texto"
+        },
+        "nombre": {
+          "$ref": "#/$defs/texto"
+        },
+        "propietario_desde": {
+          "$ref": "#/$defs/fecha"
+        },
+        "telefono": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "minLength": 7,
+              "pattern": "^\\+?[0-9 ]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tipo_persona": {
+          "enum": [
+            "natural",
+            "juridica"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "tipo_persona",
+        "nombre",
+        "documento",
+        "municipio",
+        "direccion",
+        "telefono",
+        "correo",
+        "propietario_desde"
+      ],
+      "type": "object"
+    },
+    "simit": {
+      "additionalProperties": false,
+      "description": "Estado de cuenta de comparendos del propietario. valor y total_pendiente en pesos colombianos tal como los informa la fuente: QTPillo no calcula multas.",
+      "properties": {
+        "acuerdos_pago": {
+          "maximum": 50,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "comparendos": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "ciudad": {
+                "$ref": "#/$defs/texto"
+              },
+              "codigo": {
+                "pattern": "^[A-H]\\.[0-9]{2}$",
+                "type": "string"
+              },
+              "descripcion": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "estado": {
+                "enum": [
+                  "pendiente",
+                  "pagado",
+                  "acuerdo_pago",
+                  "impugnado",
+                  "cobro_coactivo"
+                ],
+                "type": "string"
+              },
+              "fecha": {
+                "$ref": "#/$defs/fecha"
+              },
+              "numero": {
+                "maxLength": 30,
+                "minLength": 4,
+                "pattern": "^[0-9A-Z-]+$",
+                "type": "string"
+              },
+              "valor": {
+                "maximum": 100000000,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "numero",
+              "fecha",
+              "codigo",
+              "descripcion",
+              "ciudad",
+              "estado",
+              "valor"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "paz_y_salvo": {
+          "type": "boolean"
+        },
+        "total_pendiente": {
+          "maximum": 1000000000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paz_y_salvo",
+        "total_pendiente",
+        "acuerdos_pago",
+        "comparendos"
+      ],
+      "type": "object"
+    },
+    "texto": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+    },
+    "texto_o_null": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/texto"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "uuid": {
+      "maxLength": 36,
+      "minLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "vehiculo": {
+      "additionalProperties": false,
+      "properties": {
+        "caracteristicas": {
+          "additionalProperties": false,
+          "properties": {
+            "capacidad_pasajeros": {
+              "maximum": 120,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "carroceria": {
+              "$ref": "#/$defs/texto"
+            },
+            "cilindraje_cc": {
+              "anyOf": [
+                {
+                  "maximum": 20000,
+                  "minimum": 50,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "clase": {
+              "enum": [
+                "automovil",
+                "camioneta",
+                "campero",
+                "motocicleta",
+                "bus",
+                "buseta",
+                "microbus",
+                "camion",
+                "tractocamion",
+                "volqueta"
+              ],
+              "type": "string"
+            },
+            "color": {
+              "$ref": "#/$defs/texto"
+            },
+            "combustible": {
+              "enum": [
+                "gasolina",
+                "diesel",
+                "gas_gasolina",
+                "electrico",
+                "hibrido"
+              ],
+              "type": "string"
+            },
+            "linea": {
+              "$ref": "#/$defs/texto"
+            },
+            "marca": {
+              "$ref": "#/$defs/texto"
+            },
+            "modelo": {
+              "maximum": 2100,
+              "minimum": 1950,
+              "type": "integer"
+            },
+            "puertas": {
+              "anyOf": [
+                {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "servicio": {
+              "enum": [
+                "particular",
+                "publico",
+                "oficial",
+                "diplomatico"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "marca",
+            "linea",
+            "modelo",
+            "color",
+            "clase",
+            "servicio",
+            "carroceria",
+            "combustible",
+            "cilindraje_cc",
+            "capacidad_pasajeros",
+            "puertas"
+          ],
+          "type": "object"
+        },
+        "identificacion": {
+          "additionalProperties": false,
+          "properties": {
+            "numero_chasis": {
+              "anyOf": [
+                {
+                  "maxLength": 25,
+                  "minLength": 4,
+                  "pattern": "^[A-Z0-9-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "numero_motor": {
+              "anyOf": [
+                {
+                  "maxLength": 25,
+                  "minLength": 4,
+                  "pattern": "^[A-Z0-9-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "numero_serie": {
+              "anyOf": [
+                {
+                  "maxLength": 25,
+                  "minLength": 4,
+                  "pattern": "^[A-Z0-9-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vin": {
+              "anyOf": [
+                {
+                  "maxLength": 17,
+                  "minLength": 17,
+                  "pattern": "^[A-HJ-NPR-Z0-9]{17}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "vin",
+            "numero_motor",
+            "numero_chasis",
+            "numero_serie"
+          ],
+          "type": "object"
+        },
+        "registro": {
+          "additionalProperties": false,
+          "properties": {
+            "blindado": {
+              "type": "boolean"
+            },
+            "estado": {
+              "enum": [
+                "activo",
+                "inactivo",
+                "cancelado"
+              ],
+              "type": "string"
+            },
+            "fecha_matricula": {
+              "$ref": "#/$defs/fecha"
+            },
+            "importado": {
+              "type": "boolean"
+            },
+            "limitaciones": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "desde": {
+                    "$ref": "#/$defs/fecha"
+                  },
+                  "entidad": {
+                    "$ref": "#/$defs/texto"
+                  },
+                  "tipo": {
+                    "enum": [
+                      "prenda",
+                      "embargo",
+                      "limitacion_propiedad"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tipo",
+                  "entidad",
+                  "desde"
+                ],
+                "type": "object"
+              },
+              "maxItems": 5,
+              "type": "array"
+            },
+            "organismo_transito": {
+              "$ref": "#/$defs/texto"
+            }
+          },
+          "required": [
+            "estado",
+            "fecha_matricula",
+            "organismo_transito",
+            "blindado",
+            "importado",
+            "limitaciones"
+          ],
+          "type": "object"
+        },
+        "rtm": {
+          "additionalProperties": false,
+          "description": "Revisión técnico-mecánica. no_exigible: el vehículo aún no la necesita por su antigüedad; primera_exigible dice desde cuándo.",
+          "properties": {
+            "cda": {
+              "$ref": "#/$defs/texto_o_null"
+            },
+            "estado": {
+              "enum": [
+                "vigente",
+                "vencida",
+                "no_exigible",
+                "sin_registro"
+              ],
+              "type": "string"
+            },
+            "numero_certificado": {
+              "anyOf": [
+                {
+                  "maxLength": 25,
+                  "minLength": 4,
+                  "pattern": "^[A-Z0-9-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primera_exigible": {
+              "$ref": "#/$defs/fecha_o_null"
+            },
+            "vigente_desde": {
+              "$ref": "#/$defs/fecha_o_null"
+            },
+            "vigente_hasta": {
+              "$ref": "#/$defs/fecha_o_null"
+            }
+          },
+          "required": [
+            "estado",
+            "cda",
+            "numero_certificado",
+            "vigente_desde",
+            "vigente_hasta",
+            "primera_exigible"
+          ],
+          "type": "object"
+        },
+        "soat": {
+          "additionalProperties": false,
+          "properties": {
+            "aseguradora": {
+              "$ref": "#/$defs/texto_o_null"
+            },
+            "estado": {
+              "enum": [
+                "vigente",
+                "vencido",
+                "sin_registro"
+              ],
+              "type": "string"
+            },
+            "numero_poliza": {
+              "anyOf": [
+                {
+                  "maxLength": 25,
+                  "minLength": 4,
+                  "pattern": "^[A-Z0-9-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "vigente_desde": {
+              "$ref": "#/$defs/fecha_o_null"
+            },
+            "vigente_hasta": {
+              "$ref": "#/$defs/fecha_o_null"
+            }
+          },
+          "required": [
+            "estado",
+            "aseguradora",
+            "numero_poliza",
+            "vigente_desde",
+            "vigente_hasta"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "identificacion",
+        "caracteristicas",
+        "registro",
+        "soat",
+        "rtm"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/ficha_integrada.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "properties": {
+          "fuentes": {
+            "minItems": 1
+          },
+          "placa": {
+            "type": "string"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "estado": {
+            "const": "sin_placa"
+          }
+        },
+        "required": [
+          "estado"
+        ]
+      },
+      "then": {
+        "properties": {
+          "fuentes": {
+            "maxItems": 0
+          },
+          "licencia": {
+            "type": "null"
+          },
+          "placa": {
+            "type": "null"
+          },
+          "propietario": {
+            "type": "null"
+          },
+          "simit": {
+            "type": "null"
+          },
+          "vehiculo": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "fuentes": {
+            "items": {
+              "properties": {
+                "modo": {
+                  "const": "real"
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "simulado": {
+            "const": true
+          }
+        },
+        "required": [
+          "simulado"
+        ]
+      },
+      "then": {
+        "properties": {
+          "fuentes": {
+            "items": {
+              "properties": {
+                "modo": {
+                  "const": "simulado"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "description": "Ficha integrada del vehículo objetivo de un expediente para el personal de validación y administración: registro del vehículo (RUNT), propietario, licencia de conducción del propietario y estado de cuenta de comparendos (SIMIT). Salida de GET /v1/reportes/{reporte_id}/ficha-integrada. La placa sale del vehículo objetivo del propio expediente, nunca del cliente; sin placa legible no se consulta ninguna fuente (estado sin_placa). Se compone en cada consulta y no se guarda; cada consulta queda en auditoria_log sin datos de la ficha. simulado = true cuando la responde el proveedor simulado: todos los datos son inventados y cada fuente lo declara con modo simulado. Nunca se entrega a la ciudadanía.",
+  "properties": {
+    "consultado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "estado": {
+      "enum": [
+        "consultada",
+        "sin_placa"
+      ],
+      "type": "string"
+    },
+    "fuentes": {
+      "items": {
+        "$ref": "#/$defs/fuente"
+      },
+      "maxItems": 4,
+      "type": "array"
+    },
+    "licencia": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/licencia"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "placa": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/placa_ficha"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "propietario": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/propietario"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reporte_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "schema_version": {
+      "const": "ficha_integrada.v1",
+      "type": "string"
+    },
+    "simit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/simit"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "simulado": {
+      "type": "boolean"
+    },
+    "vehiculo": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/vehiculo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "reporte_id",
+    "estado",
+    "simulado",
+    "consultado_en",
+    "placa",
+    "fuentes",
+    "vehiculo",
+    "propietario",
+    "licencia",
+    "simit"
+  ],
+  "title": "ficha_integrada.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

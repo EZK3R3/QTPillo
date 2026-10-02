@@ -59,7 +59,7 @@ export const ATAJOS_EXPEDIENTE: GrupoAtajos = {
     { teclas: ['g'], accion: 'Abrir la guía de estados y eventos' },
     { teclas: ['v'], accion: 'Alternar la vista simplificada y la detallada' },
     { teclas: ['e'], accion: 'Expandir o contraer todos los apartados' },
-    { teclas: ['1–7'], accion: 'Abrir o plegar un apartado y llevar el foco a él (1 Guía · 2 Infracción · 3 Vehículo · 4 Evaluación · 5 Análisis · 6 Decisiones · 7 Retroalimentación)' },
+    { teclas: ['1–8'], accion: 'Abrir o plegar un apartado y llevar el foco a él (1 Guía · 2 Infracción · 3 Vehículo · 4 Evaluación · 5 Análisis · 6 Decisiones · 7 Retroalimentación · 8 Registros RUNT y SIMIT)' },
   ],
 };
 

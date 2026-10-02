@@ -23,6 +23,7 @@ servicio) y traducen `ErrorDominio` a `problem+json` o al error de la herramient
 | `casos_uso/evidencias.py` | `url_evidencia` (E3) |
 | `casos_uso/decisiones.py` | `registrar_decision` (E4) |
 | `casos_uso/verificacion.py` | `verificar_expediente` (E5) |
+| `casos_uso/ficha_integrada.py` | `consultar_ficha_integrada` y `armar_ficha` (DA-96): ficha RUNT y SIMIT del vehículo objetivo con los puertos `LectorFicha` y `ProveedorRegistros` |
 | `casos_uso/integracion.py` | `autenticar_cliente`, `verificar_integridad_integracion` (E6); `consultar_expediente`, `listar_reportes`, `estadisticas`, `decidir_integracion`, `enmascarar_placa`, `CATALOGO` (tools MCP y espejo REST) |
 
 ## Casos de uso
@@ -38,6 +39,7 @@ servicio) y traducen `ErrorDominio` a `problem+json` o al error de la herramient
 | `listar_reportes(cliente, filtros, limite=20, cursor=None, *, servicio, auditor, reloj) -> ListadoReportesV1` | scope `expedientes:leer`; `limite` 1..100; filtros validados (`estados` del enum, `ciudad` ≤ 80 sin controles, `codigo_infraccion` `^[A-H][.][0-9]{2}$`, `desde ≤ hasta` con zona); pide `limite + 1` al puerto para emitir `siguiente_cursor` | api key |
 | `estadisticas(cliente, origen, *, servicio, auditor, reloj) -> EstadisticasIntegracionV1` | scope `estadisticas:leer`; `origen` ∈ {real, simulado}; con `simulado`, `metricas` null aunque el puerto devuelva algo | api key |
 | `decidir_integracion(cliente, usuario, numero, solicitud, validador_ref, *, servicio, firmador, calendario, reloj, auditor, huella) -> DecisionIntegracionV1` | scope `expedientes:decidir` **y** `usuario` (JWT de validador verificado por la fachada; `None` o anónimo → `validador_invalido`); `accion` ∈ {aprobar, rechazar}; `validador_ref` `^[A-Za-z0-9._:-]{1,80}$` solo en auditoría; `registrar_decision_mcp`; firma y sello solo con `repetida = false`, resumidos en la única fila de auditoría | api key + JWT del validador |
+| `consultar_ficha_integrada(u, reporte_id, *, lector, proveedor, reloj, auditor) -> FichaIntegradaV1` | sesión anónima o rol de `perfiles` fuera de validación/administración → `no_autorizado` sin leer el expediente; reporte invisible → `reporte_no_encontrado`; placa solo del vehículo objetivo (sin placa legible → `sin_placa`, sin consultar fuentes); proveedor caído → cuatro fuentes `no_disponible`; cada sección validada por separado (fuera de contrato → null y `no_disponible`); auditoría `consultar_ficha_integrada` con `{proveedor, estado, fuentes}`, nunca la placa | JWT del usuario |
 | `autenticar_cliente(api_key, *, servicio) -> ClienteIntegracion` | formato `qtp_<64 hex>` o `api_key_invalida` sin tocar la base; `autenticar_cliente_integracion()` | conexión de servicio |
 | `verificar_integridad_integracion(cliente, numero, *, servicio, auditor)` | exige scope `integridad:verificar` (`scope_insuficiente`); audita `integracion.integridad_consultada` en todo desenlace | api key |
 

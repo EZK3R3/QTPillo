@@ -97,7 +97,7 @@ describe('AyudaAtajosComponent (CA-guia-confianza-visor)', () => {
       'En todas las pantallas',
     ]);
     const teclas = [...raiz.querySelectorAll('kbd')].map((k) => k.textContent);
-    for (const tecla of ['a', 'r', 'd', 'u', 'b', 'g', 'v', 'e', '1–7', '?', '+', '−', '0', '←', '→', '↑', '↓', '[', ']', 'o']) {
+    for (const tecla of ['a', 'r', 'd', 'u', 'b', 'g', 'v', 'e', '1–8', '?', '+', '−', '0', '←', '→', '↑', '↓', '[', ']', 'o']) {
       expect(teclas).toContain(tecla);
     }
 

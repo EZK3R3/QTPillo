@@ -1,0 +1,132 @@
+{
+  "value": {
+    "schema_version": "ficha_integrada.v1",
+    "reporte_id": "6b1f3c2e-8a4d-4f7b-9c1e-2d5a7b9e0f13",
+    "estado": "sin_placa",
+    "simulado": true,
+    "consultado_en": "2026-10-02T19:30:00Z",
+    "placa": "INS297",
+    "fuentes": [
+      {
+        "sistema": "runt_vehiculos",
+        "modo": "real",
+        "estado": "ok"
+      },
+      {
+        "sistema": "runt_personas",
+        "modo": "simulado",
+        "estado": "ok"
+      },
+      {
+        "sistema": "runt_licencias",
+        "modo": "simulado",
+        "estado": "ok"
+      },
+      {
+        "sistema": "simit",
+        "modo": "simulado",
+        "estado": "ok"
+      }
+    ],
+    "vehiculo": {
+      "identificacion": {
+        "vin": "9FBHSRAJBNM104582",
+        "numero_motor": "K4MA690Q104582",
+        "numero_chasis": "9FBHSRAJBNM104582",
+        "numero_serie": "9FBHSRAJBNM104582"
+      },
+      "caracteristicas": {
+        "marca": "RENAULT",
+        "linea": "DUSTER",
+        "modelo": 2022,
+        "color": "GRIS ESTRELLA",
+        "clase": "camioneta",
+        "servicio": "particular",
+        "carroceria": "WAGON",
+        "combustible": "gasolina",
+        "cilindraje_cc": 1598,
+        "capacidad_pasajeros": 5,
+        "puertas": 5
+      },
+      "registro": {
+        "estado": "activo",
+        "fecha_matricula": "2022-03-15",
+        "organismo_transito": "Secretaría de Movilidad de Medellín",
+        "blindado": false,
+        "importado": false,
+        "limitaciones": [
+          {
+            "tipo": "prenda",
+            "entidad": "Banco de demostración S.A.",
+            "desde": "2022-03-10"
+          }
+        ]
+      },
+      "soat": {
+        "estado": "vigente",
+        "aseguradora": "Aseguradora de demostración S.A.",
+        "numero_poliza": "1301845527",
+        "vigente_desde": "2026-03-16",
+        "vigente_hasta": "2027-03-15"
+      },
+      "rtm": {
+        "estado": "no_exigible",
+        "cda": null,
+        "numero_certificado": null,
+        "vigente_desde": null,
+        "vigente_hasta": null,
+        "primera_exigible": "2027-03-15"
+      }
+    },
+    "propietario": {
+      "tipo_persona": "natural",
+      "nombre": "Laura Marcela Gómez Restrepo",
+      "documento": {
+        "tipo": "CC",
+        "numero": "1036654821"
+      },
+      "municipio": "Medellín",
+      "direccion": "Calle 44 # 79-35, apto 402",
+      "telefono": "+57 300 555 0142",
+      "correo": "laura.gomez@correo.example",
+      "propietario_desde": "2022-03-15"
+    },
+    "licencia": {
+      "numero": "1036654821",
+      "estado": "vigente",
+      "organismo": "Secretaría de Movilidad de Medellín",
+      "expedida_en": "2019-07-22",
+      "categorias": [
+        {
+          "categoria": "B1",
+          "vigente_hasta": "2029-07-22"
+        }
+      ]
+    },
+    "simit": {
+      "paz_y_salvo": false,
+      "total_pendiente": 711750,
+      "acuerdos_pago": 0,
+      "comparendos": [
+        {
+          "numero": "05001000000045218734",
+          "fecha": "2026-05-08",
+          "codigo": "C.02",
+          "descripcion": "Estacionar un vehículo en sitios prohibidos",
+          "ciudad": "Medellín",
+          "estado": "pendiente",
+          "valor": 711750
+        },
+        {
+          "numero": "05001000000039102256",
+          "fecha": "2025-11-21",
+          "codigo": "C.14",
+          "descripcion": "Transitar por sitios restringidos o en horas prohibidas por la autoridad competente",
+          "ciudad": "Medellín",
+          "estado": "pagado",
+          "valor": 711750
+        }
+      ]
+    }
+  }
+}

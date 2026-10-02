@@ -473,3 +473,46 @@ SSDD/Dei.
 el intercambio de claves públicas se acuerdan antes de habilitarlo. La demostración desplegada requiere una URL
 alcanzable publicada por `publicar_configuracion`; sin ella, la demo end-to-end se declara incompleta (no se finge con
 el mock in-process).
+
+## 13. Ficha integrada del vehículo (RUNT y SIMIT)
+
+DA-96. El expediente del personal muestra la ficha integrada del vehículo objetivo: registro RUNT del vehículo
+(identificación, características, registro con limitaciones, SOAT y revisión técnico-mecánica), propietario, licencia
+de conducción del propietario y estado de cuenta SIMIT (contrato `ficha_integrada.v1`).
+
+**Ruta.** `GET /v1/reportes/{reporte_id}/ficha-integrada` (`obtenerFichaIntegrada`, JWT de Supabase Auth). Solo
+validación y administración: el caso de uso lee el rol de `perfiles` con el JWT antes de tocar el expediente, porque la
+RLS deja al autor leer el vehículo de su propio reporte. Ciudadanía y sesiones anónimas reciben 403 `no_autorizado`;
+un reporte que no existe o no se ve, 404 `reporte_no_encontrado`; una base caída, 502 `base_datos_no_disponible`. La
+placa sale de la fila `es_objetivo` de `vehiculos_reporte`, nunca del cliente: sin fila objetivo o sin placa legible
+la respuesta es 200 con `estado: sin_placa` y no se consulta ninguna fuente. Toda respuesta lleva
+`Cache-Control: no-store`; la ficha se compone en cada consulta y no se guarda.
+
+**Puerto.** `qtpillo_dominio.puertos.ProveedorRegistros`: `nombre`, `simulado` y
+`consultar(placa, ContextoRegistros) -> FichaRegistros`, una `SeccionRegistro(estado, datos)` por fuente
+(`runt_vehiculos`, `runt_personas`, `runt_licencias`, `simit`) con estado `ok`, `sin_resultado` (la fuente no tiene
+registro; la licencia de una persona jurídica) o `no_disponible`. El contexto lleva solo lo del expediente: tipo
+observado o declarado, color, marca y clase observados con su confianza, color, marca y `runt_snapshot` registrales
+persistidos, la ciudad del reporte y la fecha de referencia (hoy en Bogotá); nunca un dato de la persona. El dominio
+arma el documento (`estado`, `simulado`, `fuentes` con `modo`, `consultado_en`), valida cada sección por separado
+contra el contrato (la que no cumple se descarta y su fuente queda `no_disponible`) y el documento completo al final.
+Si el proveedor falla entero, las cuatro fuentes quedan `no_disponible` y el expediente sigue respondiendo.
+
+**Proveedor simulado.** `qtpillo_adaptadores.registros_simulados.RegistrosSimulados`, elegido por
+`QTPILLO_REGISTROS_PROVEEDOR=simulado` (defecto y único valor admitido) con `QTPILLO_REGISTROS_SEMILLA`. Sin red;
+datos inventados, modestos y deterministas por placa (un generador por sección derivado de
+`sha256("<semilla>:<placa>:<seccion>")`), coherentes con el formato de la placa, el tipo y lo observado, para que la
+ficha no contradiga lo que ve el validador. Entidades ficticias «de demostración», teléfonos con 555 y correos
+`.example`; comparendos solo con códigos y descripciones del catálogo vigente y un valor de demostración por código
+(QTPillo no calcula multas). Declara `simulado = true` y cada fuente `modo: simulado`.
+
+**Conectar un proveedor real.** Un adaptador nuevo en `packages/adaptadores` que implemente `ProveedorRegistros` con
+`simulado = false` (las fuentes salen `modo: real`), traduzca la respuesta de cada sistema a su sección de
+`ficha_integrada.v1` y devuelva `no_disponible` en la fuente que no responda en su plazo; se registra en
+`crear_proveedor_registros` con un nombre nuevo de `QTPILLO_REGISTROS_PROVEEDOR`. La ruta, el contrato y la web no
+cambian. Antes de conectarlo: base jurídica, convenio o encargo con cada fuente, aviso y estudio de impacto
+actualizados (riesgo R33, acción A35).
+
+**Auditoría.** Una fila de `auditoria_log` por desenlace: `accion = consultar_ficha_integrada`, actor el usuario,
+`objeto_tipo = reporte` con su id, `reporte_id` cuando el reporte se leyó y `detalle = {proveedor, estado, fuentes:
+{sistema: estado}}` (`no_autorizado` y `reporte_no_encontrado` también quedan). Nunca la placa ni un dato de la ficha.

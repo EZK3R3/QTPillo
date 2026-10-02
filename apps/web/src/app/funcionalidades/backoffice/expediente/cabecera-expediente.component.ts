@@ -91,6 +91,7 @@ const OPCIONES_VISTA: readonly OpcionSegmentada[] = [
         }
       </div>
       <qx-control-segmentado class="vista" clave="vista" etiqueta="Vista del expediente" [opciones]="opcionesVista" [valor]="modo()" (valorChange)="cambiarVista($event)" />
+      <div class="acciones"><ng-content select="[qxAccionCabecera]" /></div>
     </div>
     @if (origen().incoherente) {
       <p class="alerta" role="alert">La vía declarada en los metadatos no corresponde al origen registrado. Revisa la captura antes de decidir.</p>
@@ -102,6 +103,7 @@ const OPCIONES_VISTA: readonly OpcionSegmentada[] = [
     .identidad, .datos { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-1) var(--qx-space-2); min-width: 0; }
     .titulo { margin: 0; font-size: 20px; line-height: 1.25; }
     .mono { font-family: var(--qx-font-mono); }
+    .acciones { display: contents; }
     .vista { margin-left: auto; }
     .verificar { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; border-radius: var(--qx-radius-sm); color: var(--qx-text-link); }
     .verificar:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); }

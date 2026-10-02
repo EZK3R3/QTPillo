@@ -14,7 +14,8 @@ import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
  * del mapa territorial (`territorios_geojson()`, `mapa_territorial_reportes()`, `detalle_territorial_reportes()`,
  * `resumen_territorial_reportes()`) se validan
  * aquí antes de pintarlas, igual que la retroalimentación del expediente (la solicitud antes de enviarla y la lista al
- * leerla), los casos parecidos, la preferencia de entrenamiento y las métricas de retroalimentación y de concordancia.
+ * leerla), los casos parecidos, la preferencia de entrenamiento, las métricas de retroalimentación y de concordancia y la
+ * ficha integrada del vehículo (`ficha_integrada.v1`, respuesta de la API).
  */
 export type NombreEsquema =
   | 'evaluacion_corrida.v1'
@@ -50,7 +51,8 @@ export type NombreEsquema =
   | 'casos_parecidos.v1'
   | 'preferencia_entrenamiento.v1'
   | 'metricas_concordancia_evaluador.v1'
-  | 'neurocnt_casos_referencia.v1';
+  | 'neurocnt_casos_referencia.v1'
+  | 'ficha_integrada.v1';
 
 export interface ErrorEsquema {
   /** JSON Pointer de la instancia (`/metas/0/objetivo`); `/` para la raíz. */
@@ -107,6 +109,7 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'preferencia_entrenamiento.v1': () => import('@contratos/schemas/preferencia_entrenamiento.v1.json').then(esquemaDe),
   'metricas_concordancia_evaluador.v1': () => import('@contratos/schemas/metricas_concordancia_evaluador.v1.json').then(esquemaDe),
   'neurocnt_casos_referencia.v1': () => import('@contratos/schemas/neurocnt_casos_referencia.v1.json').then(esquemaDe),
+  'ficha_integrada.v1': () => import('@contratos/schemas/ficha_integrada.v1.json').then(esquemaDe),
 };
 
 /**

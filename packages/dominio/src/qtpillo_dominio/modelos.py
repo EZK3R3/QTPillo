@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -19,6 +19,7 @@ from qtpillo_contratos import (
     DecisionSolicitudV1,
     EstadisticasIntegracionV1,
     ExpedienteIntegracionV1,
+    FichaIntegradaV1,
     IngestaClipV1,
     IngestaReporteV1,
     LimitesClipV1,
@@ -244,6 +245,94 @@ class ConfirmacionPendiente:
 
 
 @dataclass(frozen=True)
+class VehiculoObjetivo:
+    """Fila `es_objetivo` de `vehiculos_reporte` leída con el JWT del personal (DA-96).
+
+    `color`/`marca`/`runt_snapshot` son lo registral persistido (ficha minimizada, sin propietario); los `*_observado`
+    son lo que vio el VLM sobre la derivada redactada, con su confianza 0..1. Nada de esto es un dato de la persona.
+    """
+
+    placa: str | None
+    placa_legible: bool = True
+    tipo_vehiculo: str | None = None
+    color: str | None = None
+    marca: str | None = None
+    runt_snapshot: Mapping[str, object] | None = None
+    color_observado: str | None = None
+    color_observado_confianza: float | None = None
+    marca_observada: str | None = None
+    marca_observada_confianza: float | None = None
+    clase_observada: str | None = None
+    clase_observada_confianza: float | None = None
+
+
+@dataclass(frozen=True)
+class ExpedienteFicha:
+    """Lo que la ficha integrada necesita del expediente: la ciudad del reporte, el tipo declarado y el objetivo.
+
+    `vehiculo` es `None` mientras el análisis no haya fijado el vehículo objetivo.
+    """
+
+    reporte_id: UUID
+    ciudad_codigo: str | None = None
+    ciudad_nombre: str | None = None
+    tipo_vehiculo_declarado: str | None = None
+    vehiculo: VehiculoObjetivo | None = None
+
+
+@dataclass(frozen=True)
+class ContextoRegistros:
+    """Contexto que el dominio entrega a `ProveedorRegistros.consultar` junto con la placa.
+
+    Solo lo observado y lo persistido del vehículo, la ciudad del reporte y la fecha de referencia (hoy en Bogotá);
+    nunca un dato de la persona. Un proveedor real puede ignorarlo; el simulado lo usa para no contradecir lo que ve
+    el validador.
+    """
+
+    fecha_referencia: date
+    tipo_vehiculo: str | None = None
+    color_registral: str | None = None
+    marca_registral: str | None = None
+    runt_snapshot: Mapping[str, object] | None = None
+    color_observado: str | None = None
+    color_observado_confianza: float | None = None
+    marca_observada: str | None = None
+    marca_observada_confianza: float | None = None
+    clase_observada: str | None = None
+    clase_observada_confianza: float | None = None
+    ciudad_codigo: str | None = None
+    ciudad_nombre: str | None = None
+
+
+EstadoFuenteRegistro = Literal["ok", "sin_resultado", "no_disponible"]
+ESTADOS_FUENTE_REGISTRO: tuple[str, ...] = ("ok", "sin_resultado", "no_disponible")
+
+
+@dataclass(frozen=True)
+class SeccionRegistro:
+    """Respuesta de una fuente: `ok` con `datos` (la sección de `ficha_integrada.v1`), `sin_resultado` o
+    `no_disponible` (sin `datos`); para `runt_licencias`, `sin_resultado` también cuando el propietario es una
+    persona jurídica."""
+
+    estado: EstadoFuenteRegistro
+    datos: Mapping[str, object] | None = None
+
+    def __post_init__(self) -> None:
+        if self.estado not in ESTADOS_FUENTE_REGISTRO:
+            raise ValueError(f"estado de fuente desconocido: {self.estado!r}")
+
+
+@dataclass(frozen=True)
+class FichaRegistros:
+    """Lo que devuelve `ProveedorRegistros.consultar`: una sección por fuente consultada."""
+
+    vehiculo: SeccionRegistro
+    propietario: SeccionRegistro
+    licencia: SeccionRegistro
+    simit: SeccionRegistro
+
+
+@dataclass(frozen=True)
 class RegistroAuditoria:
     """Fila de `auditoria_log` que el adaptador completa con `rol = 'api'`, `ip`, `user_agent` y la marca de tiempo.
 
@@ -288,6 +377,7 @@ __all__ = [
     "ClienteOAuth",
     "ConfirmacionDecision",
     "ConfirmacionPendiente",
+    "ContextoRegistros",
     "Cursor",
     "CustodiaDecision",
     "DatosRecibo",
@@ -296,9 +386,14 @@ __all__ = [
     "DecisionIntegracionV1",
     "DecisionRegistradaV1",
     "DecisionSolicitudV1",
+    "ESTADOS_FUENTE_REGISTRO",
     "EstadisticasIntegracionV1",
+    "EstadoFuenteRegistro",
     "EventoCustodia",
+    "ExpedienteFicha",
     "ExpedienteIntegracionV1",
+    "FichaIntegradaV1",
+    "FichaRegistros",
     "FiltrosListado",
     "FirmaDecision",
     "IngestaClipV1",
@@ -312,10 +407,12 @@ __all__ = [
     "ReporteCreadoV1",
     "ResultadoCalendario",
     "RotacionOAuth",
+    "SeccionRegistro",
     "SelloDecision",
     "SolicitudVideoTemporal",
     "TransaccionOAuth",
     "UrlEvidenciaV1",
+    "VehiculoObjetivo",
     "VerificacionExpedienteV1",
     "a_iso8601",
     "a_minuto_utc",

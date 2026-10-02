@@ -8,6 +8,8 @@ Convenciones para los adaptadores:
   `qtpillo_api`; `FirmadorUrls` es el único punto que usa `service_role` y solo en `/storage/v1/object/sign`.
 - La criptografía (HMAC del recibo, sha256, Ed25519) vive fuera: `EmisorRecibos`, `VerificadorRecibos`, `Huella`,
   `FirmadorEventos`.
+- `LectorFicha` (JWT del usuario) y `ProveedorRegistros` (RUNT y SIMIT; hoy `RegistrosSimulados`) alimentan la ficha
+  integrada del vehículo objetivo (DA-96); conectar un proveedor real es otro adaptador del mismo puerto.
 - `MotorConversacional` es el modelo de lenguaje del asistente: recibe una `PeticionMotor` neutra (sin formato de
   proveedor) y devuelve fragmentos en orden. Sus fallos son `ErrorDominio(code, "dependencia")` con `code` en
   `CODES_MOTOR`, sin cuerpo de respuesta, URL ni secreto.
@@ -30,10 +32,13 @@ from qtpillo_dominio.modelos import (
     ClienteOAuth,
     ConfirmacionDecision,
     ConfirmacionPendiente,
+    ContextoRegistros,
     Cursor,
     DatosRecibo,
     DecisionBase,
     DecisionIntegracionBase,
+    ExpedienteFicha,
+    FichaRegistros,
     FiltrosListado,
     RegistroAuditoria,
     ReporteCreadoV1,
@@ -297,6 +302,38 @@ class Auditor(Protocol):
     def auditar(self, registro: RegistroAuditoria) -> None: ...
 
 
+# ---------------------------------------------------------------------------------------------- ficha integrada (DA-96)
+
+
+class LectorFicha(Protocol):
+    """PostgREST con el JWT del usuario para la ficha integrada: la RLS decide qué filas ve."""
+
+    def rol_perfil(self, usuario: Usuario) -> str | None:
+        """Rol de `perfiles` del propio usuario; `None` sin fila o con un rol desconocido. Un fallo de la base es
+        `ErrorDominio('base_datos_no_disponible', 'dependencia')`, nunca `None`."""
+        ...
+
+    def expediente_ficha(self, usuario: Usuario, reporte_id: UUID) -> ExpedienteFicha | None:
+        """Ciudad, tipo declarado y vehículo objetivo del reporte; `None` si el reporte no existe o la RLS no lo deja
+        ver. Sin fila objetivo, `vehiculo` es `None`."""
+        ...
+
+
+class ProveedorRegistros(Protocol):
+    """Sistemas de registro que alimentan la ficha: RUNT (vehículos, personas, licencias) y SIMIT.
+
+    `nombre` identifica al proveedor en la auditoría (`simulado`, o el del adaptador real) y `simulado` dice si los
+    datos son inventados. `consultar` devuelve una sección por fuente; una fuente que no respondió va como
+    `no_disponible` sin datos. Si el proveedor entero falla, puede lanzar cualquier excepción: el caso de uso marca
+    las cuatro fuentes `no_disponible`. La placa sale del expediente, nunca del cliente.
+    """
+
+    nombre: str
+    simulado: bool
+
+    def consultar(self, placa: str, contexto: ContextoRegistros) -> FichaRegistros: ...
+
+
 class AlmacenOriginales(Protocol):
     """`POST /storage/v1/object/evidencias-originales/<ruta>` con el JWT del usuario y `x-upsert: false`."""
 
@@ -437,10 +474,12 @@ __all__ = [
     "FragmentoMotor",
     "HerramientaMotor",
     "Huella",
+    "LectorFicha",
     "LlamadaMotor",
     "MensajeMotor",
     "MotorConversacional",
     "PeticionMotor",
+    "ProveedorRegistros",
     "Reloj",
     "RepositorioServicio",
     "RepositorioUsuario",

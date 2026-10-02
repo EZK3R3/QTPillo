@@ -8,6 +8,8 @@
 .alertas { grid-area: alertas; min-width: 0; }
 .evidencia { grid-area: evidencia; min-width: 0; }
 .propuesta { grid-area: propuesta; min-width: 0; }
+/* Desde 1024 px el panel se estira hasta la base de la evidencia: la fila de los registros (DA-96) llena el hueco. */
+@media (min-width: 1024px) { .propuesta { display: flex; flex-direction: column; align-self: stretch; } .propuesta > qx-panel-afirmaciones { flex: 1 1 auto; } }
 section, h2, h3 { scroll-margin-top: calc(var(--qx-alto-cabecera) + var(--qx-space-4)); }
 h2:focus, h3:focus { outline: none; }
 .resumen { display: block; margin-top: var(--qx-space-3); }
@@ -23,10 +25,12 @@ qx-plegable { scroll-margin-top: calc(var(--qx-alto-cabecera) + var(--qx-space-4
 .firma-decision { margin-left: 4px; font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); color: var(--qx-warning); }
 .firma-decision.ok { color: var(--qx-success); }
 .firma-decision.alarma { color: var(--qx-danger); }
+/* «Expandir todos los apartados» (tecla e) vive en la cabecera, junto al control de vista: botón de ícono. */
 .alternar-todos {
-  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 40px; padding: 0 var(--qx-space-3);
-  border: 1px dashed var(--qx-border); border-radius: var(--qx-radius); background: none; color: var(--qx-text-link); font: inherit; font-size: var(--qx-size-sm); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0;
+  border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-link); cursor: pointer;
 }
+.alternar-todos:hover { background: var(--qx-bg-subtle); }
 .alternar-todos:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); }
 kbd { padding: 0 4px; border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm); color: var(--qx-text-muted); font: var(--qx-size-xs) / 1.4 var(--qx-font-mono); }
 .barra-decision {

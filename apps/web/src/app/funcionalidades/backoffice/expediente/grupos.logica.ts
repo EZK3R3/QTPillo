@@ -12,14 +12,14 @@ import { comparacionDeTipos } from './afirmaciones.logica';
 import type { ModoVista } from './vista-expediente.service';
 
 /**
- * Apartados plegables del expediente (DA-88): siete grupos con su ancla `#exp-*`, su atajo (1–7) y una línea de
+ * Apartados plegables del expediente (DA-88): ocho grupos con su ancla `#exp-*`, su atajo (1–8) y una línea de
  * resumen que dice lo esencial mientras están plegados. En la vista Simplificada abren plegados; en la Detallada,
  * todos abiertos. Dos columnas desde 1024 px: la primera con lo que sustenta la propuesta (guía, infracción y
- * contexto, vehículo y captura, evaluación) y la segunda con el proceso (análisis y custodia, decisiones,
- * retroalimentación).
+ * contexto, vehículo y captura, evaluación) y la segunda con el proceso y las integraciones (análisis y custodia,
+ * decisiones, retroalimentación y los registros RUNT y SIMIT del vehículo, DA-96).
  */
 
-export type IdGrupo = 'guia' | 'infraccion' | 'vehiculo' | 'evaluacion' | 'analisis' | 'decisiones' | 'retroalimentacion';
+export type IdGrupo = 'guia' | 'infraccion' | 'vehiculo' | 'evaluacion' | 'analisis' | 'decisiones' | 'retroalimentacion' | 'registros';
 
 export interface DefinicionGrupo {
   readonly id: IdGrupo;
@@ -38,6 +38,7 @@ export const GRUPOS: readonly DefinicionGrupo[] = [
   { id: 'analisis', titulo: 'Análisis y custodia', ancla: 'exp-analisis', atajo: '5', columna: 2 },
   { id: 'decisiones', titulo: 'Decisiones registradas', ancla: 'exp-decisiones', atajo: '6', columna: 2 },
   { id: 'retroalimentacion', titulo: 'Retroalimentación del equipo', ancla: 'exp-retro', atajo: '7', columna: 2 },
+  { id: 'registros', titulo: 'Registros RUNT y SIMIT', ancla: 'exp-registros', atajo: '8', columna: 2 },
 ];
 
 export const IDS_GRUPOS: readonly IdGrupo[] = GRUPOS.map((g) => g.id);
@@ -71,7 +72,7 @@ export function conGrupo(estado: EstadoGrupos, id: IdGrupo, abierto: boolean): E
   return estado[id] === abierto ? estado : { ...estado, [id]: abierto };
 }
 
-/** Grupo de un atajo numérico (1–7) o `null`. */
+/** Grupo de un atajo numérico (1–8) o `null`. */
 export function grupoDeAtajo(tecla: string): IdGrupo | null {
   return GRUPOS.find((g) => g.atajo === tecla)?.id ?? null;
 }
@@ -177,7 +178,10 @@ function resumenDecisiones(d: ExpedienteCompleto): string {
   return `${plural(d.decisiones.length, 'decisión', 'decisiones')} · última: ${ETIQUETA_ACCION[ultima.accion]}`;
 }
 
-/** Línea de resumen de cada apartado plegado. */
+/**
+ * Línea de resumen de cada apartado plegado. La retroalimentación y los registros dependen de lecturas propias
+ * (`RetroalimentacionEstado`, `FichaIntegradaService`): el expediente reemplaza estas dos con su estado.
+ */
 export function resumenesGrupos(d: ExpedienteCompleto): Readonly<Record<IdGrupo, string>> {
   return {
     guia: resumenGuia(d),
@@ -187,5 +191,6 @@ export function resumenesGrupos(d: ExpedienteCompleto): Readonly<Record<IdGrupo,
     analisis: resumenAnalisis(d),
     decisiones: resumenDecisiones(d),
     retroalimentacion: 'Sin retroalimentación registrada',
+    registros: 'Consultando RUNT y SIMIT…',
   };
 }

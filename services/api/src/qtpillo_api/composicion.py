@@ -40,6 +40,7 @@ from qtpillo_adaptadores.huella import HuellaSha256
 from qtpillo_adaptadores.jwt import VerificadorJwt
 from qtpillo_adaptadores.postgres import RepositorioPostgres
 from qtpillo_adaptadores.rechazos import RegistroRechazos
+from qtpillo_adaptadores.registros_simulados import crear_proveedor_registros
 from qtpillo_adaptadores.reloj import RelojSistema
 from qtpillo_adaptadores.sellos import TIMEOUT_SEGUNDOS, CalendarioOts
 from qtpillo_adaptadores.webhook_destino import FirmadorAvisoEd25519, PublicadorEnrutado, PublicadorHttp, PublicadorMock
@@ -264,6 +265,8 @@ def crear_adaptadores(config: Configuracion) -> Adaptadores:
             mock=PublicadorMock(),
         ),
         firmador_aviso=firmador_aviso,
+        lector_ficha=postgrest,
+        registros=crear_proveedor_registros(config.registros_proveedor, config.registros_semilla),
     )
 
 

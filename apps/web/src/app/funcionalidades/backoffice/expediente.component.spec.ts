@@ -3,13 +3,17 @@ import { signal } from '@angular/core';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import fichaInvalida from '@contratos/examples/ficha_integrada.v1.invalido.json';
+import fichaValida from '@contratos/examples/ficha_integrada.v1.valido.json';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
+import type { FichaIntegradaV1 } from '@contratos/generated/ts/ficha_integrada.v1';
 import type { ScoreCardV3, Senal } from '@contratos/generated/ts/score_card.v3';
 import * as noble from '@noble/ed25519';
 import { Subject } from 'rxjs';
 import { vi } from 'vitest';
 
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
+import { ApiCustodiaCliente } from '../../compartido/clientes/api-custodia.cliente';
 import { ErrorApi, type MotivoOriginal } from '../../compartido/clientes/api-custodia.logica';
 import { TRANSPORTE_CONTRATO, type TransporteContrato } from '../../compartido/clientes/rpc-contrato';
 import { SesionService, type RolUsuario } from '../../compartido/clientes/sesion.service';
@@ -253,6 +257,11 @@ interface Opciones {
   vista?: ModoVista | null;
   /** Doble de las funciones con contrato (retroalimentación, casos parecidos); por defecto, no disponibles. */
   transporte?: TransporteContrato;
+  /**
+   * Doble de la API para la ficha integrada (DA-96): `get` responde la ruta pedida. Por defecto la API no está
+   * configurada en este entorno (`no_configurada`) y no sale ninguna petición.
+   */
+  api?: { configurado: boolean; get: (ruta: string) => Promise<unknown> };
 }
 
 async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
@@ -268,6 +277,15 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
     abrirOriginal: vi.fn(
       opciones.abrirOriginal ?? (async (id: string, motivo: MotivoOriginal): Promise<OriginalAbierto> => ({ evidenciaId: id, motivo, objectUrl: 'blob:original', revocarEn: 60_000, cerrar })),
     ),
+  };
+  const api = {
+    configurado: opciones.api?.configurado ?? false,
+    baseUrl: opciones.api?.configurado ? 'https://api.example.test' : '',
+    get: vi.fn(async (ruta: string, esForma?: (v: unknown) => boolean) => {
+      const cuerpo = await (opciones.api?.get ?? (async () => { throw new ErrorApi('api_no_configurada', 0); }))(ruta);
+      if (esForma && !esForma(cuerpo)) throw new ErrorApi('respuesta_invalida', 200);
+      return cuerpo;
+    }),
   };
   const motivo = opciones.motivo === undefined ? 'auditoria_custodia' : opciones.motivo;
   /** Cierres de los diálogos abiertos, para que el spec decida cuándo se cierran (Escape, fondo o botón). */
@@ -291,6 +309,7 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
       { provide: BandejaService, useValue: { seleccionId: signal<string | null>(null) } },
       { provide: SesionService, useValue: { rol: signal<RolUsuario>(opciones.rol ?? 'validador'), cerrarSesion: vi.fn(async () => undefined) } },
       ...(opciones.transporte ? [{ provide: TRANSPORTE_CONTRATO, useValue: opciones.transporte }] : []),
+      { provide: ApiCustodiaCliente, useValue: api },
     ],
     deferBlockBehavior: DeferBlockBehavior.Manual,
   });
@@ -327,6 +346,7 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
     servicio,
     decision,
     original,
+    api,
     cerrar,
     dialog,
     cierres,
@@ -623,8 +643,8 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(porTestid('guia-estado')?.textContent).toContain('En revisión');
       // RA-12: sin índice fijo; los #exp-* siguen como anclas en los encabezados de los apartados.
       expect(porTestid('indice-expediente')).toBeNull();
-      expect(todos('grupo-expediente').map((g) => g.dataset['grupo'])).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion', 'analisis', 'decisiones', 'retroalimentacion']);
-      for (const ancla of ['exp-guia', 'exp-infraccion', 'exp-vehiculo', 'exp-score', 'exp-analisis', 'exp-decisiones', 'exp-retro']) {
+      expect(todos('grupo-expediente').map((g) => g.dataset['grupo'])).toEqual(['guia', 'infraccion', 'vehiculo', 'evaluacion', 'analisis', 'decisiones', 'retroalimentacion', 'registros']);
+      for (const ancla of ['exp-guia', 'exp-infraccion', 'exp-vehiculo', 'exp-score', 'exp-analisis', 'exp-decisiones', 'exp-retro', 'exp-registros']) {
         expect(raiz.querySelector(`#${ancla}`)?.tagName, ancla).toBe('H2');
       }
       for (const ancla of ['exp-evidencia', 'exp-propuesta', 'exp-captura', 'exp-contexto', 'exp-cadena', 'exp-picoplaca']) {
@@ -707,7 +727,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(porTestid('expediente')?.dataset['vista']).toBe('simplificada');
       expect(porTestid('opcion-vista-simplificada')?.getAttribute('aria-checked')).toBe('true');
       const grupos = todos('grupo-expediente');
-      expect(grupos).toHaveLength(7);
+      expect(grupos).toHaveLength(8);
       for (const g of grupos) {
         const boton = g.querySelector<HTMLButtonElement>(`[data-testid="btn-grupo-${g.dataset['grupo']}"]`);
         expect(boton?.getAttribute('aria-expanded'), g.dataset['grupo']).toBe('false');
@@ -752,7 +772,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(decision.registrar).not.toHaveBeenCalled();
     });
 
-    it('atajos: «v» alterna la vista, «e» expande o contrae todo y 1–7 alternan su apartado y le dan el foco', async () => {
+    it('atajos: «v» alterna la vista, «e» expande o contrae todo y 1–8 alternan su apartado y le dan el foco', async () => {
       const { porTestid, todos, refrescar } = await montar(expediente(), { vista: null });
       const tecla = async (key: string) => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
@@ -1234,6 +1254,127 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
         const { porTestid } = await montar(expedienteConRelato(RELATO_SIMPLE), { rol });
         expect(porTestid('relato-texto')?.textContent).toBe(RELATO_SIMPLE);
       }
+    });
+  });
+
+  describe('registros RUNT y SIMIT del vehículo (DA-96)', () => {
+    const fichaDe = (parcial: Partial<FichaIntegradaV1> = {}): FichaIntegradaV1 => ({ ...(fichaValida.value as FichaIntegradaV1), reporte_id: REPORTE, ...parcial });
+    const apiCon = (...respuestas: (() => Promise<unknown>)[]) => {
+      let i = 0;
+      return { configurado: true, get: vi.fn(async () => (respuestas[Math.min(i++, respuestas.length - 1)] ?? (async () => null))()) };
+    };
+    const grupoRegistros = (todos: (id: string) => HTMLElement[]) => todos('grupo-expediente').find((g) => g.dataset['grupo'] === 'registros');
+
+    it('Simplificada: dos tarjetas tras la custodia, con «Simulado», sin «Opinar», y una sola petición', async () => {
+      const api = apiCon(async () => fichaDe());
+      const { porTestid, todos, raiz, refrescar } = await montar(expediente(), { vista: null, api });
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(todos('tarjeta-registro').every((t) => t.dataset['estado'] === 'lista')).toBe(true);
+      });
+      const panel = porTestid('panel-afirmaciones') as HTMLElement;
+      const orden = [...panel.children].map((c) => (c as HTMLElement).dataset['tipo']);
+      expect(orden).toEqual(['infraccion', 'vehiculo', 'evaluacion', 'hechos', 'cadena', 'runt', 'propietario', 'picoplaca']);
+      const [runt, propietario] = todos('tarjeta-registro');
+      expect(runt?.querySelector('h3')?.textContent?.trim()).toBe('Registro RUNT');
+      expect(runt?.querySelector('[data-testid="distintivo-simulado"]')?.textContent).toContain('Simulado');
+      expect(runt?.querySelector('[data-clave="soat"]')?.textContent).toContain('Vigente hasta 15/03/2027');
+      expect(runt?.querySelector('[data-clave="rtm"]')?.textContent).toContain('No exigible hasta 15/03/2027');
+      expect(propietario?.querySelector('[data-clave="propietario"]')?.textContent).toContain('Laura Marcela Gómez Restrepo');
+      // C.14 del expediente frente al C.14 pagado del 21/11/2025 (dentro de los 12 meses anteriores a la recepción).
+      expect(propietario?.querySelector('[data-clave="reincidencia"]')?.textContent).toContain('C.14 el 21/11/2025');
+      expect(raiz.querySelector('[data-testid="btn-retro-tarjeta-runt"], [data-testid="btn-retro-tarjeta-propietario"]')).toBeNull();
+      expect(api.get).toHaveBeenCalledTimes(1);
+      expect(api.get).toHaveBeenCalledWith(`/v1/reportes/${REPORTE}/ficha-integrada`);
+      // El apartado plegado resume la ficha; su contenido no existe hasta abrirlo.
+      expect(grupoRegistros(todos)?.querySelector('[data-testid="grupo-resumen"]')?.textContent).toContain('Datos simulados');
+      expect(porTestid('registros-detalle')).toBeNull();
+    });
+
+    it('«Detalle» abre «Registros RUNT y SIMIT» con la ficha completa; «8» lo pliega; recargar no repite la consulta', async () => {
+      const api = apiCon(async () => fichaDe());
+      const { porTestid, refrescar, fixture, servicio } = await montar(expediente(), { vista: null, api });
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(porTestid('tarjeta-registro')?.dataset['estado']).toBe('lista');
+      });
+      porTestid('btn-ver-detalle-propietario')?.click();
+      await refrescar();
+      expect(porTestid('btn-grupo-registros')?.getAttribute('aria-expanded')).toBe('true');
+      const detalle = porTestid('registros-detalle') as HTMLElement;
+      expect(detalle.querySelector('[data-testid="aviso-registros-simulados"]')?.textContent).toContain('cambiando el proveedor de la API');
+      expect(detalle.textContent).toContain('9FBHSRAJBNM104582');
+      expect(detalle.textContent).toContain('Calle 44 # 79-35, apto 402');
+      expect(detalle.textContent).toContain('+57 300 555 0142');
+      expect(detalle.textContent).toContain('laura.gomez@correo.example');
+      expect(detalle.querySelectorAll('[data-testid="fila-comparendo"]')).toHaveLength(2);
+      expect(detalle.querySelector('[data-reincide="true"]')?.textContent).toContain('Reincidencia');
+      expect(detalle.querySelector('[data-testid="tabla-fuentes"] caption')?.textContent).toContain('consulta del');
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '8', bubbles: true, cancelable: true }));
+      await refrescar();
+      expect(porTestid('btn-grupo-registros')?.getAttribute('aria-expanded')).toBe('false');
+
+      (fixture.componentInstance as unknown as { recargar(): void }).recargar();
+      await refrescar();
+      await refrescar();
+      expect(servicio.cargar).toHaveBeenCalledTimes(2);
+      expect(api.get).toHaveBeenCalledTimes(1);
+      expect(porTestid('tarjeta-registro')?.dataset['estado']).toBe('lista');
+    });
+
+    it('error del servidor: FICHA-SERVIDOR en las dos tarjetas sin frenar el expediente y «Reintentar» vuelve a consultar', async () => {
+      const api = apiCon(async () => {
+        throw new ErrorApi('', 503);
+      }, async () => fichaDe());
+      const { porTestid, todos, refrescar } = await montar(expediente(), { vista: null, api });
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(porTestid('tarjeta-registro')?.dataset['estado']).toBe('error');
+      });
+      expect(todos('registro-mensaje').map((m) => m.textContent ?? '')).toEqual([expect.stringContaining('FICHA-SERVIDOR'), expect.stringContaining('FICHA-SERVIDOR')]);
+      expect(grupoRegistros(todos)?.querySelector('[data-testid="grupo-resumen"]')?.textContent).toContain('FICHA-SERVIDOR');
+      // El resto del expediente se pintó igual.
+      expect(todos('afirmacion')).toHaveLength(6);
+      porTestid('btn-reintentar-registros')?.click();
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(porTestid('tarjeta-registro')?.dataset['estado']).toBe('lista');
+      });
+      expect(api.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('fallo cerrado: una respuesta fuera de ficha_integrada.v1 o de otro reporte no se pinta (FICHA-CONTRATO)', async () => {
+      for (const cuerpo of [{ ...(fichaInvalida.value as object), reporte_id: REPORTE }, fichaDe({ reporte_id: '6b1f3c2e-8a4d-4f7b-9c1e-2d5a7b9e0f13' })]) {
+        TestBed.resetTestingModule();
+        const { porTestid, raiz, refrescar } = await montar(expediente(), { vista: 'detallada', api: apiCon(async () => cuerpo) });
+        await vi.waitFor(async () => {
+          await refrescar();
+          expect(porTestid('tarjeta-registro')?.dataset['estado']).toBe('error');
+        });
+        expect(porTestid('registro-mensaje')?.textContent).toContain('FICHA-CONTRATO');
+        expect(porTestid('registros-error')?.textContent).toContain('FICHA-CONTRATO');
+        expect(raiz.textContent).not.toContain('Laura Marcela');
+      }
+    });
+
+    it('sin placa legible no se consultan los registros; sin API: «no configurada» y ninguna petición', async () => {
+      const sinPlaca = fichaDe({ estado: 'sin_placa', placa: null, fuentes: [], vehiculo: null, propietario: null, licencia: null, simit: null });
+      const { porTestid, todos, refrescar } = await montar(expediente(), { vista: 'detallada', api: apiCon(async () => sinPlaca) });
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(porTestid('tarjeta-registro')?.dataset['estado']).toBe('sin_placa');
+      });
+      expect(todos('registro-mensaje').map((m) => m.textContent?.trim())).toEqual(['Sin placa legible: no se consultan los registros', 'Sin placa legible: no se consultan los registros']);
+      expect(porTestid('registros-sin-placa')).not.toBeNull();
+
+      TestBed.resetTestingModule();
+      const sinApi = await montar(expediente(), { vista: null });
+      await sinApi.refrescar();
+      expect(sinApi.todos('tarjeta-registro').map((t) => t.dataset['estado'])).toEqual(['no_configurada', 'no_configurada']);
+      expect(sinApi.porTestid('registro-mensaje')?.textContent).toContain('FICHA-SIN-API');
+      expect(sinApi.porTestid('btn-reintentar-registros')).toBeNull();
+      expect(sinApi.api.get).not.toHaveBeenCalled();
     });
   });
 });
