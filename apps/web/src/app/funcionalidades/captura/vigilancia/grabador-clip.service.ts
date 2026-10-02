@@ -50,6 +50,8 @@ export const MAX_POST_S = 20;
 /** Chequeos consecutivos sin objetivo visible antes de detener (~10 × 110 ms ≈ 1.1 s a 9 fps). */
 export const PASADAS_SIN_VISION = 10;
 export const INTERVALO_VISIBILIDAD_MS = 110;
+/** Tope de espera del volcado que dispara `requestData()`: si el `dataavailable` no llega, se cierra igual. */
+export const VOLCADO_TIMEOUT_MS = 1000;
 
 export interface OpcionesClip {
   readonly preS?: number;
@@ -139,9 +141,16 @@ export class GrabadorClipService {
   private inicial: Blob | null = null;
   /** El ciudadano pidió cortar antes de tiempo (o la sesión terminó): `esperarFin` cierra en el próximo chequeo. */
   private corteSolicitado = false;
+  /** Resolver del volcado en curso (`requestData`): se libera con el `dataavailable` solicitado o el timeout. */
+  private esperaVolcado: (() => void) | null = null;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.detenerAnillo());
+  }
+
+  /** true mientras el anillo tiene un `MediaRecorder` en marcha. */
+  activo(): boolean {
+    return this.grabador !== null;
   }
 
   /** MIME elegido para el anillo (null si no empezó). */
@@ -164,7 +173,9 @@ export class GrabadorClipService {
     try {
       const grabador = this.crear(stream, { mimeType: mime });
       grabador.ondataavailable = (evento: BlobEvent) => {
+        // Un evento vacío no aporta trozo, pero cierra igual el volcado pendiente de `requestData()`.
         if (evento.data && evento.data.size > 0) this.recibir(evento.data);
+        else this.liberarVolcado();
       };
       grabador.start(TROZO_MS);
       this.grabador = grabador;
@@ -183,50 +194,71 @@ export class GrabadorClipService {
   async dispararClip(opciones: OpcionesClip = {}): Promise<ResultadoClip> {
     if (!this.grabador || !this.mime) return { codigo: 'sin_stream', mensaje: MENSAJE_SIN_STREAM };
     this.corteSolicitado = false;
+    // Duración por reloj de pared: `timeslice` no garantiza cortes exactos.
+    const inicio = Date.now();
     const pre = this.anillo.slice();
     this.post = [];
     const maxPostMs = (opciones.maxPostS ?? MAX_POST_S) * 1000;
     const seguirVisible = opciones.seguirVisible ?? (() => true);
-    await this.esperarFin(maxPostMs, seguirVisible);
+    // La marca de cierre se toma cuando termina la ventana de grabación, no después del volcado del buffer.
+    const fin = await this.esperarFin(maxPostMs, seguirVisible);
     this.corteSolicitado = false;
-    // El anillo se detuvo mientras grababa (p. ej. «Terminar vigilancia»): se abandona sin ensamblar parcial.
+    if (!this.grabador) return { codigo: 'sin_stream', mensaje: MENSAJE_SIN_STREAM };
+    // El último tramo puede seguir en el buffer del `MediaRecorder`: se pide y se espera su `dataavailable`.
+    await this.volcar();
     if (!this.grabador) return { codigo: 'sin_stream', mensaje: MENSAJE_SIN_STREAM };
     const post = this.post ?? [];
     this.post = null;
     const chunksPre = Math.max(0, Math.round((opciones.preS ?? 3) / (TROZO_MS / 1000)));
     const preRoll = pre.slice(-chunksPre);
     const contenido = [...preRoll, ...post];
-    // El init (primer trozo) se antepone si el anillo ya lo evictó: sin él el contenedor no arranca.
-    const partes = this.inicial && preRoll[0] !== this.inicial ? [this.inicial, ...contenido] : contenido;
+    // El init (primer trozo) se antepone si el anillo ya lo evictó; se compara contra el inicio REAL del
+    // contenido para no duplicarlo cuando el toque llegó antes del primer `dataavailable`.
+    const partes = this.inicial && contenido[0] !== this.inicial ? [this.inicial, ...contenido] : contenido;
     const mime = this.mime;
     if (!contenido.length) return { codigo: 'no_reproducible', mensaje: MENSAJE_NO_REPRODUCIBLE };
     const blob = new Blob(partes, { type: mime });
     const reproducible = await this.medir(blob);
     if (!reproducible) return { codigo: 'no_reproducible', mensaje: MENSAJE_NO_REPRODUCIBLE };
+    const preRollS = preRoll.length * (TROZO_MS / 1000);
     return {
       id: idClip(),
       blob,
       url: URL.createObjectURL(blob),
       mime,
-      duracionS: contenido.length * (TROZO_MS / 1000),
-      preRollS: preRoll.length * (TROZO_MS / 1000),
+      duracionS: preRollS + Math.max(0, fin - inicio) / 1000,
+      preRollS,
       creadoEn: new Date().toISOString(),
     };
   }
 
   /**
    * Pide cortar el clip en curso de forma anticipada: `esperarFin` cierra en el próximo chequeo y el ensamblado
-   * sigue su curso (pre-roll + lo posterior). Sin clip en curso no hace nada.
+   * espera el volcado del buffer antes de cerrar. Sin clip en curso no hace nada.
    */
   cortarClip(): void {
-    if (this.grabador) {
-      // Vuelca el buffer pendiente (todavía sin `dataavailable`) antes de cerrar, para no perder el último tramo.
-      try {
-        this.grabador.requestData?.();
-      } catch {
-        /* sin datos pendientes que volcar */
-      }
-      this.corteSolicitado = true;
+    if (this.grabador) this.corteSolicitado = true;
+  }
+
+  /** Pausa el `MediaRecorder` sin tocar el anillo (la app pasó a segundo plano: no se graba oculto). */
+  pausarAnillo(): void {
+    const grabador = this.grabador;
+    if (!grabador || grabador.state !== 'recording') return;
+    try {
+      grabador.pause();
+    } catch {
+      /* el grabador ya no admite pausa */
+    }
+  }
+
+  /** Reanuda el `MediaRecorder` pausado al volver a primer plano. */
+  reanudarAnillo(): void {
+    const grabador = this.grabador;
+    if (!grabador || grabador.state !== 'paused') return;
+    try {
+      grabador.resume();
+    } catch {
+      /* el grabador ya no admite reanudar */
     }
   }
 
@@ -238,6 +270,8 @@ export class GrabadorClipService {
     this.anillo = [];
     this.inicial = null;
     this.corteSolicitado = false;
+    // Un volcado en curso no debe quedar colgado esperando un `dataavailable` que ya no va a llegar.
+    this.liberarVolcado();
     try {
       if (grabador && grabador.state !== 'inactive') grabador.stop();
     } catch {
@@ -250,15 +284,49 @@ export class GrabadorClipService {
     this.anillo.push(trozo);
     while (this.anillo.length > CHUNKS_ANILLO) this.anillo.shift();
     if (this.post) this.post.push(trozo);
+    this.liberarVolcado();
   }
 
-  private esperarFin(maxPostMs: number, seguirVisible: () => boolean): Promise<void> {
+  /** Resuelve el volcado pendiente (si lo hay): llegó el `dataavailable` solicitado. */
+  private liberarVolcado(): void {
+    const espera = this.esperaVolcado;
+    this.esperaVolcado = null;
+    espera?.();
+  }
+
+  /**
+   * Vuelca el buffer pendiente del `MediaRecorder` y espera el `dataavailable` que dispara `requestData()`. El
+   * timeout acotado evita que un grabador que no emite (o ya detenido) deje el clip sin cerrar.
+   */
+  private volcar(): Promise<void> {
+    const grabador = this.grabador;
+    if (!grabador || typeof grabador.requestData !== 'function') return Promise.resolve();
     return new Promise<void>((resolve) => {
+      let terminado = false;
+      const fin = (): void => {
+        if (terminado) return;
+        terminado = true;
+        clearTimeout(temporizador);
+        if (this.esperaVolcado === fin) this.esperaVolcado = null;
+        resolve();
+      };
+      const temporizador = setTimeout(fin, VOLCADO_TIMEOUT_MS);
+      this.esperaVolcado = fin;
+      try {
+        grabador.requestData();
+      } catch {
+        fin();
+      }
+    });
+  }
+
+  private esperarFin(maxPostMs: number, seguirVisible: () => boolean): Promise<number> {
+    return new Promise<number>((resolve) => {
       const inicio = Date.now();
       let sinVision = 0;
       const terminar = (): void => {
         clearInterval(intervalo);
-        resolve();
+        resolve(Date.now());
       };
       const intervalo = setInterval(() => {
         if (this.corteSolicitado || !this.grabador) {

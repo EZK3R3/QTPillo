@@ -5,10 +5,11 @@
  * nunca se lanza. Es un límite operativo del MVP anónimo, no una protección contra abuso deliberado:
  * borrar los datos o cambiar el reloj lo reinicia.
  *
- * DA-64 (E1): las claves usan puntos (`qtpillo.vigilancia.sesiones.<fecha>` y `qtpillo.vigilancia.clips.<fecha>`),
- * nunca `:` (el verificador solo reconoce `qtpillo[.-]` y el Centro de privacidad declara ambos patrones). Las
- * claves legacy con `:` se ignoran sin migración: la rama no está mergeada y no hay nada en producción, así que
- * un valor con `:` se cuenta como 0.
+ * DA-64 (E1): las claves usan puntos (`qtpillo.vigilancia.v2.sesiones.<fecha>` y `qtpillo.vigilancia.v2.clips.<fecha>`),
+ * nunca `:` (el verificador solo reconoce `qtpillo[.-]` y el Centro de privacidad declara ambos patrones). El
+ * segmento `v2` versiona el contador para desbloquear los dispositivos que quedaron con los contadores previos
+ * (`v1` y las claves legacy con `:`): se ignoran sin migración, así que un valor previo se cuenta como 0 y el
+ * cupo del día vuelve a estar disponible.
  */
 
 /** Sesiones de vigilancia que se pueden iniciar por día calendario local. */
@@ -48,11 +49,11 @@ export function claveDia(fecha: Date = new Date()): string {
 }
 
 export function claveSesiones(dia: string = claveDia()): string {
-  return `qtpillo.vigilancia.sesiones.${dia}`;
+  return `qtpillo.vigilancia.v2.sesiones.${dia}`;
 }
 
 export function claveClips(dia: string = claveDia()): string {
-  return `qtpillo.vigilancia.clips.${dia}`;
+  return `qtpillo.vigilancia.v2.clips.${dia}`;
 }
 
 /** true si el almacén admite escritura (sonda de una clave ajena a las de vigilancia). */

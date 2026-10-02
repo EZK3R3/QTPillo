@@ -19,7 +19,7 @@ const MOTO: Deteccion = { bbox: [0.6, 0.5, 0.2, 0.3], clase: 'motorcycle', confi
   imports: [SeleccionVehiculoComponent],
   template: `
     <div style="position: relative; width: 400px; height: 300px">
-      <qx-seleccion-vehiculo [detecciones]="detecciones()" [fotograma]="fotograma()" [estadoDetector]="estado()" [ajuste]="ajuste()" [fuente]="fuente()" (seleccion)="emitidas.push($event)" />
+      <qx-seleccion-vehiculo [detecciones]="detecciones()" [fotograma]="fotograma()" [estadoDetector]="estado()" [ajuste]="ajuste()" [fuente]="fuente()" (seleccion)="emitidas.push($event)" (confirmado)="confirmadas.push($event)" />
     </div>
   `,
 })
@@ -30,6 +30,7 @@ class AnfitrionComponent {
   readonly ajuste = signal<Ajuste>('cover');
   readonly fuente = signal<HTMLImageElement | null>(null);
   readonly emitidas: (ResultadoSeleccion | null)[] = [];
+  readonly confirmadas: (ResultadoSeleccion | null)[] = [];
   readonly seleccion = viewChild.required(SeleccionVehiculoComponent);
 }
 
@@ -233,5 +234,26 @@ describe('qx-seleccion-vehiculo', () => {
     await fixture.whenStable();
     expect(q('lupa')!.style.left).toBe('144px');
     expect(q('lupa')!.style.top).toBe('104px');
+  });
+
+  it('confirmado: se emite con el tap y con Intro, pero no al seguir el objetivo ni al limpiar', async () => {
+    const a = await montar();
+    expect(a.confirmadas).toHaveLength(0);
+    await tocar(0.25, 0.55);
+    expect(a.confirmadas).toHaveLength(1);
+    expect(a.confirmadas.at(-1)?.objetivo?.clase).toBe('car');
+    // El objetivo fijado se mueve: cambia `seleccion`, pero no hay un toque confirmado nuevo.
+    a.detecciones.set([{ ...CARRO, bbox: [0.14, 0.42, 0.3, 0.3], confianza: 0.9 }, MOTO]);
+    await fixture.whenStable();
+    expect(a.confirmadas).toHaveLength(1);
+    expect(a.emitidas.length).toBeGreaterThan(1);
+    // Intro vuelve a confirmar.
+    await tecla('Enter');
+    expect(a.confirmadas).toHaveLength(2);
+    // limpiar() solo emite `seleccion` null; no es un toque.
+    a.seleccion().limpiar();
+    await fixture.whenStable();
+    expect(a.confirmadas).toHaveLength(2);
+    expect(a.emitidas.at(-1)).toBeNull();
   });
 });

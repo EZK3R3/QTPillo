@@ -10,6 +10,7 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -54,6 +55,7 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
               [estadoDetector]="detector.estado()"
               [fuente]="video"
               (seleccion)="onSeleccion($event)"
+              (confirmado)="onConfirmado($event)"
             />
           } @else if (camara.estado() !== 'inactiva' && camara.estado() !== 'solicitando') {
             <div class="aviso" role="alert" data-testid="camara-no-disponible">
@@ -157,6 +159,12 @@ export class VigilanciaComponent {
   /** «Terminar vigilancia» descarta el clip en curso (no suma parcial) antes de cerrar la sesión. */
   private readonly abandonando = signal(false);
 
+  /** En segundo plano se pausa el `MediaRecorder` (no se graba oculto); al volver se reanuda. */
+  private readonly alCambiarVisibilidad = (): void => {
+    if (document.visibilityState === 'hidden') this.grabador.pausarAnillo();
+    else this.grabador.reanudarAnillo();
+  };
+
   protected readonly mostrarRevision = computed(() => this.sesion.estado() === 'finalizada' || this.clips().length >= MAX_CLIPS_SESION);
 
   protected readonly tiempo = computed(() => {
@@ -196,13 +204,40 @@ export class VigilanciaComponent {
     // El detector corre con la cámara activa, incluso antes de iniciar la sesión; se pausa sin cámara o con la sesión terminada.
     effect(() => {
       const video = this.video();
-      if (this.camara.estado() === 'activa' && this.sesion.estado() !== 'finalizada' && video) {
+      const camara = this.camara.estado();
+      const sesion = this.sesion.estado();
+      if (camara === 'activa' && sesion !== 'finalizada' && video) {
         void this.detector.iniciar(video.nativeElement);
       } else {
         this.detector.pausar();
       }
+      // Una sesión de vigilancia exige cámara encendida (se reenciende si quedó inactiva) y el anillo de pre-roll vivo.
+      if (sesion === 'vigilando') {
+        if (camara === 'inactiva') {
+          void this.encender();
+        } else if (camara === 'activa' && video && !this.grabador.activo()) {
+          const stream = video.nativeElement.srcObject as MediaStream | null;
+          if (stream && !this.grabador.iniciarAnillo(stream)) {
+            this.fallo.set(MENSAJE_SIN_MIME);
+            this.sesion.finalizar('abandono');
+          }
+        }
+      }
     });
+    // Al finalizar (cualquier motivo) se apagan el anillo y la cámara; un clip en curso se descarta (no suma parcial).
+    effect(() => {
+      const finalizada = this.sesion.estado() === 'finalizada';
+      untracked(() => {
+        if (!finalizada) return;
+        if (this.clipActivo()) this.abandonando.set(true);
+        this.grabador.detenerAnillo();
+        this.camara.detener();
+        this.clipActivo.set(false);
+      });
+    });
+    document.addEventListener('visibilitychange', this.alCambiarVisibilidad);
     inject(DestroyRef).onDestroy(() => {
+      document.removeEventListener('visibilitychange', this.alCambiarVisibilidad);
       this.grabador.detenerAnillo();
       this.camara.detener();
       this.sesion.finalizar('abandono');
@@ -211,22 +246,19 @@ export class VigilanciaComponent {
   }
 
   protected async iniciar(): Promise<void> {
-    this.revocarClips();
-    this.clips.set([]);
     this.fallo.set('');
-    this.abandonando.set(false);
-    // Sin cámara disponible no se abre la sesión: no se consume cupo ni se arranca el anillo.
-    if (this.camara.estado() !== 'activa') {
+    // Sin cámara usable no se abre la sesión: no se consume cupo ni se descartan los clips de la sesión previa.
+    if (this.camaraBloqueada()) {
       this.fallo.set(this.tituloCamara());
       return;
     }
     this.sesion.iniciar();
     if (this.sesion.limiteDiario()) return;
-    const stream = this.video()?.nativeElement.srcObject as MediaStream | null;
-    if (stream && !this.grabador.iniciarAnillo(stream)) {
-      this.fallo.set(MENSAJE_SIN_MIME);
-      this.sesion.finalizar('abandono');
-    }
+    // La sesión efectivamente arrancó: recién aquí se descartan los clips anteriores.
+    this.revocarClips();
+    this.clips.set([]);
+    this.abandonando.set(false);
+    this.clipActivo.set(false);
   }
 
   /** Enciende la cámara (al abrir el modo o al reintentar tras un permiso denegado). No arranca el anillo. */
@@ -236,6 +268,12 @@ export class VigilanciaComponent {
     await this.camara.iniciar(video);
   }
 
+  /** true cuando el estado de la cámara no permite abrir una sesión (permiso denegado, ocupada o sin dispositivo). */
+  private camaraBloqueada(): boolean {
+    const estado = this.camara.estado();
+    return estado === 'denegada' || estado === 'ocupada' || estado === 'no_disponible';
+  }
+
   protected medirVideo(): void {
     const video = this.video()?.nativeElement;
     if (!video) return;
@@ -243,10 +281,18 @@ export class VigilanciaComponent {
   }
 
   /**
-   * Toque confirmado (tap en caja, marca manual o Intro) o movimiento del objetivo fijado. Antes de la sesión
-   * solo guarda la selección; durante la vigilancia dispara un clip, salvo que ya haya uno abierto o falte cupo.
+   * Cambió la selección (toque confirmado o seguimiento del objetivo fijado). Solo actualiza el estado: el clip
+   * se dispara con `onConfirmado`, porque mover la caja fijada no es un toque nuevo.
    */
   protected onSeleccion(r: ResultadoSeleccion | null): void {
+    this.seleccion.set(r);
+  }
+
+  /**
+   * Toque confirmado (tap en caja, marca manual o Intro). Durante la vigilancia dispara un clip, salvo que ya
+   * haya uno abierto o falte cupo.
+   */
+  protected onConfirmado(r: ResultadoSeleccion | null): void {
     this.seleccion.set(r);
     if (!r) return;
     if (this.sesion.estado() !== 'vigilando' || this.camara.estado() !== 'activa') return;
@@ -264,7 +310,6 @@ export class VigilanciaComponent {
     );
     this.clipActivo.set(true);
     this.fallo.set('');
-    this.detector.pausar();
     try {
       const resultado = await this.grabador.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => this.objetivoVisible() });
       // La sesión se cerró (Terminar vigilancia): el clip en curso se descarta y no se suma a la lista.
@@ -283,7 +328,6 @@ export class VigilanciaComponent {
       this.fallo.set(MENSAJE_NO_REPRODUCIBLE);
     } finally {
       this.clipActivo.set(false);
-      if (this.sesion.estado() === 'vigilando') this.detector.reanudar();
     }
   }
 

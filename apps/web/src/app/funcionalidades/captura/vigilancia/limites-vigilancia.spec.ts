@@ -36,8 +36,8 @@ describe('límites diarios de vigilancia', () => {
   it('usa el día calendario LOCAL, no UTC', () => {
     expect(claveDia(new Date(2026, 9, 1, 23, 59))).toBe('2026-10-01');
     expect(claveDia(new Date(2026, 9, 2, 0, 1))).toBe('2026-10-02');
-    expect(claveSesiones('2026-10-01')).toBe('qtpillo.vigilancia.sesiones.2026-10-01');
-    expect(claveClips('2026-10-01')).toBe('qtpillo.vigilancia.clips.2026-10-01');
+    expect(claveSesiones('2026-10-01')).toBe('qtpillo.vigilancia.v2.sesiones.2026-10-01');
+    expect(claveClips('2026-10-01')).toBe('qtpillo.vigilancia.v2.clips.2026-10-01');
   });
 
   it('bloquea la cuarta sesión del mismo día y deja la primera del día siguiente', () => {
@@ -123,5 +123,17 @@ describe('límites diarios de vigilancia', () => {
     });
     expect(leerContadores(almacen, '2026-10-01')).toEqual({ sesiones: 0, clips: 0 });
     expect(puedeIniciarSesion(almacen, '2026-10-01')).toBe(true);
+  });
+
+  it('[E1] desbloquea el cupo ignorando los contadores v1 previos (claves v2)', () => {
+    const almacen = almacenFalso({
+      'qtpillo.vigilancia.sesiones.2026-10-01': '3',
+      'qtpillo.vigilancia.clips.2026-10-01': '9',
+    });
+    expect(leerContadores(almacen, '2026-10-01')).toEqual({ sesiones: 0, clips: 0 });
+    expect(puedeIniciarSesion(almacen, '2026-10-01')).toBe(true);
+    // Los contadores nuevos viven en su propia clave.
+    registrarSesion(almacen, '2026-10-01');
+    expect(almacen.getItem('qtpillo.vigilancia.v2.sesiones.2026-10-01')).toBe('1');
   });
 });

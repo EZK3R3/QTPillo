@@ -152,7 +152,7 @@
       "valor_visible": true
     },
     {
-      "clave": "qtpillo.vigilancia.sesiones.<fecha>",
+      "clave": "qtpillo.vigilancia.v2.sesiones.<fecha>",
       "patron": true,
       "almacen": "localStorage",
       "categoria": "necesaria",
@@ -162,7 +162,7 @@
       "valor_visible": false
     },
     {
-      "clave": "qtpillo.vigilancia.clips.<fecha>",
+      "clave": "qtpillo.vigilancia.v2.clips.<fecha>",
       "patron": true,
       "almacen": "localStorage",
       "categoria": "necesaria",

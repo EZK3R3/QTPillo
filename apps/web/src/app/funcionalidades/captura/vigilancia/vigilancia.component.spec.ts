@@ -41,7 +41,15 @@ interface Dobles {
     registrarClip: Mock;
     finalizar: Mock;
   };
-  readonly grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock };
+  readonly grabador: {
+    iniciarAnillo: Mock;
+    dispararClip: Mock;
+    detenerAnillo: Mock;
+    cortarClip: Mock;
+    activo: Mock;
+    pausarAnillo: Mock;
+    reanudarAnillo: Mock;
+  };
 }
 
 function dobles(): Dobles {
@@ -57,8 +65,11 @@ function dobles(): Dobles {
     estado: camaraEstado,
     iniciar: vi.fn(async (video: HTMLVideoElement) => {
       Object.defineProperty(video, 'srcObject', { configurable: true, value: {} });
+      camaraEstado.set('activa');
     }),
-    detener: vi.fn(),
+    detener: vi.fn(() => {
+      if (camaraEstado() === 'activa' || camaraEstado() === 'solicitando') camaraEstado.set('inactiva');
+    }),
   };
   const detector = {
     estado: detectorEstado,
@@ -86,6 +97,9 @@ function dobles(): Dobles {
     dispararClip: vi.fn(async () => clipFalso()),
     detenerAnillo: vi.fn(),
     cortarClip: vi.fn(),
+    activo: vi.fn(() => false),
+    pausarAnillo: vi.fn(),
+    reanudarAnillo: vi.fn(),
     mimeElegido: vi.fn(() => 'video/webm'),
   };
   return { camara, detector, sesion, grabador };
@@ -133,6 +147,7 @@ describe('qx-vigilancia', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
 
   it('antes de iniciar, el toque solo selecciona: no dispara y la instrucción pide iniciar', async () => {
@@ -230,5 +245,87 @@ describe('qx-vigilancia', () => {
     const ocurrencias = texto.split('Ya hiciste 3 sesiones hoy').length - 1;
     expect(ocurrencias).toBe(1);
     expect(q('instruccion-vigilancia')!.textContent).not.toContain('Ya hiciste 3 sesiones hoy');
+  });
+
+  it('durante el clip no pausa el detector: el corte por visibilidad usa detecciones reales', async () => {
+    const d = await montar();
+    await iniciarSesion();
+    const pausasAntes = d.detector.pausar.mock.calls.length;
+    await tocar();
+    expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
+    expect(d.detector.pausar.mock.calls.length).toBe(pausasAntes);
+  });
+
+  it('mover la caja fijada no dispara un clip; un toque nuevo sí', async () => {
+    const d = await montar();
+    await tocar(); // fija el vehículo antes de la sesión: no dispara
+    expect(d.grabador.dispararClip).not.toHaveBeenCalled();
+    await iniciarSesion();
+    d.detector.detecciones.set([{ ...CARRO, bbox: [0.14, 0.42, 0.3, 0.3], confianza: 0.9 }]);
+    await fixture.whenStable();
+    expect(d.grabador.dispararClip).not.toHaveBeenCalled();
+    await tocar();
+    expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Seguir vigilando" reenciende la cámara, arranca el anillo y muestra el visor', async () => {
+    const d = await montar();
+    await iniciarSesion();
+    await tocar();
+    q<HTMLButtonElement>('btn-terminar-vigilancia')!.click();
+    await fixture.whenStable();
+    expect(q('revision-clips')).not.toBeNull();
+    expect(d.camara.detener).toHaveBeenCalled();
+    const anillosAntes = d.grabador.iniciarAnillo.mock.calls.length;
+    q<HTMLButtonElement>('btn-seguir-vigilando')!.click();
+    await fixture.whenStable();
+    expect(d.sesion.iniciar).toHaveBeenCalledTimes(2);
+    expect(q('visor-vigilancia')).not.toBeNull();
+    expect(d.grabador.iniciarAnillo.mock.calls.length).toBeGreaterThan(anillosAntes);
+  });
+
+  it('si el arranque falla no descarta los clips de la sesión anterior', async () => {
+    const d = await montar();
+    await iniciarSesion();
+    await tocar();
+    q<HTMLButtonElement>('btn-terminar-vigilancia')!.click();
+    await fixture.whenStable();
+    expect(q('clip-video-1')).not.toBeNull();
+    d.camara.estado.set('denegada');
+    q<HTMLButtonElement>('btn-seguir-vigilando')!.click();
+    await fixture.whenStable();
+    expect(d.sesion.iniciar).toHaveBeenCalledTimes(1);
+    expect(q('revision-clips')).not.toBeNull();
+    expect(q('clip-video-1')).not.toBeNull();
+  });
+
+  it('al finalizar se apaga el anillo y la cámara, y el clip en curso se descarta', async () => {
+    const d = await montar();
+    let resolver: (r: ResultadoClip) => void = () => undefined;
+    d.grabador.dispararClip.mockReturnValue(
+      new Promise<ResultadoClip>((res) => {
+        resolver = res;
+      }),
+    );
+    await iniciarSesion();
+    q('zona-tap')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 100, clientY: 165 }));
+    expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
+    q<HTMLButtonElement>('btn-terminar-vigilancia')!.click();
+    await fixture.whenStable();
+    expect(d.grabador.detenerAnillo).toHaveBeenCalled();
+    expect(d.camara.detener).toHaveBeenCalled();
+    resolver(clipFalso());
+    await fixture.whenStable();
+    expect(d.sesion.registrarClip).not.toHaveBeenCalled();
+  });
+
+  it('en segundo plano pausa el recorder y al volver a primer plano lo reanuda', async () => {
+    const d = await montar();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(d.grabador.pausarAnillo).toHaveBeenCalledTimes(1);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(d.grabador.reanudarAnillo).toHaveBeenCalledTimes(1);
   });
 });

@@ -77,7 +77,9 @@ export class SesionVigilanciaService {
   private sesionRegistrada = false;
 
   private readonly alCambiarVisibilidad = (): void => {
+    // Oculto: pausa (nunca se graba en segundo plano). Visible: reanuda la sesión que quedó pausada.
     if (document.visibilityState === 'hidden') this.pausar('background');
+    else this.reanudar();
   };
   private readonly alSalir = (): void => this.pausar('abandono');
 

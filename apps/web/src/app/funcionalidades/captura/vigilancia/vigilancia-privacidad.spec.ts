@@ -32,7 +32,7 @@ interface Dobles {
     finalizar: Mock;
     registrarClip: Mock;
   };
-  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock };
+  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock; activo: Mock; pausarAnillo: Mock; reanudarAnillo: Mock };
 }
 
 function dobles(): Dobles {
@@ -80,6 +80,9 @@ function dobles(): Dobles {
       }),
       detenerAnillo: vi.fn(),
       cortarClip: vi.fn(),
+      activo: vi.fn(() => false),
+      pausarAnillo: vi.fn(),
+      reanudarAnillo: vi.fn(),
     },
   };
 }

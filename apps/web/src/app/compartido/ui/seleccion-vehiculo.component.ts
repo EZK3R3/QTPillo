@@ -146,6 +146,11 @@ export class SeleccionVehiculoComponent {
 
   /** Cada cambio de la selección (también cuando el objetivo fijado se mueve); null al quitarla. */
   readonly seleccion = output<ResultadoSeleccion | null>();
+  /**
+   * Toque confirmado del ciudadano (tap en el visor o Intro). A diferencia de `seleccion`, NO se emite cuando el
+   * objetivo fijado se mueve entre fotogramas ni al limpiar: quien graba solo dispara con una acción explícita.
+   */
+  readonly confirmado = output<ResultadoSeleccion | null>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly destroyRef = inject(DestroyRef);
@@ -282,7 +287,10 @@ export class SeleccionVehiculoComponent {
     const punto = tapAFotograma(fraccion, tamano, this.fotograma(), this.ajuste());
     const elegida = cajaEnPunto(this.detecciones(), punto);
     if (elegida) this.fijar(elegida, anclajeEnCaja(elegida.bbox, punto), 'tap');
-    else this.marcarManual(fraccion);
+    else {
+      this.marcarManual(fraccion);
+      this.confirmar();
+    }
   }
 
   protected tecla(evento: KeyboardEvent): void {
@@ -306,6 +314,7 @@ export class SeleccionVehiculoComponent {
     const ordenadas = [...this.detecciones()].sort((a, b) => a.bbox[0] + a.bbox[2] / 2 - (b.bbox[0] + b.bbox[2] / 2));
     if (!ordenadas.length) {
       this.marcarManual(this.manual() ?? { x: 0.5, y: 0.5 });
+      this.confirmar();
       return;
     }
     const actual = this.fijada();
@@ -323,6 +332,7 @@ export class SeleccionVehiculoComponent {
     this.anuncio.set(`Vehículo marcado: ${ETIQUETAS_CLASE[d.clase]}, ${Math.round(d.confianza * 100)} %`);
     this.mostrarLupa(puntoEnCaja(d.bbox, anclaje));
     this.emitir();
+    this.confirmar();
   }
 
   private marcarManual(fraccion: Punto): void {
@@ -335,6 +345,11 @@ export class SeleccionVehiculoComponent {
 
   private emitir(): void {
     this.seleccion.emit(this.resultado());
+  }
+
+  /** Emite el toque confirmado (solo lo llaman `tocar()`, `intro()` y `fijar()`); el seguimiento nunca lo emite. */
+  private confirmar(): void {
+    this.confirmado.emit(this.resultado());
   }
 
   private medir(): Tamano {

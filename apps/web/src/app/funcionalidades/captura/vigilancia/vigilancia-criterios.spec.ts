@@ -67,7 +67,7 @@ interface DoblesComponente {
     registrarClip: Mock;
     finalizar: Mock;
   };
-  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock };
+  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock; cortarClip: Mock; activo: Mock; pausarAnillo: Mock; reanudarAnillo: Mock };
 }
 
 function doblesComponente(): DoblesComponente {
@@ -100,6 +100,9 @@ function doblesComponente(): DoblesComponente {
       dispararClip: vi.fn(async () => clipFalso()),
       detenerAnillo: vi.fn(),
       cortarClip: vi.fn(),
+      activo: vi.fn(() => false),
+      pausarAnillo: vi.fn(),
+      reanudarAnillo: vi.fn(),
     },
   };
 }

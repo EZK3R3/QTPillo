@@ -91,6 +91,20 @@ describe('SesionVigilanciaService', () => {
     expect(sesion.aviso()).toBeNull();
   });
 
+  it('al volver a primer plano reanuda la sesión pausada sin pedir otra acción', () => {
+    const sesion = crear();
+    sesion.iniciar();
+    sesion.registrarClip();
+    visibilidad('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sesion.estado()).toBe('pausada');
+    visibilidad('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sesion.estado()).toBe('vigilando');
+    expect(sesion.aviso()).toBeNull();
+    expect(sesion.clipsSesion()).toBe(1);
+  });
+
   it('no inicia una cuarta sesión del día y expone el mensaje del límite', () => {
     const sesion = crear(almacenFalso(3));
     sesion.iniciar();

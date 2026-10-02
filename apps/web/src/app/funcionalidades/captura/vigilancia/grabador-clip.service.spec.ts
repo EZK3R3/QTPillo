@@ -35,10 +35,13 @@ import {
  * - Este spec no simula éxito: la reproducción productiva real es manual en dispositivo.
  */
 
-/** Doble de `MediaRecorder`: cola programable de trozos y `state`/`start`/`stop` mínimos. */class GrabadorFalso {
+/** Doble de `MediaRecorder`: cola programable de trozos y `state`/`start`/`stop`/`pause`/`resume` mínimos. */
+class GrabadorFalso {
   ondataavailable: ((evento: { data: Blob }) => void) | null = null;
   state: 'inactive' | 'recording' | 'paused' = 'inactive';
   timeslice: number | undefined;
+  /** Sin definir por defecto: `volcar()` resuelve al instante. Se asigna en las pruebas de cierre asíncrono. */
+  requestData?: () => void;
 
   constructor(
     readonly stream: unknown,
@@ -52,6 +55,14 @@ import {
 
   stop(): void {
     this.state = 'inactive';
+  }
+
+  pause(): void {
+    if (this.state === 'recording') this.state = 'paused';
+  }
+
+  resume(): void {
+    if (this.state === 'paused') this.state = 'recording';
   }
 
   emitir(blob: Blob): void {
@@ -145,7 +156,8 @@ describe('P1 buffer', () => {
     if (esFalloClip(resultado)) return;
     expect(resultado.mime).toBe(mime);
     expect(resultado.preRollS).toBeCloseTo(3, 1);
-    expect(resultado.duracionS).toBeCloseTo(13, 0);
+    // Duración por reloj de pared: pre-roll (3 s) + lo que corrió el clip hasta el tope (≈20 s), no por trozos.
+    expect(resultado.duracionS).toBeCloseTo(23, 0);
     expect(resultado.url.startsWith('blob:')).toBe(true);
   });
 
@@ -186,8 +198,8 @@ describe('P1 buffer', () => {
     if (esFalloClip(resultado)) return;
     const texto = await resultado.blob.text();
     expect(texto.startsWith('INIT')).toBe(true);
-    // El init no cuenta para la duración: 6 de pre-roll + 1 posterior.
-    expect(resultado.duracionS).toBeCloseTo(3.5, 1);
+    // El init no cuenta para el pre-roll: 6 trozos de pre-roll (3 s), sin sumar el trozo de cabecera.
+    expect(resultado.preRollS).toBeCloseTo(3, 1);
   });
 
   it('elige el siguiente MIME de la lista cuando el preferido no está soportado', () => {
@@ -260,8 +272,8 @@ describe('GrabadorClipService', () => {
     const resultado = await promesa;
     expect(esFalloClip(resultado)).toBe(false);
     if (esFalloClip(resultado)) return;
-    // Parcial corto: pre-roll (3 s) + lo poco posterior a la pérdida.
-    expect(resultado.duracionS).toBeLessThan(6);
+    // Parcial corto: pre-roll (3 s) + lo poco posterior a la pérdida (muy por debajo del tope).
+    expect(resultado.duracionS).toBeLessThan(8);
   });
 
   it('no emite ClipLocal y devuelve fallo humano si el Blob no es reproducible', async () => {
@@ -346,5 +358,69 @@ describe('GrabadorClipService', () => {
     expect(esFalloClip(resultado)).toBe(true);
     if (!esFalloClip(resultado)) return;
     expect(resultado.codigo).toBe('sin_stream');
+  });
+
+  it('el toque antes del primer dataavailable no duplica el trozo de inicialización', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    // Sin trozos en el anillo: el primer `dataavailable` (el init) llega recién después del toque.
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    grabador.emitir(trozo(mime, 'INIT'));
+    grabador.emitir(trozo(mime, 'post-0'));
+    vi.advanceTimersByTime(20_500);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    const texto = await resultado.blob.text();
+    expect((texto.match(/INIT/g) ?? []).length).toBe(1);
+    expect(resultado.blob.size).toBe(2 * 100);
+  });
+
+  it('al cortar espera el dataavailable solicitado antes de ensamblar', async () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    for (let i = 0; i < 8; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    let volcado = false;
+    grabador.requestData = () => {
+      volcado = true;
+      setTimeout(() => grabador.emitir(trozo(mime, 'final')), 50);
+    };
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    await vi.advanceTimersByTimeAsync(1000);
+    servicio.cortarClip();
+    // El corte cierra `esperarFin` en el próximo chequeo y pide el volcado, que aún no llegó.
+    await vi.advanceTimersByTimeAsync(110);
+    expect(volcado).toBe(true);
+    let resuelto = false;
+    void promesa.then(() => {
+      resuelto = true;
+    });
+    await Promise.resolve();
+    expect(resuelto).toBe(false);
+    // Llega el `dataavailable` del volcado: el tramo final entra en el clip.
+    await vi.advanceTimersByTimeAsync(60);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    const texto = await resultado.blob.text();
+    expect(texto.endsWith('final'.padEnd(100, '.'))).toBe(true);
+  });
+
+  it('pausarAnillo y reanudarAnillo pausan y reanudan el MediaRecorder sin tocar el anillo', () => {
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    servicio.pausarAnillo();
+    expect(grabador.state).toBe('paused');
+    servicio.reanudarAnillo();
+    expect(grabador.state).toBe('recording');
+    // Sin anillo no lanza ni cambia nada.
+    servicio.detenerAnillo();
+    expect(() => servicio.pausarAnillo()).not.toThrow();
+    expect(() => servicio.reanudarAnillo()).not.toThrow();
   });
 });
