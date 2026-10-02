@@ -250,7 +250,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
         <table class="tabla" data-testid="tabla-reglas">
           <thead>
             <tr>
-              <th scope="col">Ciudad</th><th scope="col">Vehículo</th><th scope="col">Día</th><th scope="col">Dígitos</th><th scope="col">Horario</th><th scope="col">Vigencia</th><th scope="col">Verificado</th>
+              <th scope="col">Ciudad</th><th scope="col">Vehículo</th><th scope="col">Día</th><th scope="col">Dígitos</th><th scope="col">Horario</th><th scope="col">Vigencia</th><th scope="col">Verificado</th><th scope="col">Aplica</th>
             </tr>
           </thead>
           <tbody>
@@ -269,9 +269,22 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
                     [attr.aria-checked]="r.verificado"
                     [attr.aria-label]="'Verificada la regla de ' + r.ciudad + ' ' + dia(r.diaSemana)"
                     [disabled]="ocupado()"
-                    (click)="alternarRegla(r)"
+                    (click)="alternarRegla(r, 'verificado')"
                   >
                     {{ r.verificado ? 'Sí' : 'No' }}
+                  </button>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    role="switch"
+                    [attr.aria-checked]="r.aplica"
+                    [attr.aria-label]="'Aplica regla de ' + r.ciudad + ' ' + dia(r.diaSemana)"
+                    [attr.data-testid]="'aplica-regla-' + r.id"
+                    [disabled]="ocupado()"
+                    (click)="alternarRegla(r, 'aplica')"
+                  >
+                    {{ r.aplica ? 'Sí' : 'No' }}
                   </button>
                 </td>
               </tr>
@@ -547,19 +560,41 @@ export class AdminCatalogosComponent {
     }
   }
 
-  protected async alternarRegla(r: ReglaAdmin): Promise<void> {
-    const nuevo = !r.verificado;
+  /**
+   * Cambia «verificado» o «aplica» de una regla. Cada switch escribe SOLO su campo y recarga: los dos
+   * ejes son independientes entre sí y de las fechas de vigencia. La confirmación y el aviso explican
+   * el efecto de cada uno; un fallo conserva el último estado confirmado y permite reintentar.
+   */
+  protected async alternarRegla(r: ReglaAdmin, campo: 'verificado' | 'aplica'): Promise<void> {
+    const actual = campo === 'verificado' ? r.verificado : r.aplica;
+    const nuevo = !actual;
+    const regla = `${r.tipoVehiculo} · ${this.dia(r.diaSemana)} · ${r.horaInicio.slice(0, 5)}–${r.horaFin.slice(0, 5)}`;
+    if (campo === 'verificado') {
+      await this.escribir(
+        {
+          titulo: `Cambiar «verificado» de la regla de ${r.ciudad}`,
+          filas: [
+            { etiqueta: 'Regla', valor: regla },
+            { etiqueta: 'Cambio', valor: `${actual ? 'Sí' : 'No'} → ${nuevo ? 'Sí' : 'No'}` },
+          ],
+          aviso: 'Una regla sin verificar se muestra como «regla sin cotejar» en cada expediente que la use.',
+        },
+        () => this.servicio.actualizarRegla(r.id, { verificado: nuevo }),
+        `Regla de ${r.ciudad}: verificada ${nuevo ? 'Sí' : 'No'}.`,
+      );
+      return;
+    }
     await this.escribir(
       {
-        titulo: `Cambiar «verificado» de la regla de ${r.ciudad}`,
+        titulo: `Cambiar «aplica» de la regla de ${r.ciudad}`,
         filas: [
-          { etiqueta: 'Regla', valor: `${r.tipoVehiculo} · ${this.dia(r.diaSemana)} · ${r.horaInicio.slice(0, 5)}–${r.horaFin.slice(0, 5)}` },
-          { etiqueta: 'Cambio', valor: `${r.verificado ? 'Sí' : 'No'} → ${nuevo ? 'Sí' : 'No'}` },
+          { etiqueta: 'Regla', valor: regla },
+          { etiqueta: 'Cambio', valor: `${actual ? 'Sí' : 'No'} → ${nuevo ? 'Sí' : 'No'}` },
         ],
-        aviso: 'Una regla sin verificar se muestra como «regla sin cotejar» en cada expediente que la use.',
+        aviso: 'Una regla «No aplica» dejará de participar en la lectura ciudadana, pero seguirá visible en la tabla como «No aplica».',
       },
-      () => this.servicio.actualizarRegla(r.id, nuevo),
-      `Regla de ${r.ciudad}: verificada ${nuevo ? 'Sí' : 'No'}.`,
+      () => this.servicio.actualizarRegla(r.id, { aplica: nuevo }),
+      `Regla de ${r.ciudad}: aplica ${nuevo ? 'Sí' : 'No'}.`,
     );
   }
 

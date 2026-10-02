@@ -42,7 +42,8 @@ describe('InventarioDispositivoComponent', () => {
   it('una fila por dato con estado, categoría, dónde, nombre técnico y conservación; nunca el contenido', async () => {
     const { el } = await montar();
     const filas = [...el.querySelectorAll<HTMLElement>('[data-testid="inventario-fila"]')];
-    expect(filas).toHaveLength(REGISTRO_ALMACENAMIENTO.entradas.length - 1 + 1);
+    // Una por entrada que aplica al portal (las solo del backoffice no) y una por lo no declarado.
+    expect(filas).toHaveLength(REGISTRO_ALMACENAMIENTO.entradas.filter((e) => e.superficie.includes('portal')).length + 1);
     const sesion = filas.find((f) => f.dataset['clave'] === 'sb-<ref>-auth-token' && f.dataset['almacen'] === 'localStorage')!;
     expect(sesion.dataset['estado']).toBe('guardado');
     expect(sesion.textContent).toContain('Necesaria');

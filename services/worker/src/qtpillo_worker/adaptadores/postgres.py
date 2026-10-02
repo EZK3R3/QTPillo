@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
+import threading
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
-from ..errores import describir_error, mensaje_diag, traducir_error_sql
+from ..errores import (
+    CODIGO_POSESION_PERDIDA,
+    describir_error,
+    mensaje_diag,
+    posesion_perdida,
+    traducir_error_sql,
+)
 
 log = logging.getLogger(__name__)
 
@@ -18,6 +26,18 @@ _CODIGO_MAX = 61
 _CODIGO_CONTRATO = re.compile(r"^[a-z][a-z0-9_]{2,60}$")
 _CODIGO_INVALIDO = re.compile(r"[^a-z0-9_]+")
 _CODIGO_POR_DEFECTO = "error_ejecucion"
+#: Segundos para abrir una conexión. Sin él, un host que no responde deja el
+#: hilo bloqueado en el handshake TCP mientras el latido sigue renovando.
+CONEXION_TIMEOUT_S = 10
+#: Posesiones recordadas por proceso: una por corrida en curso (WORKER_CONCURRENCY ≤ 8).
+_MAX_POSESIONES = 64
+
+
+def conectar_psycopg() -> Callable[..., Any]:
+    """`psycopg.connect` con `connect_timeout`; lo comparten todos los adaptadores."""
+    import psycopg
+
+    return functools.partial(psycopg.connect, connect_timeout=CONEXION_TIMEOUT_S)
 
 
 def _sqlstate(exc: BaseException) -> str:
@@ -85,12 +105,16 @@ class PostgresWorker:
     def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None):
         self.database_url = database_url
         self._connect = connect
+        # analisis_id -> (worker_id, intento) de la corrida tomada por este proceso.
+        # Las funciones de la cola reciben siempre esa posesión: la base rechaza
+        # (`analisis_posesion_perdida`) latir o cerrar el intento de otro worker.
+        self._posesiones: dict[str, tuple[str, int]] = {}
+        self._posesiones_lock = threading.Lock()
 
     def _factory(self):
         if self._connect is not None:
             return self._connect
-        import psycopg
-        return psycopg.connect
+        return conectar_psycopg()
 
     @contextmanager
     def _call(self, sql: str, params: tuple[Any, ...] = ()) -> Iterator[Any]:
@@ -106,7 +130,50 @@ class PostgresWorker:
                 _operacion(sql), type(exc).__name__, _sqlstate(exc) or "-",
                 _mensaje_diag(exc),
             )
-            raise traducir_error_sql(exc, fase="persistencia") from exc
+            traducido = traducir_error_sql(exc, fase="persistencia")
+            if traducido.codigo == CODIGO_POSESION_PERDIDA:
+                raise posesion_perdida() from exc
+            raise traducido from exc
+
+    # --- Posesión de la corrida ------------------------------------------------
+    def recordar_posesion(self, analisis_id: Any, worker_id: str, intento: int) -> None:
+        with self._posesiones_lock:
+            if len(self._posesiones) >= _MAX_POSESIONES:
+                self._posesiones.pop(next(iter(self._posesiones)))
+            self._posesiones[str(analisis_id)] = (str(worker_id), int(intento))
+
+    def olvidar_posesion(self, analisis_id: Any) -> None:
+        with self._posesiones_lock:
+            self._posesiones.pop(str(analisis_id), None)
+
+    def posesion(
+        self, analisis_id: Any, worker_id: str | None = None, intento: int | None = None,
+    ) -> tuple[str | None, int | None]:
+        """Posesión explícita o la recordada al tomar la corrida."""
+        if worker_id is not None and intento is not None:
+            return str(worker_id), int(intento)
+        with self._posesiones_lock:
+            recordada = self._posesiones.get(str(analisis_id))
+        if recordada is None:
+            log.warning("posesion_desconocida analisis=%s", analisis_id)
+            return worker_id, intento
+        return (
+            str(worker_id) if worker_id is not None else recordada[0],
+            int(intento) if intento is not None else recordada[1],
+        )
+
+    def _cerrar(self, sql: str, analisis_id: Any, args: tuple[Any, ...],
+                worker_id: str | None, intento: int | None) -> None:
+        """Cierre con posesión; la corrida se olvida tanto si cierra como si se perdió."""
+        worker, intento_tomado = self.posesion(analisis_id, worker_id, intento)
+        try:
+            with self._call(sql, (analisis_id, *args, worker, intento_tomado)):
+                pass
+        except Exception as exc:
+            if getattr(exc, "codigo", None) == CODIGO_POSESION_PERDIDA:
+                self.olvidar_posesion(analisis_id)
+            raise
+        self.olvidar_posesion(analisis_id)
 
     @staticmethod
     def _one(cursor: Any) -> dict[str, Any] | None:
@@ -139,6 +206,9 @@ class PostgresWorker:
     def tomar_analisis(self, worker_id: str) -> dict[str, Any] | None:
         with self._call("select * from public.tomar_analisis(%s)", (worker_id,)) as cur:
             trabajo = self._one(cur)
+        if trabajo and trabajo.get("analisis_id") is not None:
+            self.recordar_posesion(
+                trabajo["analisis_id"], worker_id, int(trabajo.get("intento") or 0))
         if trabajo is None or not trabajo.get("reporte_id"):
             return trabajo
         # La base entrega `reporte_id` como `uuid.UUID`; se normaliza aquí, junto
@@ -242,17 +312,49 @@ class PostgresWorker:
         """Bytes downloaded through the production Storage adapter are real."""
         return ["real"] * len(evidencia_ids)
 
-    def latir_analisis(self, analisis_id: str) -> None:
-        with self._call("select public.latir_analisis(%s)", (analisis_id,)): pass
+    def latir_analisis(self, analisis_id: str, worker_id: str | None = None,
+                       intento: int | None = None) -> bool:
+        """Renueva el lease; ``False`` si la corrida ya no es de este worker/intento."""
+        worker, intento_tomado = self.posesion(analisis_id, worker_id, intento)
+        with self._call(
+            "select public.latir_analisis(%s, p_worker_id => %s::text, p_intento => %s::integer) as vigente",
+            (analisis_id, worker, intento_tomado),
+        ) as cur:
+            fila = self._one(cur)
+        vigente = None if fila is None else next(iter(fila.values()), None)
+        if vigente is False:
+            self.olvidar_posesion(analisis_id)
+            return False
+        return True
 
-    def reintentar_analisis(self, analisis_id: str, codigo: str, mensaje: str) -> None:
-        with self._call("select public.reintentar_analisis(%s,%s,%s)", (analisis_id, _codigo_error(codigo), mensaje)): pass
+    def liberar_analisis(self, analisis_id: str, worker_id: str | None = None,
+                         intento: int | None = None) -> bool:
+        """Devuelve la corrida a `pendiente` sin consumir intento (apagado ordenado)."""
+        worker, intento_tomado = self.posesion(analisis_id, worker_id, intento)
+        try:
+            with self._call(
+                "select public.liberar_analisis(%s, p_worker_id => %s::text, p_intento => %s::integer) as liberada",
+                (analisis_id, worker, intento_tomado),
+            ) as cur:
+                fila = self._one(cur)
+        finally:
+            self.olvidar_posesion(analisis_id)
+        return bool(fila and next(iter(fila.values()), False))
 
-    def marcar_analisis_incompleto(self, analisis_id: str, codigo: str, mensaje: str) -> None:
-        with self._call("select public.marcar_analisis_incompleto(%s,%s,%s)", (analisis_id, _codigo_error(codigo), mensaje)): pass
+    def reintentar_analisis(self, analisis_id: str, codigo: str, mensaje: str,
+                            worker_id: str | None = None, intento: int | None = None) -> None:
+        self._cerrar("select public.reintentar_analisis(%s, %s, %s, p_worker_id => %s::text, p_intento => %s::integer)",
+                     analisis_id, (_codigo_error(codigo), mensaje), worker_id, intento)
 
-    def completar_analisis(self, analisis_id: str) -> None:
-        with self._call("select public.completar_analisis(%s)", (analisis_id,)): pass
+    def marcar_analisis_incompleto(self, analisis_id: str, codigo: str, mensaje: str,
+                                   worker_id: str | None = None, intento: int | None = None) -> None:
+        self._cerrar("select public.marcar_analisis_incompleto(%s, %s, %s, p_worker_id => %s::text, p_intento => %s::integer)",
+                     analisis_id, (_codigo_error(codigo), mensaje), worker_id, intento)
+
+    def completar_analisis(self, analisis_id: str, worker_id: str | None = None,
+                           intento: int | None = None) -> None:
+        self._cerrar("select public.completar_analisis(%s, p_worker_id => %s::text, p_intento => %s::integer)",
+                     analisis_id, (), worker_id, intento)
 
     def declarar_origen_analisis(self, analisis_id: str, origen: str) -> None:
         """Declara el origen efectivo de la corrida apenas se conoce (declare-once).
@@ -382,12 +484,12 @@ class PostgresWorker:
             raise traducir_error_sql(exc, fase="busqueda",
                                      codigo_por_defecto="embedding_busqueda_fallida") from exc
 
-    def marcar_analisis_incompleto_definitivo(self, analisis_id: str, codigo: str, mensaje: str) -> None:
-        with self._call(
-            "select public.marcar_analisis_incompleto_definitivo(%s,%s,%s)",
-            (analisis_id, _codigo_error(codigo), mensaje),
-        ):
-            pass
+    def marcar_analisis_incompleto_definitivo(self, analisis_id: str, codigo: str, mensaje: str,
+                                              worker_id: str | None = None,
+                                              intento: int | None = None) -> None:
+        self._cerrar(
+            "select public.marcar_analisis_incompleto_definitivo(%s, %s, %s, p_worker_id => %s::text, p_intento => %s::integer)",
+            analisis_id, (_codigo_error(codigo), mensaje), worker_id, intento)
 
     # --- Gobierno del productor remoto de IA generada (CA8) ------------------
     def autorizar_proveedor_ia_generada(

@@ -53,7 +53,7 @@ Voz de QTPillo ([services/api/README.md](../../services/api/README.md) «Voz», 
 
 **MCP** (`mcp`): `SUPABASE_URL` y `SUPABASE_API_DB_URL`; `QTPILLO_SUPABASE_REFS_PERMITIDOS`, `QTPILLO_FIRMA_PRIVADA_PATH` y `OTS_CALENDARS` como la API; `QTPILLO_MCP_TRANSPORTE=http`, `QTPILLO_MCP_HOST=0.0.0.0`, `QTPILLO_MCP_PORT=8100`, `QTPILLO_MCP_PATH=/mcp`; `QTPILLO_MCP_ORIGENES_PERMITIDOS=https://backoffice.qtpillo.com`; `QTPILLO_MCP_PUBLIC_URL=https://mcp.qtpillo.com` y `QTPILLO_MCP_BACKOFFICE_URL=https://backoffice.qtpillo.com` (canal OpenCode con OAuth).
 
-**Worker** (`worker`): `QTPILLO_DATABASE_URL` (la URL de `qtpillo_worker`, `SUPABASE_DB_URL` de `.env.supabase-runtime.local`), `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (solo Storage); `QTPILLO_WORKER_ID=worker-vps-qtpillo`; `QTPILLO_ENTORNO=produccion` (Open-Meteo y Overpass reales, DINOv2 obligatorio); rutas de modelos bajo `/modelos` (`DINOV2_MODELO_DIR`, `MODELOS_DIR`, `NEURALMASK_EGOBLUR_ROSTRO_JIT`, `NEURALMASK_EGOBLUR_PLACA_JIT`, `NEURALMASK_EGOBLUR_MANIFIESTO`); `NEURALMASK_EGOBLUR_TIMEOUT_MS=120000`; `INNTI_DEV_API_KEY` de `.env.remota.local` y las banderas y UUID `NEUROCNT_*` y `DATASET_VERSION_INICIAL` de `.env.worker.local`; lectura de la placa objetivo con Plate Recognizer: `NEURALMASK_OCR_HABILITADO=1`, `NEURALMASK_PLATE_RECOGNIZER_URL=https://api.platerecognizer.com/v1/plate-reader/` (de `.env.worker.local`) y `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (de `.env.remota.local`); un fallo del proveedor no detiene la corrida, la lectura queda como no utilizable; `WORKER_CONCURRENCY=1`. CAT-Net: `CATNET_SOURCE_DIR=/opt/qtpillo/catnet/CAT-Net`, `CATNET_PESOS=/opt/qtpillo/catnet/CAT_full_v2.pth.tar`, `CATNET_MANIFIESTO=/opt/qtpillo/catnet/CATNET_MANIFIESTO.local.json`, `CATNET_NUM_THREADS=4` y `CATNET_TIMEOUT_MS=450000`. `EGOBLUR_RUNTIME_DIR`, `EGOBLUR_RUNTIME_PYTHON`, `CATNET_RUNTIME_DIR` y `CATNET_RUNTIME_PYTHON` vienen fijadas en la imagen. Exportación del dataset a Cloudflare R2 (tarea programada, abajo): `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET=qtpillo-dataset`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (token de objetos limitado al bucket) y `QTPILLO_DATASET_SAL` de `.env.cloudflare.local`; `QTPILLO_EXPORTACION_HABILITADA=1` para encenderla (ausente o `0`, la tarea sale con 0 sin tocar nada) y, opcional, `QTPILLO_EXPORTACION_LIMITE` (defecto 200). El token de cuenta `CLOUDFLARE_API_TOKEN` nunca va al worker.
+**Worker** (`worker`): `QTPILLO_DATABASE_URL` (la URL de `qtpillo_worker`, `SUPABASE_DB_URL` de `.env.supabase-runtime.local`), `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (solo Storage); `QTPILLO_WORKER_ID=worker-vps-qtpillo`; `QTPILLO_ENTORNO=produccion` (Open-Meteo y Overpass reales, DINOv2 obligatorio); rutas de modelos bajo `/modelos` (`DINOV2_MODELO_DIR`, `MODELOS_DIR`, `NEURALMASK_EGOBLUR_ROSTRO_JIT`, `NEURALMASK_EGOBLUR_PLACA_JIT`, `NEURALMASK_EGOBLUR_MANIFIESTO`); `NEURALMASK_EGOBLUR_TIMEOUT_MS=120000`; `INNTI_DEV_API_KEY` de `.env.remota.local` y las banderas y UUID `NEUROCNT_*` y `DATASET_VERSION_INICIAL` de `.env.worker.local`; lectura de la placa objetivo con Plate Recognizer: `NEURALMASK_OCR_HABILITADO=1`, `NEURALMASK_PLATE_RECOGNIZER_URL=https://api.platerecognizer.com/v1/plate-reader/` (de `.env.worker.local`) y `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (de `.env.remota.local`); un fallo del proveedor no detiene la corrida, la lectura queda como no utilizable; `WORKER_CONCURRENCY=1`. CAT-Net: `CATNET_SOURCE_DIR=/opt/qtpillo/catnet/CAT-Net`, `CATNET_PESOS=/opt/qtpillo/catnet/CAT_full_v2.pth.tar`, `CATNET_MANIFIESTO=/opt/qtpillo/catnet/CATNET_MANIFIESTO.local.json`, `CATNET_NUM_THREADS=2` (ver [Recursos por servicio](#recursos-por-servicio)) y `CATNET_TIMEOUT_MS=450000`. `EGOBLUR_RUNTIME_DIR`, `EGOBLUR_RUNTIME_PYTHON`, `CATNET_RUNTIME_DIR` y `CATNET_RUNTIME_PYTHON` vienen fijadas en la imagen. Exportación del dataset a Cloudflare R2 (tarea programada, abajo): `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET=qtpillo-dataset`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (requisito para encender el exportador: token de objetos limitado al bucket, comprobado con un 403 en un bucket ajeno; el emitido tiene alcance de cuenta y se está recreando [pendiente]) y `QTPILLO_DATASET_SAL` de `.env.cloudflare.local`; `QTPILLO_EXPORTACION_HABILITADA=1` para encenderla (ausente o `0`, la tarea sale con 0 sin tocar nada) y, opcional, `QTPILLO_EXPORTACION_LIMITE` (defecto 200). El token de cuenta `CLOUDFLARE_API_TOKEN` nunca va al worker.
 
 **Montajes** (bind, solo lectura):
 
@@ -122,3 +122,69 @@ curl -sI https://backoffice.qtpillo.com/ | grep -Ei "content-security|permission
 ```
 
 Las cabeceras se comparan con [web.md](../../docs/arquitectura/web.md) §10. El worker se comprueba con `python -m qtpillo_worker --preflight` dentro de su contenedor, que no toma trabajo de la cola.
+
+## Endurecimiento y escalado
+
+### Recursos por servicio
+
+Límites (`resources.limits`) y reservas (`resources.reservations`) de Swarm por app, en la configuración avanzada de recursos de cada app en Dokploy, para el VPS de 4 vCPU y 16 GB. La suma de reservas deja margen para Traefik, el panel de Dokploy y las construcciones, que corren en el mismo host; los límites de CPU pueden sumar más de 4 porque solo se disputan bajo carga simultánea.
+
+| App | CPU límite | CPU reserva | Memoria límite | Memoria reserva | Por qué |
+|---|---|---|---|---|---|
+| `worker` | 2,5 | 1,5 | 8 GB | 4 GB | torch, DINOv2 y EgoBlur en proceso; CAT-Net en subproceso con `CATNET_NUM_THREADS=2` (los 2 hilos caben en el límite junto al proceso principal); `WORKER_CONCURRENCY=1` |
+| `api` | 1,5 | 0,5 | 1,5 GB | 512 MB | la voz usa como máximo 2 hilos (hilos × concurrencia ≤ 2) y sube la memoria hasta ~200 MB tras lecturas largas |
+| `mcp` | 0,5 | 0,25 | 512 MB | 256 MB | sin modelos; consultas a la base y firma |
+| `portal`, `backoffice` | 0,25 cada una | 0,1 cada una | 128 MB cada una | 64 MB cada una | nginx sirviendo archivos estáticos |
+
+Con estos límites el worker se configura con `CATNET_NUM_THREADS=2`: con 4 hilos, CAT-Net competiría con el proceso principal dentro de 2,5 CPU y alargaría cada inferencia sin ganar paralelismo. Si una construcción del worker agota la memoria del host, se construye con la app detenida.
+
+### Parada del worker
+
+`stop_grace_period` del worker (en Swarm, `StopGracePeriod` del servicio; se fija en la configuración avanzada de Swarm de la app en Dokploy) ≥ margen de liberación del worker + 10 s: el SIGTERM pide al worker terminar o liberar la corrida activa, y Swarm envía SIGKILL al vencer ese plazo. Con un plazo menor, la corrida queda tomada hasta que `recuperar_analisis_colgados` la devuelva a la cola.
+
+### Proxies de confianza
+
+`FORWARDED_ALLOW_IPS=10.0.1.0/24` en `api` y `mcp`: es la red overlay `dokploy-network` en la que Traefik habla con los contenedores. uvicorn solo acepta `X-Forwarded-For` y `X-Forwarded-Proto` de un par TCP en esa red, de modo que la IP del cliente que usan los límites por IP y la auditoría es la que agrega Traefik, no una que escriba el cliente. La imagen de la API ya trae ese valor; el MCP lo toma de la misma variable. Si Dokploy recrea la red con otra subred, el valor se corrige en las dos apps (`docker network inspect dokploy-network --format '{{(index .IPAM.Config 0).Subnet}}'`); nunca `*`.
+
+### Respaldos
+
+| Qué | Cómo | Frecuencia | Retención |
+|---|---|---|---|
+| Base de datos | `pg_dump --format=custom` con la URL directa del proyecto (no el pooler), cifrado con `age` hacia una clave pública cuya privada vive fuera del VPS, y copia a un almacenamiento externo (otro proveedor o cuenta) | diaria | 30 días + uno mensual por 12 meses |
+| Buckets de Storage | descarga de los tres buckets privados con la API de Storage (`service_role`, solo en el job de respaldo), empaquetado y cifrado igual que la base | diaria | igual que la base |
+| Clave de firma y manifiestos de modelos | `/opt/qtpillo/secretos` y los manifiestos locales de `/opt/qtpillo/modelos` y `/opt/qtpillo/catnet`, cifrados | en cada cambio | todas las versiones |
+
+La prueba de restauración es parte del respaldo: una vez al mes, el último respaldo se restaura en una base desechable (`supabase start` local o el arnés), se corre `verificar_cadena()` sobre una muestra de reportes y se comprueba que los objetos de Storage de esos reportes existen y coinciden con su `sha256` registrado. Un respaldo que no se ha restaurado no cuenta como respaldo. Los pesos de los modelos no se respaldan: se vuelven a provisionar desde su fuente fijada por hash ([Modelos del worker](#modelos-del-worker)).
+
+### Monitoreo y alertas
+
+- **Salud externa**: un monitor fuera del VPS (por ejemplo, Uptime Kuma en otro host o un servicio de uptime) consulta cada minuto `https://api.qtpillo.com/v1/salud` y `https://mcp.qtpillo.com/salud`, y `https://app.qtpillo.com/` y `https://backoffice.qtpillo.com/`, con alerta tras dos fallos seguidos y aviso de vencimiento del certificado a 14 días.
+- **Cola atascada**: alerta si hay filas de `analisis` en `pendiente` con más de 15 minutos de antigüedad, o en `en_proceso` sin latido (`latir_analisis`) por encima del umbral de `recuperar_analisis_colgados`. La consulta corre con un rol de solo lectura en una transacción `read only` y el monitor solo recibe el conteo, nunca filas.
+- **Host**: uso de disco por encima del 80 % (las imágenes del worker pesan ~13 GB por versión; `docker image prune` tras cada despliegue exitoso) y memoria disponible por debajo de 1 GB.
+
+### Panel y rama de despliegue
+
+- **Panel de Dokploy**: doble factor (TOTP) activado para cada cuenta del panel y acceso a `panel.qtpillo.com` restringido a una lista de IPs permitidas (middleware `ipAllowList` de Traefik en el router del panel, o el cortafuegos de Hostinger si el panel se publica en un puerto propio). Las cuentas son personales; ninguna se comparte.
+- **Rama `development`**: es la rama que despliega, así que su protección es la del autodeploy. Protección de rama con PR obligatorio, sin push directo ni force-push, y los checks obligatorios `contratos-y-documentacion`, `worker`, `supabase-real`, `contenedores (api)`, `contenedores (mcp)`, `web`, `web-superficies (portal)`, `web-superficies (backoffice)` y `seguridad-dependencias` en verde antes del merge. En Dokploy, el autodeploy de cada app sigue escuchando `development`: sin la protección, un push directo despliega sin checks.
+
+### Escalar el worker
+
+El worker escala horizontalmente con varias réplicas de la app (`Replicas` en Dokploy) o subiendo `WORKER_CONCURRENCY`. La cola lo admite: `tomar_analisis()` toma filas con `for update skip locked`, y cada corrida queda poseída por el par `worker_id` + `intento`, así que una réplica no puede cerrar ni liberar una corrida que otra tomó, ni una corrida reintentada puede ser cerrada por la toma anterior. Requisitos:
+
+- `QTPILLO_WORKER_ID` distinto por réplica, porque la posesión y los registros se atribuyen por ese identificador. En Swarm, la plantilla `worker-vps-qtpillo-{{.Task.Slot}}` da uno por réplica; comprobar en el contenedor (`printenv QTPILLO_WORKER_ID`) que Dokploy la entrega expandida, o crear una app por réplica con su identificador.
+- Memoria: cada réplica carga sus propios modelos; con 16 GB caben dos réplicas con los límites de arriba solo si la API y el MCP se quedan en una. Más réplicas exigen un segundo host en el Swarm (con sus propios montajes de `/opt/qtpillo/modelos` y `/opt/qtpillo/catnet`).
+- CAT-Net multiplica su costo por réplica: con dos réplicas, `CATNET_NUM_THREADS=1` en cada una.
+- Proveedores externos con cuota (Innti, Plate Recognizer, Open-Meteo, Overpass) reciben el tráfico sumado de todas las réplicas.
+
+### Escalar la API y el MCP
+
+Varias réplicas de `api` o `mcp` funcionan detrás de Traefik sin estado de sesión compartido, pero los límites que cada proceso lleva en memoria dejan de ser exactos: cada réplica cuenta por su lado, y con N réplicas el tope efectivo llega a N veces el configurado.
+
+| Límite en memoria | Qué deja de ser exacto con N réplicas |
+|---|---|
+| Asistente: mensajes por identidad y ventana, concurrencia, presupuesto global por minuto y `QTPILLO_ASISTENTE_DIARIO` | el presupuesto diario de respuestas con IA y el gasto en el gateway pueden llegar a N × 1 500 |
+| Voz: caracteres por identidad y ventana, caracteres por minuto del proceso, peticiones en curso por identidad | el costo de CPU por identidad se multiplica por N |
+| Descargas de originales por identidad y por IP, verificaciones públicas por minuto, rechazos por ventana | un cliente que reparte peticiones entre réplicas obtiene hasta N veces su cupo |
+| MCP: límite por cliente e IP | igual: N veces el cupo por cliente |
+
+Mientras haya una sola réplica, esos límites son exactos. Para escalar sin perder la exactitud, los contadores se mueven a un almacén compartido (la base, con una tabla de cupos y ventanas, o un Redis en la red interna) antes de subir réplicas, o los topes se dividen entre N al configurarlas. Con la voz activada, cada réplica de la API carga su propio modelo (~95 MB) y respeta por separado el máximo de 2 hilos, así que dos réplicas pueden ocupar los 4 vCPU.

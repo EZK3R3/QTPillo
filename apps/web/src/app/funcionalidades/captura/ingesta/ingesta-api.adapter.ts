@@ -78,7 +78,8 @@ export class IngestaApiAdapter implements PuertoIngesta {
     try {
       creado = await this.api.post(RUTA_REPORTES, payload, esReporteCreadoV1, recibos.length ? { [CABECERA_RECIBOS]: recibos.join(',') } : {});
     } catch (e) {
-      if (e instanceof ErrorApi && e.status === 409) return confirmarRecibido(this.supabase.cliente, payload.reporte_id);
+      // 409 `evidencia_no_subida` no es un reporte ya recibido: un original citado no está en Storage.
+      if (e instanceof ErrorApi && e.status === 409 && e.code !== 'evidencia_no_subida') return confirmarRecibido(this.supabase.cliente, payload.reporte_id);
       throw desdeErrorApi(e, this.ahora());
     }
     if (creado.reporte_id.toLowerCase() !== payload.reporte_id.toLowerCase()) throw new ErrorIngesta('servidor', 'FORMA');

@@ -44,6 +44,7 @@ export interface ReglaAdmin {
   readonly vigenteDesde: string;
   readonly vigenteHasta: string | null;
   readonly verificado: boolean;
+  readonly aplica: boolean;
 }
 
 /** Opción del selector de ciudad del alta: el `codigo_dane` viaja a la fila, el nombre se muestra. */
@@ -84,9 +85,9 @@ interface RespuestaEscritura<T = unknown> {
 /**
  * Administración con el JWT del administrador. El corpus CNT (`infracciones` e `infraccion_literales`)
  * es SOLO lectura directa: `publicarCorpus` es su única vía humana (RPC atómica `publicar_corpus_cnt`,
- * lote 75). `perfiles.rol` y el `verificado` de `reglas_pico_placa` siguen siendo UPDATE con `select`
- * para comprobar que tocaron una fila (con RLS, un UPDATE sin permiso no da error: afecta 0 filas). Los
- * perfiles de ejecución nunca se escriben directamente (DA-17): un borrador nace con
+ * lote 75). `perfiles.rol` y `verificado`/`aplica` de `reglas_pico_placa` siguen siendo UPDATE con
+ * `select` para comprobar que tocaron una fila (con RLS, un UPDATE sin permiso no da error: afecta 0
+ * filas). Los perfiles de ejecución nunca se escriben directamente (DA-17): un borrador nace con
  * `antifraude.crear_borrador_perfil` y se publica con `antifraude.publicar_perfil`, que retira el
  * vigente en la misma transacción (A-03).
  */
@@ -119,7 +120,7 @@ export class AdminService {
     const data = await resolverRespuesta(
       this.supabase.cliente
         .from('reglas_pico_placa')
-        .select('id, ciudad_id, tipo_vehiculo, dia_semana, posicion_digito, digitos, hora_inicio, hora_fin, vigente_desde, vigente_hasta, verificado, ciudades(nombre)')
+        .select('id, ciudad_id, tipo_vehiculo, dia_semana, posicion_digito, digitos, hora_inicio, hora_fin, vigente_desde, vigente_hasta, verificado, aplica, ciudades(nombre)')
         .order('ciudad_id')
         .order('tipo_vehiculo')
         .order('dia_semana'),
@@ -137,6 +138,7 @@ export class AdminService {
       vigenteDesde: r.vigente_desde,
       vigenteHasta: r.vigente_hasta,
       verificado: r.verificado,
+      aplica: r.aplica,
     }));
   }
 
@@ -150,11 +152,12 @@ export class AdminService {
    * Alta de una regla de pico y placa con el JWT del administrador: INSERT directo (RLS `_insert_admin`
    * y grant `insert` ya lo permiten; no hay migración nueva). `reglas-alta.logica.ts` tradujo el
    * borrador a snake_case y forzó `verificado: false`; la base valida las restricciones `reglas_pp_*`.
+   * Una regla nace aplicable (`aplica: true`): la aplicabilidad es una decisión operativa posterior.
    * Un INSERT filtrado por la RLS afecta 0 filas sin error: eso es `ADM-SIN-FILA`.
    */
   async crearRegla(input: NuevaReglaInput): Promise<string> {
     const fila = await this.unaFila<{ id: string }>(
-      this.supabase.cliente.from('reglas_pico_placa').insert({ ...input, verificado: false }).select('id'),
+      this.supabase.cliente.from('reglas_pico_placa').insert({ ...input, verificado: false, aplica: true }).select('id'),
     );
     return fila.id;
   }
@@ -221,8 +224,13 @@ export class AdminService {
     return resolverDato(this.supabase.cliente.rpc('publicar_corpus_cnt', { p_cambios: cambios as unknown as Json }));
   }
 
-  async actualizarRegla(id: string, verificado: boolean): Promise<void> {
-    await this.unaFila(this.supabase.cliente.from('reglas_pico_placa').update({ verificado }).eq('id', id).select('id'));
+  /**
+   * Actualiza `verificado` y/o `aplica` de una regla: un único UPDATE parcial por campo. Ambos ejes
+   * son independientes entre sí y de las fechas de vigencia; un UPDATE filtrado por la RLS afecta 0
+   * filas sin error y se traduce en `ADM-SIN-FILA` vía `unaFila`.
+   */
+  async actualizarRegla(id: string, parche: { readonly verificado?: boolean; readonly aplica?: boolean }): Promise<void> {
+    await this.unaFila(this.supabase.cliente.from('reglas_pico_placa').update(parche).eq('id', id).select('id'));
   }
 
   async cambiarRol(id: string, rol: RolUsuario): Promise<void> {

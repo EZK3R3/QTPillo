@@ -18,6 +18,10 @@ Las guardas viven en `qtpillo_adaptadores.configuracion` (compartidas con el ser
   `QTPILLO_VOZ_MAX_CARACTERES` no pasa de 300, el `maxLength` de `voz_solicitud.v1`, y `QTPILLO_VOZ_MAX_NORMALIZADOS`
   no pasa de 600. Que el modelo exista no se comprueba aquí: sin él la API arranca y `GET /v1/voz` dice
   `disponible: false`.
+- Protección (`LimitesProteccion`): originales por sesión y por dirección por hora, verificaciones por dirección por
+  minuto con su caché, y rechazos de api key por dirección y ventana, cada uno con defecto y rango acotado.
+- Conexiones a la base (`qtpillo_adaptadores.postgres.LimitesConexion`): `QTPILLO_DB_POOL_*`,
+  `QTPILLO_DB_CONNECT_TIMEOUT_SEGUNDOS` y `QTPILLO_DB_STATEMENT_TIMEOUT_MS`, compartidas con el servidor MCP.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ from qtpillo_adaptadores.configuracion import (
     validar_url_supabase,
 )
 from qtpillo_adaptadores.innti import MODELO_POR_DEFECTO, RAZONAMIENTO_POR_DEFECTO, RAZONAMIENTOS
+from qtpillo_adaptadores.postgres import LimitesConexion
 
 PATRON_MODELO_ASISTENTE = re.compile(r"^[A-Za-z0-9._:/-]{1,60}$")
 PATRON_NOMBRE_VOZ = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -82,6 +87,18 @@ LIMITES_VOZ = {
     "QTPILLO_VOZ_CARACTERES_POR_VENTANA": (15_000, 1_000, 1_000_000),
     "QTPILLO_VOZ_VENTANA_SEGUNDOS": (600, 10, 86_400),
     "QTPILLO_VOZ_CARACTERES_POR_MINUTO": (6_000, 1_000, 1_000_000),
+}
+# variable → (defecto, mínimo, máximo), en el orden de los campos de `LimitesProteccion`
+LIMITES_PROTECCION = {
+    "QTPILLO_API_ORIGINALES_POR_HORA": (30, 1, 10_000),
+    "QTPILLO_API_ORIGINALES_POR_HORA_IP": (120, 1, 100_000),
+    "QTPILLO_API_ORIGINALES_GLOBAL_POR_MINUTO": (300, 1, 100_000),
+    "QTPILLO_API_VERIFICACION_POR_MINUTO": (30, 1, 10_000),
+    "QTPILLO_API_VERIFICACION_GLOBAL_POR_MINUTO": (600, 1, 100_000),
+    "QTPILLO_API_VERIFICACION_CACHE_SEGUNDOS": (30, 0, 300),
+    "QTPILLO_API_RECHAZOS_POR_VENTANA": (20, 1, 10_000),
+    "QTPILLO_API_RECHAZOS_VENTANA_SEGUNDOS": (60, 10, 3_600),
+    "QTPILLO_API_RECHAZOS_AUDITADOS_POR_MINUTO": (600, 1, 100_000),
 }
 
 
@@ -128,6 +145,29 @@ class ConfiguracionVoz:
         return self.modelo.stem
 
 
+@dataclass(frozen=True)
+class LimitesProteccion:
+    """Límites en memoria del proceso de las rutas que tocan Storage o la base sin otra cuota previa.
+
+    Originales: `originales_por_hora` por `sub` del JWT (también anónimo), `originales_por_hora_ip` por dirección y
+    `originales_global_por_minuto` en el proceso (429 `limite_originales`). Verificación pública:
+    `verificacion_por_minuto` por dirección y `verificacion_global_por_minuto` en el proceso (429
+    `limite_verificacion`), con una caché de `verificacion_cache_segundos` (0 la apaga) por número de expediente.
+    Rechazos de api key en `/v1/integracion/*` (`RegistroRechazos`): `rechazos_por_ventana` por dirección en
+    `rechazos_ventana_segundos` antes del 429 `limite_llamadas` y `rechazos_auditados_por_minuto` filas con dirección
+    por minuto en `auditoria_log` (el exceso va a una fila agregada sin dirección)."""
+
+    originales_por_hora: int = 30
+    originales_por_hora_ip: int = 120
+    originales_global_por_minuto: int = 300
+    verificacion_por_minuto: int = 30
+    verificacion_global_por_minuto: int = 600
+    verificacion_cache_segundos: int = 30
+    rechazos_por_ventana: int = 20
+    rechazos_ventana_segundos: int = 60
+    rechazos_auditados_por_minuto: int = 600
+
+
 @dataclass(frozen=True, repr=False)
 class Configuracion:
     """Valores ya validados. Los secretos (`anon_key`, `service_role_key`, `db_url`, `recibo_clave`) no aparecen en `repr`."""
@@ -152,6 +192,8 @@ class Configuracion:
     innti_api_key: str = field(default="", repr=False)
     asistente_limites: LimitesAsistente = LimitesAsistente()
     voz: ConfiguracionVoz = ConfiguracionVoz()
+    proteccion: LimitesProteccion = LimitesProteccion()
+    postgres: LimitesConexion = LimitesConexion()
 
     @property
     def asistente_configurado(self) -> bool:
@@ -178,7 +220,7 @@ class Configuracion:
             f"port={self.port}, log_level={self.log_level!r}, refs_permitidos={sorted(self.refs_permitidos)!r}, "
             f"jwt_algoritmos={self.jwt_algoritmos!r}, asistente_configurado={self.asistente_configurado}, "
             f"asistente_modelo={self.asistente_modelo!r}, voz_habilitada={self.voz.habilitada}, "
-            f"voz={self.voz.nombre!r})"
+            f"voz={self.voz.nombre!r}, proteccion={self.proteccion!r}, postgres={self.postgres!r})"
         )
 
     __str__ = __repr__
@@ -235,6 +277,7 @@ class Configuracion:
             )
         if voz.max_normalizados < voz.max_caracteres:
             raise ErrorConfiguracion("QTPILLO_VOZ_MAX_NORMALIZADOS: no menor que QTPILLO_VOZ_MAX_CARACTERES")
+        proteccion = LimitesProteccion(*(_entero(env, nombre, *rango) for nombre, rango in LIMITES_PROTECCION.items()))
 
         return cls(
             supabase_url=supabase_url,
@@ -257,6 +300,8 @@ class Configuracion:
             innti_api_key=clave_innti,
             asistente_limites=limites,
             voz=voz,
+            proteccion=proteccion,
+            postgres=LimitesConexion.desde_entorno(env),
         )
 
     @classmethod
@@ -310,10 +355,12 @@ def _entero(env: Mapping[str, str], nombre: str, defecto: int, minimo: int, maxi
 __all__ = [
     "ALGORITMOS_ASIMETRICOS",
     "LIMITES_ASISTENTE",
+    "LIMITES_PROTECCION",
     "LIMITES_VOZ",
     "MAX_NUCLEOS_VOZ",
     "MODELO_VOZ_POR_DEFECTO",
     "LimitesAsistente",
+    "LimitesProteccion",
     "Configuracion",
     "ConfiguracionVoz",
     "ErrorConfiguracion",

@@ -197,8 +197,10 @@ class RepositorioNeuroCNTPostgres:
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
             return self._connect
-        import psycopg
-        return psycopg.connect
+        # connect_timeout acotado: un host que no responde no bloquea la corrida.
+        from ..postgres import conectar_psycopg
+
+        return conectar_psycopg()
 
     # --- cola ---------------------------------------------------------------
     def registrar(
@@ -434,16 +436,17 @@ class RepositorioNeuroCNTPostgres:
         """Patrones agregados del equipo para el reporte (`casos_parecidos.v1`, lote `casos_parecidos`).
 
         El universo es el del origen de la corrida (real o simulado, DA-67): un análisis
-        simulado nunca recibe antecedentes reales. La base agrega por firma estructurada con
-        k mínimo y no devuelve ids, placas, fechas, textos ni coordenadas.
+        simulado nunca recibe antecedentes reales. Sin la fila del análisis no se asume
+        ningún origen: no se consulta y devuelve ``None`` (la evaluación sigue sin el
+        apartado). La base agrega por firma estructurada con k mínimo y no devuelve ids,
+        placas, fechas, textos ni coordenadas.
         """
         with self._fase("neurocnt_casos_parecidos") as cur:
             self._ejecutar(cur, """
-                select public.casos_parecidos(
-                  %s::uuid,
-                  coalesce((select a.origen_dato from public.analisis a where a.id = %s::uuid),
-                           'real'::public.origen_dato))
-            """, (reporte_id, analisis_id))
+                select public.casos_parecidos(a.reporte_id, a.origen_dato)
+                  from public.analisis a
+                 where a.id = %s::uuid and a.reporte_id = %s::uuid
+            """, (analisis_id, reporte_id))
             fetchone = getattr(cur, "fetchone", None)
             fila = fetchone() if callable(fetchone) else None
         return _jsonb_objeto(fila[0] if fila else None)

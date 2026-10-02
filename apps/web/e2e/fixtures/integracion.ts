@@ -239,7 +239,7 @@ export async function interceptarConsola(page: Page, opciones: OpcionesConsola):
     if (peticion.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: PREFLIGHT });
     (registro.salud as string[]).push('mcp');
     if (opciones.saludMcp === 'caido') return route.abort('connectionrefused');
-    return json(route, 200, { estado: opciones.saludMcp ?? 'ok', version: '0.1.0', transporte: 'http', fastmcp: '3.2.4' });
+    return json(route, 200, { estado: opciones.saludMcp ?? 'ok' });
   });
 
   // Espejo REST de integración.

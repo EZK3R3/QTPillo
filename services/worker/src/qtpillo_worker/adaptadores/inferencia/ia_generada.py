@@ -28,6 +28,7 @@ from typing import Any, Callable, Optional
 
 from ...config import HOSTS_APROBADOS_INNTI_DEV, HOSTS_APROBADOS_OPENCODE_GO
 from .innti_http import destino_https_aprobado
+from .resiliencia import timeout_acotado_s
 
 log = logging.getLogger(__name__)
 
@@ -170,9 +171,10 @@ def _imagen_valida(original: bytes) -> tuple[bool, str]:
     if not original:
         return False, "original_ausente"
     try:
-        from PIL import Image  # type: ignore[import-not-found]
-        from io import BytesIO
-        with Image.open(BytesIO(original)) as imagen:
+        from PIL import Image  # type: ignore[import-not-found]  # noqa: F401
+        from neuralmask.imagen_segura import abrir_imagen
+        # Solo JPEG/PNG/WebP y dentro del techo de píxeles; verify() no decodifica.
+        with abrir_imagen(original) as imagen:
             imagen.verify()
         return True, ""
     except ImportError:
@@ -253,6 +255,15 @@ class IAGeneradaRemota:
         # `evaluar` (que ya lo comprobó antes de reservar).
         if not self.destino_aprobado(destino):
             raise IAGeneradaError("destino_no_aprobado")
+        # Al proveedor viajan los píxeles, no los metadatos: sin EXIF (GPS exacto,
+        # altitud, marca/modelo), XMP, IPTC ni texto, y con el MIME real. Sin
+        # reencodificar: la señal forense mide la compresión de los mismos bytes.
+        from neuralmask.imagen_segura import ImagenRechazada, quitar_metadatos
+
+        try:
+            limpia, mime = quitar_metadatos(original)
+        except ImagenRechazada as exc:
+            raise IAGeneradaError("original_ilegible") from exc
         cuerpo = {
             "model": self.servicio,
             "temperature": 0,
@@ -264,7 +275,7 @@ class IAGeneradaRemota:
                 "content": [
                     {"type": "text", "text": PROMPT_IA_GENERADA},
                     {"type": "image_url", "image_url": {
-                        "url": "data:image/jpeg;base64," + base64.b64encode(original).decode("ascii")}},
+                        "url": f"data:{mime};base64," + base64.b64encode(limpia).decode("ascii")}},
                 ],
             }],
         }
@@ -473,6 +484,10 @@ class IAGeneradaRemota:
                     )
                 except (TypeError, ValueError):
                     pass
+            # Ni más allá del final de la corrida (WORKER_MAX_RUN_SECONDS).
+            restante_ms = timeout_acotado_s(restante_ms / 1000.0) * 1000.0
+            if restante_ms <= 0:
+                return self._cerrar_con_fallo(transferencia_id, "timeout", origen_dato, inicio)
             salida_http = self._request(original, destino, max(0.001, restante_ms) / 1000.0)
             if salida_http.status_code >= 500:
                 return self._cerrar_con_fallo(transferencia_id, "servicio_no_disponible", origen_dato, inicio)

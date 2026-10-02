@@ -30,12 +30,15 @@
 --      pone el worker) y sin ningún uuid: territorio (ciudad, comuna y barrio), contexto,
 --      reporte, vehículos por posición (con el color y la marca observados en la imagen, nunca
 --      los registrales), salidas del análisis vigente, retroalimentación
---      vigente (el vehículo corregido por su posición) y última decisión, sin original,
+--      vigente (el vehículo corregido por su posición) y última decisión (las señales
+--      booleanas como 1 o 0; la marca observada solo en el nivel completo), sin original,
 --      coordenadas, dirección, relato, comentarios ni motivo. Solo en el nivel completo lleva
 --      la placa (OCR y corregida) y las redactadas [{evidencia_id, orden, ruta, sha256}]; en el
 --      reducido no hay placa en ninguna parte.
 --   4. La purga de un reporte exportado pide su retiro total y la exclusión posterior de las
 --      fotos de un caso exportado con fotos pide su retiro de fotos (trg_entrenamiento_retiro);
+--      si la purga o la exclusión ocurren mientras el worker sube el caso, las pide
+--      registrar_casos_exportados al registrarlo (lee el reporte FOR SHARE);
 --      retiros_entrenamiento_pendientes() los lista y confirmar_retiros_entrenamiento() los
 --      cierra. Retiradas las fotos, el caso vuelve a estar pendiente en el nivel reducido.
 --   5. cerrar_exportacion_entrenamiento() fija estado, totales y manifiesto y deja
@@ -137,6 +140,10 @@ create table if not exists public.casos_entrenamiento_exportados (
     and (fotos_retiradas_en is null or retiro_fotos_solicitado_en is not null))
 );
 
+create index if not exists casos_entrenamiento_primera_idx
+  on public.casos_entrenamiento_exportados (primera_exportacion_id);
+create index if not exists casos_entrenamiento_ultima_idx
+  on public.casos_entrenamiento_exportados (ultima_exportacion_id);
 create index if not exists casos_entrenamiento_retiros_idx
   on public.casos_entrenamiento_exportados (reporte_id)
   where (retiro_solicitado_en is not null and retirado_en is null)
@@ -250,7 +257,9 @@ begin
            -- Lo observado en la imagen (color_obs, marca_obs), no la ficha registral.
            'color',           case when lower(btrim(v.color_obs)) = any (c_colores) then lower(btrim(v.color_obs))
                                    when v.color_obs is not null then 'otro' end,
-           'marca',           case when btrim(v.marca_obs) ~ c_marca then btrim(v.marca_obs) end)
+           -- La marca es texto semilibre del VLM: solo en el nivel completo.
+           'marca',           case when p_nivel = 'completo' and btrim(v.marca_obs) ~ c_marca
+                                   then btrim(v.marca_obs) end)
            order by v.posicion) filter (where v.posicion <= 20), '[]'::jsonb),
          coalesce(jsonb_object_agg(v.id::text, v.posicion) filter (where v.posicion <= 20), '{}'::jsonb)
     into v_vehiculos, v_posiciones
@@ -300,7 +309,9 @@ begin
       'senales', coalesce((
         select jsonb_agg(jsonb_build_object('evidencia_orden', s.orden, 'clave', s.clave, 'valor', s.valor)
                          order by s.orden, s.clave)
-          from (select e.orden, sa.clave, sa.valor
+          -- Una señal booleana viaja como 1 o 0: el contrato admite número o null.
+          from (select e.orden, sa.clave,
+                       coalesce(sa.valor, case sa.valor_bool when true then 1 when false then 0 end) as valor
                   from antifraude.senales_antifraude sa
                   join public.evidencias e on e.id = sa.evidencia_id
                  where sa.analisis_id = v_score.analisis_id
@@ -491,8 +502,10 @@ security definer
 set search_path = ''
 as $$
 declare
-  c   jsonb;
-  v_n integer := 0;
+  c         jsonb;
+  v_n       integer := 0;
+  v_estado  public.estado_reporte;
+  v_excluido boolean;
 begin
   perform public.exportacion_guarda();
   if not exists (select 1 from public.exportaciones_entrenamiento x
@@ -532,6 +545,24 @@ begin
           fotos_exportadas = excluded.fotos_exportadas,
           ultima_exportacion_id = excluded.ultima_exportacion_id,
           exportado_en = excluded.exportado_en;
+
+    -- Carrera con la purga o la exclusión: trg_entrenamiento_retiro solo marca casos ya
+    -- registrados. Si el reporte se purgó o se excluyeron sus fotos mientras el worker subía
+    -- este caso, el retiro queda pedido aquí. FOR SHARE espera a la transacción que lo cambia.
+    select rp.estado, rp.entrenamiento_fotos_excluidas into v_estado, v_excluido
+      from public.reportes rp
+     where rp.id = (c ->> 'reporte_id')::uuid
+       for share;
+    update public.casos_entrenamiento_exportados ce
+       set retiro_solicitado_en = case when v_estado = 'purgado'
+                                       then coalesce(ce.retiro_solicitado_en, clock_timestamp())
+                                       else ce.retiro_solicitado_en end,
+           retiro_fotos_solicitado_en = case when v_excluido and ce.fotos_exportadas > 0
+                                             then coalesce(ce.retiro_fotos_solicitado_en, clock_timestamp())
+                                             else ce.retiro_fotos_solicitado_en end
+     where ce.reporte_id = (c ->> 'reporte_id')::uuid
+       and ((v_estado = 'purgado' and ce.retiro_solicitado_en is null)
+            or (v_excluido and ce.fotos_exportadas > 0 and ce.retiro_fotos_solicitado_en is null));
     v_n := v_n + 1;
   end loop;
   return v_n;

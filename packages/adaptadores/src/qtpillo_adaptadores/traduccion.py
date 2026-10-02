@@ -3,6 +3,10 @@
 Regla común a PostgREST y psycopg: `^([a-z_]{3,60}):` en la lista blanca de la ruta → ese `code`; `42501` sin prefijo
 → `acceso_denegado`; `23505` → conflicto de la ruta; `22P02`, `22023`, `23502`, `23503`, `23514` → `contrato_invalido`;
 el resto → `base_datos_no_disponible` sin detalle. Los mensajes de la base nunca llegan al cliente.
+
+En `crear_reporte()`, una coordenada, precisión o fecha de captura fuera de rango llega con SQLSTATE `22023`
+(`invalid_parameter_value`) y sea cual sea su texto es `contrato_invalido` (422 en la ingesta); `evidencia_no_subida`
+(la evidencia citada no está en Storage) es un conflicto con el estado del servidor (409).
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ LISTA_CREAR_REPORTE: ListaBlanca = {
     "metadatos_incoherentes": ("metadatos_incoherentes", "invalido"),
     "consentimiento_invalido": ("consentimiento_invalido", "invalido"),
     "aviso_legal_no_vigente": ("aviso_legal_no_vigente", "invalido"),
+    # La evidencia citada no existe en Storage: el cliente debe subir el original antes de crear el reporte (409).
+    "evidencia_no_subida": ("evidencia_no_subida", "conflicto"),
 }
 LISTA_ACCESO_EVIDENCIA: ListaBlanca = {
     "evidencia_inexistente": ("evidencia_no_encontrada", "no_encontrado"),

@@ -80,6 +80,7 @@ const regla = (tipo: TipoVehiculo, dia: number, digitos: number[], extra: Partia
   exenciones: ['electrico', 'hibrido'],
   fuente_normativa: 'Fuente sintética',
   verificado: true,
+  aplica: true,
   ...extra,
 });
 const REGLAS: ReglaPicoPlaca[] = [

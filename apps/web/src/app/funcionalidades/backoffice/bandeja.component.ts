@@ -22,6 +22,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideRefreshCw } from '@ng-icons/lucide';
 
 import { environment } from '../../../environments/environment';
+import { ALEATORIO_RED, crearSondeo } from '../../compartido/clientes/sondeo';
 import { etiquetaPersonal } from '../../compartido/estados/estados-guia';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { CopiarTextoComponent } from '../../compartido/ui/copiar-texto.component';
@@ -63,10 +64,22 @@ export class FilaBandejaDirective implements FocusableOption {
   }
 }
 
+/** Veces la espera base que puede alcanzar el sondeo de la bandeja cuando nada cambia (30 s → hasta 2 min). */
+export const FACTOR_MAXIMO_SONDEO_BANDEJA = 4;
+
+/** Huella de una lectura de la bandeja: conteos por estado y, de la página, total, filas, estados y scores. */
+export function huellaBandeja(conteos: Partial<Record<EstadoReporte, number>>, pagina: PaginaBandeja): string {
+  const ordenados = Object.entries(conteos).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([ordenados, pagina.total, pagina.filas.map((f) => [f.id, f.estado, f.score, f.decisionUmbral])]);
+}
+
 /**
  * Bandeja de validación (E8a): conteos por estado como filtros, búsqueda
  * por expediente, orden por antigüedad, paginación con `range()`, columnas densas y filas navegables por teclado. Se
- * actualiza por sondeo cada `environment.pollingMs` (`PUBLIC_POLLING_MS`) conservando la selección. En móvil (< 768 px)
+ * actualiza por sondeo (`crearSondeo`) cada `environment.pollingMs` (`PUBLIC_POLLING_MS`) con ±20 % de azar,
+ * conservando la selección: con la pestaña oculta no consulta, al volver a ella refresca de inmediato y, mientras las
+ * vueltas no traen cambios, la espera se duplica hasta `FACTOR_MAXIMO_SONDEO_BANDEJA` veces la base (un cambio, un filtro
+ * o «Actualizar» la devuelven a la base). En móvil (< 768 px)
  * los controles miden 44 px, los filtros por estado forman una fila que se desplaza sola y la tabla se desplaza dentro
  * de su envoltura, nunca la página. Las cifras públicas («El piloto en cifras», E18) ya no viven aquí: el acceso a
  * Métricas queda en la navegación del backoffice.
@@ -97,10 +110,10 @@ export class FilaBandejaDirective implements FocusableOption {
           @if (actualizando()) {
             Actualizando…
           } @else if (ultimaActualizacion()) {
-            Actualizada {{ fecha(ultimaActualizacion()) }} · cada {{ segundosPolling }} s
+            Actualizada {{ fecha(ultimaActualizacion()) }} · cada {{ segundosSondeo() }} s
           }
         </p>
-        <button type="button" class="actualizar" (click)="recargar()" [attr.aria-busy]="actualizando()" aria-keyshortcuts="r" data-testid="btn-actualizar">
+        <button type="button" class="actualizar" (click)="actualizarAhora()" [attr.aria-busy]="actualizando()" aria-keyshortcuts="r" data-testid="btn-actualizar">
           <ng-icon name="lucideRefreshCw" size="20" strokeWidth="1.5" aria-hidden="true" /> Actualizar
         </button>
       </header>
@@ -273,7 +286,8 @@ export class BandejaComponent {
   protected readonly fmt = formatearNumero;
   protected readonly fecha = formatearFechaHora;
   protected readonly fechaCorta = formatearFechaCorta;
-  protected readonly segundosPolling = Math.round(environment.pollingMs / 1000);
+  /** Espera vigente del sondeo, en segundos (crece sin cambios hasta el techo). */
+  protected readonly segundosSondeo = signal(Math.round(environment.pollingMs / 1000));
 
   protected readonly conteos = signal<Partial<Record<EstadoReporte, number>>>({});
   protected readonly pagina = signal<PaginaBandeja | null>(null);
@@ -299,13 +313,25 @@ export class BandejaComponent {
     .withHomeAndEnd()
     .withWrap(false);
   private temporizadorBusqueda: ReturnType<typeof setTimeout> | null = null;
+  /** Huella de la última lectura (conteos y página): si la vuelta siguiente es igual, el sondeo alarga la espera. */
+  private ultimaHuella: string | null = null;
+  private readonly sondeo = crearSondeo({
+    tarea: async () => {
+      const cambio = await this.recargar();
+      this.segundosSondeo.set(Math.round(this.sondeo.esperaActual() / 1000));
+      return cambio;
+    },
+    baseMs: environment.pollingMs,
+    maximoMs: environment.pollingMs * FACTOR_MAXIMO_SONDEO_BANDEJA,
+    aleatorio: inject(ALEATORIO_RED),
+  });
 
   constructor() {
     this.teclado.change.pipe(takeUntilDestroyed()).subscribe((indice) => this.seleccionar(indice));
     void this.recargar(true);
-    const intervalo = setInterval(() => void this.recargar(), environment.pollingMs);
+    this.sondeo.iniciar();
     this.destroyRef.onDestroy(() => {
-      clearInterval(intervalo);
+      this.sondeo.detener();
       if (this.temporizadorBusqueda) clearTimeout(this.temporizadorBusqueda);
       this.teclado.destroy();
     });
@@ -319,8 +345,17 @@ export class BandejaComponent {
     return fila.decisionUmbral ? presentarDecisionUmbral(fila.decisionUmbral) : null;
   }
 
-  protected async recargar(esqueleto = false): Promise<void> {
-    if (this.actualizando()) return;
+  /** «Actualizar» y la tecla `r`: lee ya y devuelve el sondeo a su espera base. */
+  protected actualizarAhora(): void {
+    void this.sondeo.forzar().then(() => this.segundosSondeo.set(Math.round(this.sondeo.esperaActual() / 1000)));
+  }
+
+  /**
+   * Lee conteos y página. Devuelve `true` si cambiaron respecto de la lectura anterior, `false` si no (o si falló: el
+   * sondeo alarga la espera) y `undefined` si ya había una lectura en curso.
+   */
+  protected async recargar(esqueleto = false): Promise<boolean | undefined> {
+    if (this.actualizando()) return undefined;
     this.actualizando.set(true);
     if (esqueleto) {
       this.cargando.set(true);
@@ -336,8 +371,13 @@ export class BandejaComponent {
       this.error.set(null);
       this.ultimaActualizacion.set(new Date().toISOString());
       afterNextRender(() => this.restaurarSeleccion(), { injector: this.injector });
+      const huella = huellaBandeja(conteos, pagina);
+      const cambio = huella !== this.ultimaHuella;
+      this.ultimaHuella = huella;
+      return cambio;
     } catch {
       this.error.set('No pudimos actualizar la bandeja. Lo intentaremos de nuevo en el próximo ciclo (BAN-RED).');
+      return false;
     } finally {
       this.actualizando.set(false);
       this.cargando.set(false);
@@ -406,7 +446,7 @@ export class BandejaComponent {
         break;
       case 'r':
         evento.preventDefault();
-        void this.recargar();
+        this.actualizarAhora();
         break;
       case 'g':
         evento.preventDefault();

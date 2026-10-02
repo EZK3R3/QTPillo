@@ -325,18 +325,17 @@ export class ClienteIntegracionBrowser {
   }
 }
 
-/** Salud del servidor MCP (`GET <mcpUrl>/salud`, sin autenticación). */
+/**
+ * Salud del servidor MCP (`GET <mcpUrl>/salud`, sin autenticación): solo `{"estado": "ok"}`. El servidor no publica
+ * su versión, su transporte ni la de sus dependencias (no se le da a un tercero el inventario de lo que corre).
+ */
 export interface SaludMcp {
   readonly estado: string;
-  readonly version: string;
-  readonly transporte: string;
-  readonly fastmcp: string;
 }
 
-/** Lee la respuesta de `/salud` del MCP tratándola como dato: campos ausentes quedan vacíos. */
+/** Lee la respuesta de `/salud` del MCP tratándola como dato: solo `estado` (recortado); cualquier otro campo se ignora. */
 export function leerSaludMcp(datos: unknown): SaludMcp | null {
   if (typeof datos !== 'object' || datos === null || Array.isArray(datos)) return null;
-  const d = datos as Record<string, unknown>;
-  const cadena = (clave: string): string => (typeof d[clave] === 'string' ? (d[clave] as string).slice(0, 40) : '');
-  return { estado: cadena('estado'), version: cadena('version'), transporte: cadena('transporte'), fastmcp: cadena('fastmcp') };
+  const estado = (datos as Record<string, unknown>)['estado'];
+  return { estado: typeof estado === 'string' ? estado.slice(0, 40) : '' };
 }

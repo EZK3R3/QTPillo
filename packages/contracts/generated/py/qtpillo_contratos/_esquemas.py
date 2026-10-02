@@ -11611,7 +11611,7 @@ _TEXTOS = {
   "additionalProperties": false,
   "allOf": [
     {
-      "$comment": "Completo: fotos y placa obligatorias. Reducido: sin las claves fotos ni placa y sin placa corregida en la retroalimentación.",
+      "$comment": "Completo: fotos y placa obligatorias. Reducido: sin las claves fotos ni placa, sin marca (texto que podría identificar) y sin placa ni marca corregidas en la retroalimentación.",
       "else": {
         "not": {
           "anyOf": [
@@ -11633,11 +11633,30 @@ _TEXTOS = {
               "properties": {
                 "valor_corregido": {
                   "not": {
-                    "required": [
-                      "placa"
-                    ],
-                    "type": "object"
+                    "anyOf": [
+                      {
+                        "required": [
+                          "placa"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "required": [
+                          "marca"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   }
+                }
+              }
+            }
+          },
+          "vehiculos": {
+            "items": {
+              "properties": {
+                "marca": {
+                  "type": "null"
                 }
               }
             }
@@ -11662,7 +11681,7 @@ _TEXTOS = {
       }
     }
   ],
-  "description": "Un reporte real en el dataset de entrenamiento: objeto casos/v1/<seudonimo>.json del bucket privado de Cloudflare R2, escrito por python -m qtpillo_worker.exportar_dataset_cli con la materia que entrega public.casos_entrenamiento_pendientes() (lote 134, solo qtpillo_worker) más el seudónimo, el nivel y las fotos. seudonimo = HMAC-SHA256(QTPILLO_DATASET_SAL, reporte_id) en hexadecimal; la sal vive fuera de la base. Nivel completo cuando el aviso aceptado es 2026-10-v4 o posterior y las fotos no están excluidas: lleva las derivadas redactadas (fotos/v1/<seudonimo>/<orden>.jpg) y la placa del OCR y la corregida. Nivel reducido con aviso 2026-09-v3 o anterior, o con las fotos excluidas: sin fotos, sin placa y sin texto libre (ni las claves fotos y placa ni una placa corregida en la retroalimentación). En ningún nivel el original, coordenadas, la dirección, el relato, comentarios, el motivo de la decisión, rutas de Storage ni ids reales: los vehículos se nombran por su posición en la lista y el territorio es la ciudad, la comuna y el barrio.",
+  "description": "Un reporte real en el dataset de entrenamiento: objeto casos/v1/<seudonimo>.json del bucket privado de Cloudflare R2, escrito por python -m qtpillo_worker.exportar_dataset_cli con la materia que entrega public.casos_entrenamiento_pendientes() (lote 134, solo qtpillo_worker) más el seudónimo, el nivel y las fotos. seudonimo = HMAC-SHA256(QTPILLO_DATASET_SAL, reporte_id) en hexadecimal; la sal vive fuera de la base. Nivel completo cuando el aviso aceptado es 2026-10-v4 o posterior y las fotos no están excluidas: lleva las derivadas redactadas (fotos/v1/<seudonimo>/<orden>.jpg) y la placa del OCR y la corregida. Nivel reducido con aviso 2026-09-v3 o anterior, o con las fotos excluidas: sin fotos, sin placa, sin marca y sin texto libre (ni las claves fotos y placa, ni marca en los vehículos, ni placa o marca corregidas en la retroalimentación). En ningún nivel el original, coordenadas, la dirección, el relato, comentarios, el motivo de la decisión, rutas de Storage ni ids reales: los vehículos se nombran por su posición en la lista y el territorio es la ciudad, la comuna y el barrio.",
   "properties": {
     "aviso_version": {
       "description": "Versión del aviso de privacidad que aceptó el reporte (avisos_legales.version).",
@@ -12601,6 +12620,66 @@ _TEXTOS = {
     "totales"
   ],
   "title": "manifiesto_entrenamiento.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.oauth_transaccion_v1.OauthTransaccionV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/oauth_transaccion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Respuesta de GET /oauth/transaccion/{transaccion} del servidor MCP (canal OpenCode): lo que la persona ve en /autorizar-mcp antes de conectar su cuenta. valido es true solo si la transacción está pendiente, vigente y su redirección cumple la regla vigente (loopback u origen https permitido). cliente_nombre es el nombre que el propio cliente declaró al registrarse (no verificado; saneado o null) y redirect_host el host al que volverá el código de autorización (null si la redirección ya no se admite). Sin client_id, state, challenge, URL completa ni datos de la persona.",
+  "properties": {
+    "cliente_nombre": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[\\w .:()/-]{1,120}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Nombre declarado por el cliente OAuth al registrarse; no está verificado. null si no declaró uno válido."
+    },
+    "expira_en": {
+      "description": "Vencimiento de la transacción (ISO 8601 con zona).",
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "redirect_host": {
+      "anyOf": [
+        {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[a-z0-9.:-]{1,253}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Host (sin esquema, puerto ni ruta) al que volverá el código; null si la redirección no se admite."
+    },
+    "redirect_loopback": {
+      "description": "true si el código vuelve a este mismo equipo (127.0.0.1, localhost o ::1), como hace OpenCode.",
+      "type": "boolean"
+    },
+    "valido": {
+      "description": "true solo si la transacción puede aprobarse ahora.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "valido",
+    "expira_en",
+    "cliente_nombre",
+    "redirect_host",
+    "redirect_loopback"
+  ],
+  "title": "oauth_transaccion.v1",
   "type": "object"
 }""",
 }

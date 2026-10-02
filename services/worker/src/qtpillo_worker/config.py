@@ -23,6 +23,13 @@ class ConfiguracionWorker:
     poll_interval_s: float = 5
     heartbeat_interval_s: float = 30
     max_run_seconds: float = 540
+    # Margen que el apagado ordenado (SIGTERM/SIGINT) concede a la corrida en curso
+    # antes de devolverla a la cola con `liberar_analisis`. El `stop_grace_period`
+    # del servicio debe superarlo (ver README del worker).
+    apagado_margen_s: float = 5
+    # Archivo que el bucle principal toca en cada vuelta; el HEALTHCHECK del
+    # contenedor mira su antigüedad. Vacío = sin archivo (desarrollo, pruebas).
+    archivo_latido: str = ""
     log_level: str = "INFO"
     entorno: str = "produccion"
     # Detalle del recorrido/motivo conservado en cierres incompletos o fallidos.
@@ -150,6 +157,8 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         poll_interval_s=_number(env, "WORKER_POLL_INTERVAL_S", "5"),
         heartbeat_interval_s=heartbeat,
         max_run_seconds=_number(env, "WORKER_MAX_RUN_SECONDS", "540"),
+        apagado_margen_s=_number(env, "WORKER_SHUTDOWN_GRACE_S", "5"),
+        archivo_latido=env.get("WORKER_HEALTH_FILE", "").strip(),
         log_level=env.get("WORKER_LOG_LEVEL", "INFO").upper(),
         entorno=entorno,
         cierre_detalle=cierre_detalle,
@@ -465,6 +474,11 @@ def cargar_configuracion_neurocnt_evaluador(
     base_url = env.get("NEUROCNT_EVALUADOR_BASE_URL", "").strip()
     modelo_id = env.get("NEUROCNT_EVALUADOR_MODELO_ID", "").strip()
     api_key = env.get("INNTI_DEV_API_KEY", "").strip()
+    # Deuda documentada (B-06): plazo e intentos del evaluador se leen del entorno, con
+    # los mismos valores que publica `modelos_ia.parametros` de la identidad (timeout_s=60,
+    # max_intentos=2, lote 109). Llevarlos a la fila exige pasar la política por el puerto
+    # puro `ProveedorEvaluacion` en cada evaluación; hasta entonces el entorno manda y la
+    # fila es la referencia. El VLM de capacidades ya toma los suyos de la fila.
     try:
         timeout_s = int(env.get("NEUROCNT_EVALUADOR_TIMEOUT_S", "60"))
         max_intentos = int(env.get("NEUROCNT_EVALUADOR_MAX_INTENTOS", "2"))
@@ -571,10 +585,16 @@ def cargar_configuracion_ocr(
     if not 0 < confianza_min <= 1:
         confianza_min = 0.80
     if url:
+        from neuralmask.ocr_placas import HOSTS_APROBADOS_PLATE_RECOGNIZER
+
         try:
             url = _url_https_aprobada(url, "NEURALMASK_PLATE_RECOGNIZER_URL")
+            # El token solo viaja a la API de Plate Recognizer (como la clave de
+            # innti a su gateway): otro host apaga la lectura.
+            if (urlsplit(url).hostname or "").lower() not in HOSTS_APROBADOS_PLATE_RECOGNIZER:
+                raise ConfiguracionInvalida("NEURALMASK_PLATE_RECOGNIZER_URL fuera de allowlist")
         except ConfiguracionInvalida:
-            # URL inválida: lectura apagada, arranque intacto (fail-closed).
+            # URL inválida o fuera de allowlist: lectura apagada, arranque intacto.
             url = ""
     return ConfiguracionOCR(
         habilitado=habilitado,

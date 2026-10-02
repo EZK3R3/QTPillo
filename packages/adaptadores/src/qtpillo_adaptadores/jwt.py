@@ -3,6 +3,11 @@
 El token se reenvía a PostgREST y Storage tal cual; a la conexión `qtpillo_api` solo llegan los claims mínimos ya
 verificados (`sub`, `role`, `aud`, `exp`, `is_anonymous`). No se admite secreto compartido (HS*): el proyecto firma con
 ES256 y la lista de algoritmos solo acepta asimétricos (`Configuracion.jwt_algoritmos`).
+
+Un token que no se puede verificar es `token_invalido` (401), también si su cabecera o su cuerpo traen JSON tan
+anidado que el decodificador agota la recursión. Si el JWKS del proyecto no responde (`PyJWKClientConnectionError`),
+el token no es inválido: la dependencia no está disponible y el error es `autenticacion_no_disponible` (503), para que
+el cliente reintente en lugar de descartar una sesión válida.
 """
 
 from __future__ import annotations
@@ -25,10 +30,16 @@ VIDA_CACHE_JWKS_SEGUNDOS = 600
 CLAIMS_REQUERIDOS = ("sub", "exp", "iat", "aud", "iss")
 LONGITUD_MAXIMA_TOKEN = 4096
 PATRON_BEARER = re.compile(r"^\s*[Bb][Ee][Aa][Rr][Ee][Rr]\s+(\S+)\s*$")
+CODE_AUTENTICACION_NO_DISPONIBLE = "autenticacion_no_disponible"
 
 
 def token_invalido(motivo: str) -> ErrorDominio:
     return ErrorDominio("token_invalido", "no_autenticado", {"motivo": motivo})
+
+
+def autenticacion_no_disponible() -> ErrorDominio:
+    """El JWKS no respondió: ni el token ni la sesión son inválidos, la verificación no se pudo hacer."""
+    return ErrorDominio(CODE_AUTENTICACION_NO_DISPONIBLE, "dependencia")
 
 
 def extraer_bearer(authorization: str | None) -> str:
@@ -86,7 +97,8 @@ class VerificadorJwt:
         return cls(emisor=emisor, algoritmos=algoritmos, jwks=cliente)
 
     def verificar(self, token: str) -> Usuario:
-        """Devuelve el `Usuario` del token o lanza `token_invalido`; nunca registra el token ni sus claims."""
+        """Devuelve el `Usuario` del token o lanza `token_invalido` (`autenticacion_no_disponible` si el JWKS no
+        responde); nunca registra el token ni sus claims."""
         try:
             clave = self._jwks.get_signing_key_from_jwt(token)
             claims = jwt.decode(
@@ -98,7 +110,10 @@ class VerificadorJwt:
                 leeway=self._margen,
                 options={"require": list(CLAIMS_REQUERIDOS)},
             )
-        except (jwt.PyJWTError, ValueError, TypeError, KeyError) as exc:
+        except jwt.PyJWKClientConnectionError as exc:
+            # Hereda de `PyJWTError`: va antes para que una caída del JWKS no se vuelva un 401.
+            raise autenticacion_no_disponible() from exc
+        except (jwt.PyJWTError, ValueError, TypeError, KeyError, RecursionError) as exc:
             raise token_invalido("firma_o_claims") from exc
 
         try:
@@ -124,6 +139,7 @@ class VerificadorJwt:
 __all__ = [
     "AUDIENCIA",
     "CLAIMS_REQUERIDOS",
+    "CODE_AUTENTICACION_NO_DISPONIBLE",
     "ClienteJwks",
     "JwksEstatico",
     "LONGITUD_MAXIMA_TOKEN",
@@ -132,6 +148,7 @@ __all__ = [
     "ROL_JWT",
     "VIDA_CACHE_JWKS_SEGUNDOS",
     "VerificadorJwt",
+    "autenticacion_no_disponible",
     "extraer_bearer",
     "token_invalido",
 ]

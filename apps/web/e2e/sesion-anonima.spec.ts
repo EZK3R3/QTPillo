@@ -6,11 +6,12 @@ import { entornoWeb } from './fixtures/configuracion-local';
 import { GALERIA_DEMO } from './fixtures/galeria';
 
 /**
- * E2, E5 y E11 contra qtpillo-development, sin credenciales: abrir /mis-reportes crea una sesión
- * anónima (claim is_anonymous) cuyo perfiles.rol es «ciudadano»; /reportar reutiliza esa sesión, pide
- * el aviso vigente una sola vez (id + SHA-256 del texto guardados en el dispositivo) y, sin permiso de
- * cámara, muestra un mensaje accionable sin alternativa de archivo. La cámara se deniega de forma
- * determinista sustituyendo getUserMedia. Crea UNA sesión anónima por corrida y no escribe reportes.
+ * E2, E5 y E11 contra qtpillo-development, sin credenciales: abrir /mis-reportes no crea ninguna sesión (es de solo
+ * lectura y el cupo de sesiones anónimas por IP queda para quien reporta); /reportar crea la sesión anónima (claim
+ * is_anonymous) cuyo perfiles.rol es «ciudadano», pide el aviso vigente una sola vez (id + SHA-256 del texto y el uid
+ * de la sesión, guardados en el dispositivo) y, sin permiso de cámara, muestra un mensaje accionable sin alternativa
+ * de archivo; después /mis-reportes la usa. La cámara se deniega de forma determinista sustituyendo getUserMedia.
+ * Crea UNA sesión anónima por corrida y no escribe reportes.
  */
 
 const expect = expectBase.configure({ timeout: 30_000 });
@@ -39,7 +40,7 @@ test.describe('sesión anónima, consentimiento y cámara denegada (E2, E5, E11)
   test.skip(() => !configurado, 'Falta apps/web/.env');
   test.skip(({ isMobile }) => !isMobile, 'Solo en el proyecto móvil (PWA ciudadana): cada corrida crea una sesión anónima en el remoto');
 
-  test('/mis-reportes crea la sesión anónima con rol ciudadano; /reportar la reutiliza, pide el aviso una vez y sin cámara da un mensaje accionable', async ({ page, request }) => {
+  test('/mis-reportes no crea sesión; /reportar crea la anónima con rol ciudadano, pide el aviso una vez y sin cámara da un mensaje accionable', async ({ page, request }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'mediaDevices', {
         configurable: true,
@@ -47,17 +48,25 @@ test.describe('sesión anónima, consentimiento y cámara denegada (E2, E5, E11)
       });
     });
 
-    // E2: abrir /mis-reportes crea la sesión anónima.
+    // E2: abrir /mis-reportes sin sesión muestra el estado vacío y no crea ninguna.
+    const altasAnonimas: string[] = [];
+    page.on('request', (peticion) => {
+      if (peticion.method() === 'POST' && /\/auth\/v1\/signup/.test(peticion.url())) altasAnonimas.push(peticion.url());
+    });
     await page.goto('/mis-reportes');
-    await expect(page.getByTestId('estado-vacio').or(page.getByTestId('lista-reportes'))).toBeVisible();
+    await expect(page.getByTestId('mis-reportes-vacio')).toHaveAttribute('data-sin-sesion', 'true');
+    expect(await sesionDelNavegador(page)).toBeNull();
+    expect(altasAnonimas).toEqual([]);
+
+    // E2: /reportar crea la sesión anónima.
+    await page.goto('/reportar');
+    await expect(page.getByTestId('btn-consentir')).toBeVisible();
     await expect.poll(async () => (await sesionDelNavegador(page))?.user.id ?? null).not.toBeNull();
     const sesion = await sesionDelNavegador(page);
     if (!sesion) throw new Error('sin sesión en el navegador');
     expect(sesion.user.is_anonymous).toBe(true);
     expect(reclamos(sesion.access_token)).toMatchObject({ sub: sesion.user.id, is_anonymous: true, role: 'authenticated' });
-    // La sesión anónima conserva sus reportes en este teléfono; la lista invita a crear una cuenta para no perderlos.
-    await expect(page.getByTestId('invitacion-cuenta')).toBeVisible();
-    await expect(page.getByTestId('lnk-crear-cuenta-invitacion')).toHaveAttribute('href', /^\/crear-cuenta/);
+    expect(altasAnonimas).toHaveLength(1);
 
     // E2 / E11: el perfil de esa sesión es ciudadano (leído con su propio JWT; la RLS decide).
     const perfil = await request.get(`${URL_SUPABASE}/rest/v1/perfiles?select=rol&id=eq.${sesion.user.id}`, {
@@ -76,14 +85,11 @@ test.describe('sesión anónima, consentimiento y cámara denegada (E2, E5, E11)
     const huella = createHash('sha256').update(aviso.contenido_md, 'utf8').digest('hex');
     expect(huella).toBe(aviso.sha256);
 
-    // /reportar reutiliza la sesión y pide el aviso en un dispositivo que nunca lo aceptó.
-    await page.goto('/reportar');
-    await expect(page.getByTestId('btn-consentir')).toBeVisible();
+    // /reportar pide el aviso en un dispositivo que nunca lo aceptó; la aceptación queda atada a esta sesión.
     await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '1');
-    expect((await sesionDelNavegador(page))?.user.id).toBe(sesion.user.id);
     await page.getByTestId('btn-consentir').click();
     const guardado = JSON.parse((await page.evaluate(() => localStorage.getItem('qtpillo.consentimiento'))) ?? '{}') as Record<string, unknown>;
-    expect(guardado).toMatchObject({ aviso_legal_id: aviso.id, sha256: huella });
+    expect(guardado).toMatchObject({ aviso_legal_id: aviso.id, sha256: huella, uid: sesion.user.id });
 
     // E5: sin cámara, mensaje accionable, disparador bloqueado y sin selector de archivos (salvo la galería del modo
     // demo, DA-61: con PUBLIC_CAPTURA_GALERIA=demo hay uno, sin `capture`).
@@ -102,5 +108,12 @@ test.describe('sesión anónima, consentimiento y cámara denegada (E2, E5, E11)
     await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '2');
     await expect(page.getByTestId('btn-consentir')).toHaveCount(0);
     expect((await sesionDelNavegador(page))?.user.id).toBe(sesion.user.id);
+
+    // Con la sesión ya creada, /mis-reportes la usa (sin otra alta) e invita a crear una cuenta para no perder los reportes.
+    await page.goto('/mis-reportes');
+    await expect(page.getByTestId('invitacion-cuenta')).toBeVisible();
+    await expect(page.getByTestId('lnk-crear-cuenta-invitacion')).toHaveAttribute('href', /^\/crear-cuenta/);
+    expect((await sesionDelNavegador(page))?.user.id).toBe(sesion.user.id);
+    expect(altasAnonimas).toHaveLength(1);
   });
 });

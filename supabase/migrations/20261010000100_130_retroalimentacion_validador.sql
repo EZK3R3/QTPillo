@@ -204,6 +204,13 @@ create index if not exists retroalimentaciones_validador_idx
   on public.retroalimentaciones (validador_id, creado_en);
 create index if not exists retroalimentaciones_objetivo_idx
   on public.retroalimentaciones (reporte_id, validador_id, campo, objetivo_tipo, objetivo_id);
+-- Índices de las claves foráneas sin índice propio (borrados y joins del lado referenciado).
+create index if not exists retroalimentaciones_analisis_idx
+  on public.retroalimentaciones (analisis_id);
+create index if not exists retroalimentaciones_modelo_idx
+  on public.retroalimentaciones (modelo_id);
+create index if not exists retroalimentaciones_evidencia_idx
+  on public.retroalimentaciones (objetivo_evidencia_id);
 
 comment on table public.retroalimentaciones is
   'QTPillo: opinión del equipo (validación o administración) sobre una sugerencia del sistema '

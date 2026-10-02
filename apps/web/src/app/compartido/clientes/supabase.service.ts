@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@contratos/generated/database.types';
 
 import { environment } from '../../../environments/environment';
+import { fetchConLimite } from './red';
 
 /** Cliente Supabase tipado con los esquemas `public` y `antifraude` de los contratos generados. */
 export type ClienteSupabase = SupabaseClient<Database>;
@@ -35,6 +36,10 @@ export function claveAlmacenSesion(supabaseUrl: string): string {
  * Singleton del cliente Supabase del navegador. Solo la clave anon/publishable: la RLS es la
  * barrera real.
  *
+ * Toda petición HTTP del cliente (PostgREST, RPC, Auth y Storage) pasa por `fetchConLimite` (`red.ts`): 30 s por
+ * petición y 120 s para subir o bajar un objeto de Storage. Una petición colgada se aborta y libera el cerrojo de la
+ * cola (`qtpillo-cola-envios`) y el de refresco de Auth; Realtime va por WebSocket y no cambia.
+ *
  * `antifraude` se consulta con `cliente.schema('antifraude')` (backoffice); `public` por defecto.
  */
 @Injectable({ providedIn: 'root' })
@@ -50,6 +55,7 @@ export class SupabaseService {
     {
       auth: { ...OPCIONES_AUTH, storageKey: this.claveSesion },
       db: { schema: 'public' },
+      global: { fetch: fetchConLimite(() => globalThis.fetch) },
     },
   );
 }

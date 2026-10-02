@@ -194,9 +194,20 @@ begin
            'literal', case when ud.accion = 'aprobar' then ud.literal_confirmado end,
            'categoria_motivo', case when ud.accion = 'rechazar' then ud.categoria_motivo end)), '[]'::jsonb)
     into v_universo
-    from public.reportes r
-    join antifraude.scores s on s.id = r.score_vigente_id
-    join public.analisis a   on a.id = s.analisis_id
+    -- Antes de calcular la firma (lo caro), los candidatos se acotan a los reportes del
+    -- origen con alguna propuesta no humana del mismo código: la firma de un reporte sale de
+    -- una de ellas, así que el filtro no descarta ningún caso. OFFSET 0 impide que el
+    -- planificador calcule la firma antes de filtrar.
+    from (select r.id
+            from public.reportes r
+            join antifraude.scores s on s.id = r.score_vigente_id
+            join public.analisis a   on a.id = s.analisis_id
+           where r.id <> p_reporte_id
+             and a.origen_dato = p_origen
+             and exists (select 1 from public.clasificaciones c
+                          where c.reporte_id = r.id and c.fuente <> 'humano'
+                            and c.codigo_infraccion = v_firma ->> 'codigo')
+          offset 0) r
     cross join lateral (
       select d.accion, d.codigo_confirmado, d.literal_confirmado, d.categoria_motivo
         from public.decisiones d
@@ -204,9 +215,7 @@ begin
        order by d.creado_en desc, d.id desc
        limit 1) ud
     cross join lateral (select public.casos_parecidos_firma(r.id) as firma) f
-   where r.id <> p_reporte_id
-     and a.origen_dato = p_origen
-     and ud.accion in ('aprobar', 'rechazar')
+   where ud.accion in ('aprobar', 'rechazar')
      and f.firma is not null
      and f.firma ->> 'codigo' = v_firma ->> 'codigo';
 

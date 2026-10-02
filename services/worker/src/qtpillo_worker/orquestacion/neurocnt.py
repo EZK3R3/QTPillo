@@ -99,6 +99,7 @@ CASOS_SIN_CONFIGURACION = "casos_referencia_sin_configuracion"
 CASOS_APAGADOS = "casos_referencia_apagados"
 CASOS_LECTURA_FALLIDA = "casos_referencia_lectura_fallida"
 CASOS_FORMA_INVALIDA = "casos_referencia_forma_invalida"
+CASOS_SIN_ORIGEN = "casos_referencia_sin_origen"
 
 #: Capacidades que dependen de la frontera visual.
 CAPACIDADES_VISUALES = ("hechos_visuales", "casco", "estacionamiento", "bloqueo_calzada")
@@ -597,6 +598,9 @@ def _casos_para_evaluacion(
         crudos = leer_casos(estado.reporte_id, estado.analisis_id)
     except Exception:  # noqa: BLE001 — la ausencia de antecedentes no reintenta la corrida
         return _CasosEvaluacion(None, CASOS_LECTURA_FALLIDA)
+    if crudos is None:
+        # Sin la fila del análisis no hay origen (DA-67) que asumir: sin apartado.
+        return _CasosEvaluacion(None, CASOS_SIN_ORIGEN)
     try:
         compuesto = componer_casos_referencia(crudos, max_patrones=max_casos)
     except (ContratoInvalido, TypeError, ValueError, AttributeError):
@@ -1070,6 +1074,7 @@ __all__ = [
     "CASOS_LECTURA_FALLIDA",
     "CASOS_VERSION_SIN_APARTADO",
     "CASOS_SIN_CONFIGURACION",
+    "CASOS_SIN_ORIGEN",
     "CLAVE_IDEMPOTENCIA",
     "ESTADOS_TERMINALES",
     "FRONTERA_DESHABILITADA",

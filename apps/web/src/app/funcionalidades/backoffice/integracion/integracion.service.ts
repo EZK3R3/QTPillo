@@ -8,7 +8,21 @@ import { environment } from '../../../../environments/environment';
 import { resolverDato, resolverRespuesta } from '../admin.logica';
 import { SELECT_AUDITORIA, TAMANO_PAGINA_AUDITORIA_INTEGRACION, rangoIso, type ResultadoAuditoria } from '../admin/auditoria.logica';
 import { clasificarSalud, type EstadoSalud, type ModoDemo, type OpcionOcultable } from './integracion.logica';
-import { leerConteos, leerPagina, parametrosListado, type ConteosEnvios, type PaginaEnvios } from './envios.logica';
+import {
+  leerConteos,
+  leerEstadisticas,
+  leerHistorial,
+  leerPagina,
+  leerResultadoEnvio,
+  leerResultadoLote,
+  parametrosListado,
+  type ConteosEnvios,
+  type EstadisticasEnvios,
+  type HistorialItem,
+  type PaginaEnvios,
+  type ResultadoEnvio,
+  type ResultadoLote,
+} from './envios.logica';
 
 /** Solo las acciones de integración: `integracion.*` (espejo REST) y `mcp.*` (servidor MCP). */
 export const FILTRO_ACCIONES_INTEGRACION = 'accion.like.integracion.%,accion.like.mcp.%';
@@ -41,7 +55,7 @@ export interface ServicioSalud {
   readonly estado: EstadoSalud;
   readonly latenciaMs: number;
   readonly httpEstado: number | null;
-  /** Solo el MCP: versión del servidor, transporte y versión de FastMCP. */
+  /** Solo el MCP: el estado que declara `/salud` (el servidor no publica versiones ni transporte). */
   readonly detalle: SaludMcp | null;
 }
 
@@ -76,9 +90,9 @@ const TIEMPO_SALUD_MS = 4000;
  * Datos de la consola de integración con la sesión del backoffice: salud de la API y del servidor MCP,
  * auditoría de las llamadas de integración, modo demo y eventos de custodia.
  *
- * Privacidad (E6): el SELECT de auditoría NUNCA pide `ip`, `user_agent`, `actor_id` ni `detalle`. Un validador
- * filtra por `actor_id = su uid` sin seleccionarlo, y su RLS además solo le deja ver filas con `reporte_id`;
- * la administración ve todas las llamadas de integración. La RLS es la barrera real: aquí solo se pide menos.
+ * Privacidad (E6): la auditoría nunca pide ni filtra por `ip`, `user_agent`, `actor_id` ni `detalle` (`authenticated`
+ * solo puede leer las demás columnas). Qué filas ve cada rol lo decide la RLS: el validador, las llamadas de
+ * integración ligadas a expedientes (con `reporte_id`); la administración, todas.
  *
  * Las llamadas a las herramientas NO pasan por aquí: las hace `ClienteIntegracionBrowser` con la api key que
  * vive en un `signal` de la pestaña del playground.
@@ -128,10 +142,11 @@ export class IntegracionService {
   }
 
   /**
-   * Página de auditoría de integración. `uid` presente = sesión de validador: filtra por `actor_id` sin
-   * seleccionarlo, así solo ve las llamadas en las que él decidió.
+   * Página de auditoría de integración. Solo columnas que `authenticated` puede leer de `auditoria_log` (nunca `ip`,
+   * `user_agent`, `actor_id` ni `detalle`, tampoco como filtro): qué filas ve cada rol lo decide la RLS (el validador,
+   * las llamadas ligadas a expedientes, las mismas de la actividad del expediente; la administración, todas).
    */
-  async auditoriaIntegracion(filtro: FiltroAuditoriaIntegracion, uid?: string | null, pagina = 0): Promise<{ filas: FilaAuditoriaIntegracion[]; hayMas: boolean }> {
+  async auditoriaIntegracion(filtro: FiltroAuditoriaIntegracion, pagina = 0): Promise<{ filas: FilaAuditoriaIntegracion[]; hayMas: boolean }> {
     const desde = pagina * TAMANO_PAGINA_AUDITORIA_INTEGRACION;
     const rango = rangoIso(filtro.desde, filtro.hasta);
     let consulta = this.supabase.cliente
@@ -142,7 +157,6 @@ export class IntegracionService {
       .lt('ocurrido_en', rango.hastaIso);
     if (filtro.clienteId) consulta = consulta.eq('cliente_integracion_id', filtro.clienteId);
     if (filtro.resultado) consulta = consulta.eq('resultado', filtro.resultado);
-    if (uid) consulta = consulta.eq('actor_id', uid);
     const data = await resolverRespuesta(
       consulta
         .order('ocurrido_en', { ascending: false })
@@ -230,14 +244,88 @@ export class IntegracionService {
     return leerConteos(dato);
   }
 
-  private async pedirAvisos(url: string, apiKey: string, jwtValidador: string | null): Promise<unknown> {
+  /** Envío manual individual de un aviso `pendiente`. */
+  async enviarAviso(apiKey: string, jwtValidador: string | null, avisoId: string): Promise<ResultadoEnvio> {
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/${encodeURIComponent(avisoId)}/enviar`,
+      apiKey,
+      jwtValidador,
+      { metodo: 'POST', cuerpo: {} },
+    );
+    const resultado = leerResultadoEnvio(dato);
+    if (!resultado) throw new Error('contrato_invalido');
+    return resultado;
+  }
+
+  /** Reintento manual recuperable de un aviso fallido. */
+  async reintentarAviso(apiKey: string, jwtValidador: string | null, avisoId: string): Promise<ResultadoEnvio> {
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/${encodeURIComponent(avisoId)}/reintentar`,
+      apiKey,
+      jwtValidador,
+      { metodo: 'POST', cuerpo: {} },
+    );
+    const resultado = leerResultadoEnvio(dato);
+    if (!resultado) throw new Error('contrato_invalido');
+    return resultado;
+  }
+
+  /** Envío masivo confirmado; el backend exige `confirmado:true` y devuelve el resultado por aviso. */
+  async enviarMasivo(apiKey: string, jwtValidador: string | null, avisoIds: readonly string[]): Promise<ResultadoLote> {
+    const dato = await this.pedirAvisos(`${this.apiUrl}/v1/integracion/avisos/enviar`, apiKey, jwtValidador, {
+      metodo: 'POST',
+      cuerpo: { aviso_ids: avisoIds, confirmado: true },
+    });
+    return leerResultadoLote(dato);
+  }
+
+  /** Historial automático + manual de un aviso, distinguido por origen. */
+  async historialAviso(apiKey: string, jwtValidador: string | null, avisoId: string): Promise<HistorialItem[]> {
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/${encodeURIComponent(avisoId)}/historial`,
+      apiKey,
+      jwtValidador,
+    );
+    return leerHistorial(dato);
+  }
+
+  /** Estadísticas operativas del período elegido; `desde`/`hasta` son obligatorios en la API. */
+  async estadisticasAvisos(
+    apiKey: string,
+    jwtValidador: string | null,
+    desde: string,
+    hasta: string,
+  ): Promise<EstadisticasEnvios> {
+    const parametros = new URLSearchParams({ desde, hasta });
+    const dato = await this.pedirAvisos(
+      `${this.apiUrl}/v1/integracion/avisos/estadisticas?${parametros.toString()}`,
+      apiKey,
+      jwtValidador,
+    );
+    return leerEstadisticas(dato);
+  }
+
+  private async pedirAvisos(
+    url: string,
+    apiKey: string,
+    jwtValidador: string | null,
+    opciones: { readonly metodo?: string; readonly cuerpo?: unknown } = {},
+  ): Promise<unknown> {
     if (!this.apiUrl) throw new Error('transporte_sin_configurar');
     const cabeceras: Record<string, string> = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
     if (jwtValidador) cabeceras[CABECERA_VALIDADOR] = `Bearer ${jwtValidador}`;
-    const respuesta = await fetch(url, { headers: cabeceras, credentials: 'omit', cache: 'no-store' });
-    const cuerpo: unknown = await respuesta.json().catch(() => null);
-    if (!respuesta.ok) throw new Error(codigoDeError(cuerpo, respuesta.status));
-    return cuerpo;
+    const cuerpo = opciones.cuerpo === undefined ? undefined : JSON.stringify(opciones.cuerpo);
+    if (cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
+    const respuesta = await fetch(url, {
+      method: opciones.metodo ?? 'GET',
+      headers: cabeceras,
+      body: cuerpo,
+      credentials: 'omit',
+      cache: 'no-store',
+    });
+    const respuestaCuerpo: unknown = await respuesta.json().catch(() => null);
+    if (!respuesta.ok) throw new Error(codigoDeError(respuestaCuerpo, respuesta.status));
+    return respuestaCuerpo;
   }
 }
 

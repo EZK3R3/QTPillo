@@ -19,7 +19,7 @@ from uuid import UUID
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
 from .etapas import proyectar_etapas
 from ..storage import a_fila_derivada
-from ...errores import describir_error, mensaje_diag, traducir_error_sql
+from ...errores import describir_error, mensaje_diag, sanear_texto, traducir_error_sql
 
 log = logging.getLogger(__name__)
 
@@ -218,6 +218,15 @@ def _metadatos_vlm(metadatos: Any) -> tuple[str | None, int | None, int | None, 
     )
 
 
+_PROMPT_VERSION_VLM_RE = re.compile(r"^[a-z][a-z0-9_]*[.]v[0-9]{1,3}$")
+
+
+def _prompt_version_vlm(metadatos: Any) -> str | None:
+    """``prompt_version`` con forma de versión de prompt (``clasificacion.v1``), o ``None``."""
+    valor = metadatos.get("prompt_version") if isinstance(metadatos, dict) else None
+    return valor if isinstance(valor, str) and _PROMPT_VERSION_VLM_RE.fullmatch(valor) else None
+
+
 def _normalizar_identificador(valor: Any) -> str | None:
     """Normaliza un identificador a ``str`` no vacío, o ``None``.
 
@@ -385,8 +394,10 @@ class PostgresRepositorio:
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
             return self._connect
-        import psycopg
-        return psycopg.connect
+        # connect_timeout acotado: un host que no responde no bloquea la corrida.
+        from ..postgres import conectar_psycopg
+
+        return conectar_psycopg()
 
     def comprobar_disponibilidad(self) -> bool:
         try:
@@ -863,7 +874,9 @@ class PostgresRepositorio:
         evidencia_id: Any,
         propuesta: Any,
         modelo_id: Any,
-        prompt_version: str = "clasificacion.v1",
+        prompt_version: str | None = None,
+        *,
+        finish_reason: str | None = None,
     ) -> dict[str, Any]:
         """Persiste una clasificación de fuente ``vlm`` (propuesta de la Res. 3027).
 
@@ -874,13 +887,22 @@ class PostgresRepositorio:
         Nunca se captura la FK como éxito ni se registra el literal.
 
         Los metadatos del transporte (clave reservada ``_traza``: ``traza_id``,
-        tokens y guardrails) se separan de la salida del modelo: ``respuesta_cruda``
-        es solo ``vlm_salida.v1`` y los metadatos van a sus columnas. Los guardrails
-        cumplen el esquema de ``clasificaciones.guardrails``; ``fuera_de_catalogo``
-        lo calcula la base en la misma sentencia: el código o el par código-literal
-        propuesto no está vigente en el catálogo (un código inexistente ya lo
-        rechaza la FK). La verificación del texto (``verificado``) es otra deuda,
-        visible en el backoffice, y no convierte un código vigente en ajeno.
+        ``prompt_version``, tokens y guardrails) se separan de la salida del modelo:
+        ``respuesta_cruda`` es solo ``vlm_salida.v1`` y los metadatos van a sus
+        columnas. Guardrails (``clasificaciones.guardrails``): inyección sospechada y
+        texto en la escena según el razonamiento, salida truncada según
+        ``finish_reason``, unidos a los que afirmó el transporte; y fuera de catálogo
+        según el catálogo de la base, consultado en la misma transacción: un código o
+        par inexistente se registra sin código (la señal queda para el validador y
+        para ``v_metricas_guardrails``) y uno retirado (``vigente = false``) se
+        registra con su código y la marca. La verificación del texto (``verificado``)
+        es otra deuda, visible en el backoffice, y no convierte un código vigente en
+        ajeno. El razonamiento se sanea (sin placas, documentos, correos ni secretos)
+        antes de escribir, también dentro de ``respuesta_cruda``.
+
+        ``prompt_version`` sale del transporte (``_traza``), que lo fija junto al texto
+        canónico del prompt; sin él, el llamador lo pasa, y como último recurso se usa
+        la constante del adaptador que versiona ese mismo texto (nunca un literal aquí).
         """
         reporte_id = _normalizar_identificador(reporte_id)
         if reporte_id is None:
@@ -900,37 +922,61 @@ class PostgresRepositorio:
             propuesta = {k: v for k, v in propuesta.items() if k != _CLAVE_METADATOS_VLM}
         if not _propuesta_vlm_valida(propuesta):
             return {"estado": "descartada", "motivo": "propuesta_invalida"}
+        from ..inferencia.vlm_innti import PROMPT_VERSION_CLASIFICACION, guardrails_clasificacion
+
+        traza_id, tokens_entrada, tokens_salida, guardrails_transporte = _metadatos_vlm(metadatos)
+        guardrails = guardrails_clasificacion(propuesta, finish_reason=finish_reason)
+        for clave, valor in guardrails_transporte.items():
+            guardrails[clave] = guardrails[clave] or valor
+        prompt_version = (
+            _prompt_version_vlm(metadatos) or _prompt_version_vlm({"prompt_version": prompt_version})
+            or PROMPT_VERSION_CLASIFICACION
+        )
         codigo = propuesta.get("codigo")
         literal = propuesta.get("literal")
         confianza = float(propuesta["confianza"])
-        razonamiento = str(propuesta["razonamiento"])
+        razonamiento = sanear_texto(propuesta["razonamiento"], 2000)
+        cruda = dict(propuesta, razonamiento=razonamiento)
+        if isinstance(cruda.get("texto_en_imagen"), str):
+            cruda["texto_en_imagen"] = sanear_texto(cruda["texto_en_imagen"], 500)
         evidencia_visual = propuesta.get("evidencia_visual")
-        traza_id, tokens_entrada, tokens_salida, guardrails = _metadatos_vlm(metadatos)
         try:
             with self._fase("registrar_clasificacion_vlm") as cur:
+                if codigo is not None:
+                    self._ejecutar(cur, """
+                        select exists (select 1 from public.infracciones where codigo = %s)
+                           and (%s::text is null or exists (
+                                 select 1 from public.infraccion_literales
+                                  where codigo_infraccion = %s and literal = %s))
+                           as en_catalogo,
+                               exists (select 1 from public.infracciones
+                                        where codigo = %s and vigente)
+                           and (%s::text is null or exists (
+                                 select 1 from public.infraccion_literales
+                                  where codigo_infraccion = %s and literal = %s and vigente))
+                           as vigente
+                    """, (codigo, literal, codigo, literal, codigo, literal, codigo, literal))
+                    fila = _fila_cursor(cur)
+                    if fila is not None and fila.get("en_catalogo") is False:
+                        # Inexistente: la FK lo rechazaría; se registra sin código y marcado.
+                        guardrails["fuera_de_catalogo"] = True
+                        codigo = literal = None
+                    elif fila is not None and fila.get("vigente") is False:
+                        # Retirado del catálogo: conserva su código (FK válida) y la marca.
+                        guardrails["fuera_de_catalogo"] = True
                 self._ejecutar(cur, """
                     insert into public.clasificaciones
                       (analisis_id, reporte_id, fuente, codigo_infraccion, literal,
                        confianza, razonamiento, evidencia_visual, respuesta_cruda,
-                       esquema_valido, modelo_id, prompt_version, guardrails,
-                       traza_id, tokens_entrada, tokens_salida)
+                       esquema_valido, modelo_id, prompt_version, traza_id,
+                       tokens_entrada, tokens_salida, guardrails)
                     values (%s, %s, 'vlm', %s, %s, %s, %s, %s::jsonb, %s::jsonb,
-                            true, %s, %s,
-                            %s::jsonb || jsonb_build_object('fuera_de_catalogo',
-                              %s::text is not null and not exists (
-                                select 1 from public.infracciones i
-                                 where i.codigo = %s::text and i.vigente
-                                   and (%s::text is null or exists (
-                                     select 1 from public.infraccion_literales l
-                                      where l.codigo_infraccion = i.codigo
-                                        and l.literal = %s::text and l.vigente)))),
-                            %s, %s, %s)
+                            true, %s, %s, %s, %s, %s, %s::jsonb)
                 """, (
                     analisis, reporte_id, codigo, literal, confianza, razonamiento,
                     _json(evidencia_visual if isinstance(evidencia_visual, list) else []),
-                    _json(propuesta), modelo, prompt_version,
-                    _json(guardrails), codigo, codigo, literal, literal,
-                    traza_id, tokens_entrada, tokens_salida,
+                    _json(cruda), modelo, prompt_version, traza_id,
+                    tokens_entrada, tokens_salida, _json(guardrails),
                 ))
         except Exception as exc:  # noqa: BLE001 — rechazo de la base = descartada
             log.warning(

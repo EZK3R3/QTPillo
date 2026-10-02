@@ -44,6 +44,7 @@ _CLAVES_ATRIBUTOS = frozenset(_ATRIBUTOS_TEXTO + _ATRIBUTOS_CONF + ("region",))
 
 _CODIGO_RE = re.compile(r"^[A-H][.][0-9]{2}$")
 _LITERAL_RE = re.compile(r"^[a-z]$")
+_FIN_RE = re.compile(r"^[a-z_]{1,20}$")
 _HTTP_NO_DISPONIBLE = (401, 403, 429)
 
 
@@ -283,8 +284,14 @@ def procesar_vlm_objetivo(
                 "vlm_atributos": dict(entrega)}
     modelo = respuesta.get("modelo")
     modelo = str(modelo) if isinstance(modelo, str) and modelo else None
+    clasificacion = _entrega_clasificacion(respuesta.get("clasificacion"), ref, modelo)
+    fin = respuesta.get("clasificacion_finish_reason")
+    if clasificacion.get("estado") == "entregada" and isinstance(fin, str) and _FIN_RE.match(fin):
+        # Motivo de fin del proveedor (p. ej. `length` = salida truncada): alimenta
+        # el guardrail `salida_truncada` de la clasificación persistida.
+        clasificacion["finish_reason"] = fin
     return {
-        "vlm_clasificacion": _entrega_clasificacion(respuesta.get("clasificacion"), ref, modelo),
+        "vlm_clasificacion": clasificacion,
         "vlm_detecciones": _entrega_detecciones(respuesta.get("detecciones"), ref, modelo),
         "vlm_atributos": _entrega_atributos(respuesta.get("atributos"), ref, modelo),
     }

@@ -165,6 +165,7 @@ export const PICO_PLACA: DatosPicoPlaca = {
     exenciones: [],
     fuente_normativa: 'Decreto sintético de pico y placa',
     verificado: false,
+    aplica: true,
   })),
   diasNoHabiles: [],
 };

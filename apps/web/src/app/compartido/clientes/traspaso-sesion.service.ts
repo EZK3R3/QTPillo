@@ -13,7 +13,18 @@ export type ResultadoTraspaso = 'ok' | 'rechazado' | 'ninguno';
 export type MotivoRechazoTraspaso = ErrorTraspaso | 'auth';
 
 /** Lo que el traspaso usa de `cliente.auth` (auth-js 2.116). */
-export type AuthTraspaso = Pick<ClienteSupabase['auth'], 'getSession' | 'setSession' | 'refreshSession' | 'signOut' | 'stopAutoRefresh'>;
+export type AuthTraspaso = Pick<ClienteSupabase['auth'], 'getSession' | 'getUser' | 'setSession' | 'refreshSession' | 'signOut' | 'stopAutoRefresh'>;
+
+/**
+ * Dos cuentas en juego: la de la sesión que ya tiene el navegador (`actual`) y la que trae el traspaso (`entrante`).
+ * Son los correos que devuelve Auth (o «otra cuenta» si no tienen); nunca tokens.
+ */
+export interface ConflictoTraspaso {
+  readonly actual: string;
+  readonly entrante: string;
+}
+
+const SIN_CORREO = 'otra cuenta';
 
 /** Acceso a la URL y al historial del documento. Inyectable para las pruebas. */
 export interface UbicacionTraspaso {
@@ -59,6 +70,12 @@ export const RELOJ_TRASPASO = new InjectionToken<() => number>('RELOJ_TRASPASO',
  * su reuso pasada esa ventana responde 400 y cierra la sesión en el servidor, sin entregar tokens. Cualquier error
  * descarta la sesión con `signOut({ scope: 'local' })`. Solo este servicio procesa el fragmento: auth-js nunca lee la
  * URL (`detectSessionInUrl: false` en `OPCIONES_AUTH` de `supabase.service.ts`).
+ *
+ * Contra el login CSRF (un enlace preparado con la sesión de otra cuenta), `comprobar(auth)` corre antes de `aplicar`:
+ * si el navegador ya tiene una sesión, pregunta a Auth de quién es el access token del fragmento (`getUser(jwt)`, sin
+ * tocar la sesión) y, si es de otro uid, devuelve las dos cuentas para que la persona elija; el fragmento solo se aplica
+ * cuando confirma, y `descartarPendiente()` lo olvida sin llamar a Auth. Un token que Auth no reconoce se rechaza sin
+ * cerrar la sesión que ya estaba.
  */
 @Injectable({ providedIn: 'root' })
 export class TraspasoSesionService implements TraspasoSesion {
@@ -97,6 +114,44 @@ export class TraspasoSesionService implements TraspasoSesion {
     this.ubicacion.reemplazar(`${pathname}${search}`);
     if ('tokens' in lectura) this.tokens = lectura.tokens;
     else if (lectura.error === 'faltan_parametros' || lectura.error === 'antiguo') this.rechazo = lectura.error;
+  }
+
+  /**
+   * `null` si el traspaso puede aplicarse sin preguntar (no hay tokens, no hay sesión en el navegador o es del mismo
+   * uid); el conflicto si la sesión abierta es de otra cuenta; `rechazado` si Auth no reconoce el token del fragmento
+   * (la sesión abierta sigue intacta).
+   */
+  async comprobar(auth: AuthTraspaso): Promise<ConflictoTraspaso | 'rechazado' | null> {
+    this.capturar();
+    const tokens = this.tokens;
+    if (tokens === null) return null;
+    let actual;
+    try {
+      actual = (await auth.getSession()).data.session?.user ?? null;
+    } catch {
+      actual = null;
+    }
+    if (!actual) return null;
+    try {
+      const { data, error } = await auth.getUser(tokens.access_token);
+      if (error || !data.user) return this.olvidar();
+      if (data.user.id === actual.id) return null;
+      return { actual: actual.email || SIN_CORREO, entrante: data.user.email || SIN_CORREO };
+    } catch {
+      return this.olvidar();
+    }
+  }
+
+  /** La persona sigue con su sesión: los tokens capturados se olvidan sin llamar a Auth. */
+  descartarPendiente(): void {
+    this.tokens = null;
+    this.rechazo = null;
+  }
+
+  private olvidar(): 'rechazado' {
+    this.tokens = null;
+    this.rechazo = 'auth';
+    return 'rechazado';
   }
 
   async aplicar(auth: AuthTraspaso): Promise<ResultadoTraspaso> {

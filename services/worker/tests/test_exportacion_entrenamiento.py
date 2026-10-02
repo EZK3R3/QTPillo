@@ -308,6 +308,23 @@ def test_retiro_de_fotos_borra_las_fotos_y_reescribe_el_caso_reducido_en_la_mism
     assert repositorio.cierres[-1][1]["retiros"] == 1
 
 
+def test_retiro_de_fotos_con_solo_retiros_no_deja_el_caso_con_la_placa():
+    repositorio, storage, objetos = _entorno([fila_completo(evidencias=(EVIDENCIA_A1, EVIDENCIA_A2))])
+    _correr(repositorio, storage, objetos)
+    clave = f"casos/v1/{_seud(REPORTE_A)}.json"
+    assert objetos.json(clave)["placa"]["ocr"] == PLACA
+    repositorio.pendientes, repositorio.retiros = [], [{"reporte_id": REPORTE_A, "tipo": "fotos"}]
+    resumen = _correr(repositorio, storage, objetos, solo_retiros=True)
+    assert clave not in objetos.claves() and objetos.claves("fotos/") == []
+    assert all(PLACA.encode() not in contenido for contenido, _, _ in objetos.objetos.values())
+    assert resumen.retiros_fotos == 1 and repositorio.confirmados == [{"reporte_id": REPORTE_A, "tipo": "fotos"}]
+    assert "pendientes" not in repositorio.llamadas[-4:]
+    repositorio.pendientes = [fila_reducido(REPORTE_A)]  # la base lo deja pendiente en reducido
+    _correr(repositorio, storage, objetos)
+    caso = objetos.json(clave)
+    assert caso["nivel"] == "reducido" and "placa" not in caso and "fotos" not in caso
+
+
 def test_reescribir_borra_las_fotos_que_la_version_nueva_no_lleva():
     repositorio, storage, objetos = _entorno([fila_completo(evidencias=(EVIDENCIA_A1, EVIDENCIA_A2))])
     _correr(repositorio, storage, objetos)

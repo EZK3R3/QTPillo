@@ -62,6 +62,7 @@ const PUBLICADOS = [
   "neurocnt_casos_referencia.v1",
   "metricas_concordancia_evaluador.v1",
   "preferencia_entrenamiento.v1",
+  "oauth_transaccion.v1",
 ];
 
 const BANNER = [

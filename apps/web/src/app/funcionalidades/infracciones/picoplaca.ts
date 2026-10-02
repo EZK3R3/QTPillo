@@ -24,6 +24,7 @@ export type ReglaPicoPlaca = Pick<
   | 'digitos'
   | 'hora_inicio'
   | 'hora_fin'
+  | 'aplica'
   | 'aplica_dias_no_habiles'
   | 'exenciones'
   | 'fuente_normativa'
@@ -204,7 +205,13 @@ export function diaNoHabilDe(
   return dias.find((d) => d.fecha === fecha && (d.ciudad_id === null || d.ciudad_id === ciudadId));
 }
 
-/** Reglas de la ciudad y el tipo vigentes en una fecha; si dos cubren el mismo día gana la más reciente. */
+/**
+ * Reglas de la ciudad y el tipo vigentes en una fecha; si dos cubren el mismo día gana la más reciente.
+ * Excluye la decisión operativa «No aplica» (`aplica === false`): una regla no aplicable nunca participa
+ * de la lectura, aunque sus fechas incluyan el día. `undefined` se trata como aplicable para tolerar
+ * fixtures o filas previas sin el campo. Es el único punto de estrangulamiento: cubre `evaluarConDigito`
+ * y `semanaDePicoPlaca` sin duplicar la decisión.
+ */
 export function reglasVigentes(
   reglas: readonly ReglaPicoPlaca[],
   ciudadId: string,
@@ -212,7 +219,7 @@ export function reglasVigentes(
   fecha: string,
 ): ReglaPicoPlaca[] {
   return reglas
-    .filter((r) => r.ciudad_id === ciudadId && r.tipo_vehiculo === tipo && reglaVigenteEn(r, fecha))
+    .filter((r) => r.ciudad_id === ciudadId && r.tipo_vehiculo === tipo && reglaVigenteEn(r, fecha) && r.aplica !== false)
     .sort((a, b) => (a.vigente_desde < b.vigente_desde ? 1 : a.vigente_desde > b.vigente_desde ? -1 : 0));
 }
 

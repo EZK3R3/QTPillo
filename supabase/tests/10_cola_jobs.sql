@@ -2,7 +2,7 @@
 -- QTPillo · test 10 · cola de analisis en tabla, jobs programados y retencion
 -- Garantia: el worker opera la cola SOLO por funciones (tomar con SKIP LOCKED, latir,
 -- reintentar con backoff, marcar incompleto, cancelar); tres fallos dejan el reporte en
--- error_analisis; un worker muerto se recupera por el job; los 6 jobs existen; y la
+-- error_analisis; un worker muerto se recupera por el job; los 9 jobs existen; y la
 -- retencion borra binarios y campos de negocio pero NUNCA la cadena.
 -- =============================================================================
 begin;
@@ -20,14 +20,16 @@ end
 $$;
 select * from no_plan();
 
--- ── Los seis jobs, y ninguna cola externa ───────────────────────────────────
+-- ── Los nueve jobs, y ninguna cola externa ───────────────────────────────────
 select hasnt_schema('pgmq', 'no hay esquema de mensajeria: la cola es public.analisis');
 select is((select count(*)::int from cron.job
             where jobname in ('retencion_diaria','retencion_reconciliar',
                               'analisis_recuperar_colgados','ping_actividad',
-                              'estadisticas_publicas_refrescar','retencion_eventos_uso')), 6,
-  'los seis jobs estan programados');
-select is((select count(*)::int from cron.job), 6, 'y no hay ningun otro');
+                              'estadisticas_publicas_refrescar','retencion_eventos_uso',
+                              'storage_huerfanos_purgar','mcp_oauth_purgar',
+                              'auditoria_rechazos_purgar')), 9,
+  'los nueve jobs estan programados');
+select is((select count(*)::int from cron.job), 9, 'y no hay ningun otro');
 select is((select schedule from cron.job where jobname = 'retencion_diaria'), '15 3 * * *',
   'retencion_diaria a las 03:15');
 select is((select schedule from cron.job where jobname = 'retencion_reconciliar'), '*/10 * * * *',

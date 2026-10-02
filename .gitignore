@@ -4,8 +4,9 @@
 # commitean (cada persona mantiene su copia fuera de git).
 # ---------------------------------------------------------------------------
 
-# Stack de IA (personal)
+# Stack de IA (personal), incluidas sus copias comprimidas (.claude.zip)
 .claude/
+.claude*
 CLAUDE.md
 AGENTS.md
 .mcp.json
@@ -139,3 +140,8 @@ infra/pg-harness/.cache/
 /variables/
 /variables.zip
 __MACOSX/
+# Comprimidos sueltos en la raíz (copias, respaldos, entregas): ninguno se versiona
+/*.zip
+
+# Material de marca de terceros recibido como referencia (no se redistribuye desde el repo)
+docs/manual_marca_quipux_2026_web.pdf

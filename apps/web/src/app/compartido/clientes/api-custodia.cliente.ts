@@ -2,6 +2,7 @@ import { Injectable, InjectionToken, inject } from '@angular/core';
 
 import { environment } from '../../../environments/environment';
 import { ErrorApi, construirUrl, leerProblema } from './api-custodia.logica';
+import { LIMITE_PETICION_MS, LIMITE_TRANSFERENCIA_MS, senalConLimite } from './red';
 import { SupabaseService } from './supabase.service';
 
 /** Comprueba en tiempo de ejecución que el cuerpo tiene la forma del tipo generado (DA-26). */
@@ -22,6 +23,8 @@ const ACEPTA = 'application/json, application/problem+json';
  * forma del tipo generado es fallo cerrado (`respuesta_invalida` → `API-FORMA` / `DEC-FORMA` / `ING-SRV-FORMA`).
  * Sin `PUBLIC_API_URL` el cliente no está `configurado` y cualquier llamada falla con `api_no_configurada`.
  * Lo usan el original con motivo, las decisiones (`api`) y la ingesta `api` (originales multipart y reporte).
+ * Cada petición vence a los `LIMITE_PETICION_MS` (los formularios con fotos, a los `LIMITE_TRANSFERENCIA_MS`): una
+ * respuesta que no llega se trata como falla de red (`red`) y la cola reintenta con su espera.
  */
 @Injectable({ providedIn: 'root' })
 export class ApiCustodiaCliente {
@@ -46,7 +49,7 @@ export class ApiCustodiaCliente {
 
   /** `POST ruta` multipart (`FormData`): el navegador fija `Content-Type` con el límite; 201 esperado, 200 admitido. */
   postFormulario<T>(ruta: string, formulario: FormData, esForma: GuardaForma<T>): Promise<T> {
-    return this.solicitar('POST', ruta, formulario, esForma, [200, 201]);
+    return this.solicitar('POST', ruta, formulario, esForma, [200, 201], {}, LIMITE_TRANSFERENCIA_MS);
   }
 
   /** URL absoluta de una ruta relativa de la API. */
@@ -61,6 +64,7 @@ export class ApiCustodiaCliente {
     esForma: GuardaForma<T>,
     exitos: readonly number[],
     cabecerasExtra: Readonly<Record<string, string>> = {},
+    limiteMs = LIMITE_PETICION_MS,
   ): Promise<T> {
     if (!this.configurado) throw new ErrorApi('api_no_configurada', 0);
     const token = await this.token();
@@ -78,6 +82,7 @@ export class ApiCustodiaCliente {
         body: metodo === 'POST' ? (esFormulario ? cuerpo : JSON.stringify(cuerpo ?? {})) : undefined,
         credentials: 'omit',
         cache: 'no-store',
+        signal: senalConLimite(limiteMs),
       });
     } catch {
       throw new ErrorApi('red', 0);

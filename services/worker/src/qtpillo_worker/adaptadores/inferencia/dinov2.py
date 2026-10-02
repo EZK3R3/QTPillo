@@ -87,9 +87,10 @@ class DinoV2Inferencia:
     @staticmethod
     def _rgb(image_bytes: bytes) -> Any:
         from PIL import Image
-        from io import BytesIO
+        from neuralmask.imagen_segura import decodificar_rgb
         try:
-            image = Image.open(BytesIO(image_bytes)).convert("RGB")
+            # Solo JPEG/PNG/WebP y dentro del techo de píxeles del worker.
+            image = decodificar_rgb(image_bytes)
         except Exception as exc:  # noqa: BLE001
             raise DinoV2Error("imagen_ilegible", "imagen no legible", reintentable=True) from exc
         lado = min(image.size)

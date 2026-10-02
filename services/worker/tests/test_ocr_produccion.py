@@ -51,7 +51,7 @@ from test_frontera_contractual import perfil_valido  # noqa: E402
 MODELO_PERFIL = "11111111-1111-4111-8111-111111111111"
 MODELO_FALLBACK = "22222222-2222-4222-8222-222222222222"
 SECRETO = "token-secreto-de-prueba"
-URL_VALIDA = "https://api.plate-recognizer.example.com/v1"
+URL_VALIDA = "https://api.platerecognizer.com/v1"
 
 
 def _config(**overrides) -> ConfiguracionOCR:
@@ -149,7 +149,7 @@ class TestConfigOCR:
             "NEURALMASK_PLATE_RECOGNIZER_TOKEN": SECRETO,
         }))
         assert SECRETO not in r
-        assert "plate-recognizer.example.com" not in r
+        assert "api.platerecognizer.com" not in r
         assert "url_configurada=True" in r
         assert "token_configurado=True" in r
 

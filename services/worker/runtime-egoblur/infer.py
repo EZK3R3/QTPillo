@@ -47,6 +47,8 @@ NMS_IOU_DEFAULT = 0.3
 RESIZE_MIN = 1200
 RESIZE_MAX = 1200
 CLASES = ("rostro", "placa")
+# Techo de pixeles del worker: lado maximo 4096 px de la base, al cuadrado.
+LIMITE_PIXELES = 4096 * 4096
 
 
 class _RedBloqueada(RuntimeError):
@@ -126,8 +128,18 @@ def _leer_entrada() -> dict:
     return pedido
 
 
+def _formato_admitido(crudos: bytes) -> bool:
+    """JPEG, PNG o WebP por magic bytes: OpenCV no prueba ningun otro decodificador."""
+    return (crudos[:3] == b"\xff\xd8\xff"
+            or crudos[:8] == b"\x89PNG\r\n\x1a\n"
+            or (crudos[:4] == b"RIFF" and crudos[8:12] == b"WEBP"))
+
+
 def _decodificar_imagen(imagen_b64: str):
     """Decodifica a BGR uint8 HWC (orden oficial). Falla cerrado si no es imagen."""
+    # Techo de pixeles de OpenCV antes de cargarlo: el lado maximo de 4096 px
+    # del worker, al cuadrado. El padre ya lo envia; esto cubre la invocacion manual.
+    os.environ.setdefault("CV_IO_MAX_IMAGE_PIXELS", str(LIMITE_PIXELES))
     import cv2  # type: ignore
     import numpy as np  # type: ignore
 
@@ -137,12 +149,14 @@ def _decodificar_imagen(imagen_b64: str):
         raise ValueError("base64 invalido")
     if not crudos:
         raise ValueError("imagen vacia")
+    if not _formato_admitido(crudos):
+        raise ValueError("formato no admitido")
     arreglo = np.asarray(bytearray(crudos), dtype=np.uint8)
     bgr = cv2.imdecode(arreglo, cv2.IMREAD_COLOR)
     if bgr is None or bgr.ndim != 3 or bgr.shape[2] != 3:
         raise ValueError("bytes no decodificables como imagen")
     alto, ancho = int(bgr.shape[0]), int(bgr.shape[1])
-    if alto <= 0 or ancho <= 0:
+    if alto <= 0 or ancho <= 0 or alto * ancho > LIMITE_PIXELES:
         raise ValueError("dimensiones invalidas")
     return bgr
 

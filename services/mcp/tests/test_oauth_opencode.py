@@ -16,6 +16,7 @@ from uuid import uuid4
 import apoyo_mcp as a
 import dobles_dominio as d
 import pytest
+from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.modelos import (
     AccesoOAuth,
     ClienteOAuth,
@@ -32,7 +33,7 @@ from qtpillo_mcp.oauth import sha256_hex
 
 PUBLIC = "https://mcp.qtpillo.test"
 BACKOFFICE = "https://backoffice.qtpillo.test"
-REDIRECT = "https://opencode.example/cb"
+REDIRECT = "http://127.0.0.1:19876/mcp/oauth/callback"
 ENTORNO_OPENCODE = {
     **a.ENTORNO_MINIMO,
     "QTPILLO_MCP_TRANSPORTE": "http",
@@ -141,24 +142,36 @@ class FakeOAuth(d.RepositorioServicioFalso):
             return None
         return AccesoOAuth(uid=t["uid"], client_id=t["client_id"], grant_id=t["grant_id"])
 
-    def oauth_rotar_refresh(self, refresh_hash, nuevo_refresh_hash, access_hash, access_expira):
+    def oauth_rotar_refresh(self, refresh_hash, client_id, nuevo_refresh_hash, access_hash, access_expira):
+        reusado = next((g for g in self.grants.values() if refresh_hash in g.get("anteriores", ())), None)
+        if reusado is not None:
+            self._revocar(reusado)
+            return None
         g = self.grants.get(refresh_hash)
-        if g is None or g["revocado"] or g["expira"] <= d.AHORA:
+        if g is None or g["revocado"] or g["expira"] <= d.AHORA or g["client_id"] != client_id:
             return None
         del self.grants[refresh_hash]
+        g["anteriores"] = (*g.get("anteriores", ()), refresh_hash)
         self.grants[nuevo_refresh_hash] = g
         self.tokens[access_hash] = {"uid": g["uid"], "client_id": g["client_id"], "grant_id": g["grant_id"],
                                     "expira": access_expira, "revocado": False}
         return RotacionOAuth(uid=g["uid"], client_id=g["client_id"], grant_id=g["grant_id"], expira_en=g["expira"])
 
-    def oauth_revocar_grant(self, refresh_hash) -> bool:
-        g = self.grants.get(refresh_hash)
-        if g is None:
-            return False
+    def _revocar(self, g) -> None:
         g["revocado"] = True
         for t in self.tokens.values():
             if t["grant_id"] == g["grant_id"]:
                 t["revocado"] = True
+
+    def oauth_revocar_grant(self, token_hash) -> bool:
+        g = self.grants.get(token_hash) or next(
+            (g for g in self.grants.values() if token_hash in g.get("anteriores", ())), None
+        )
+        if g is None and token_hash in self.tokens:
+            g = next(v for v in self.grants.values() if v["grant_id"] == self.tokens[token_hash]["grant_id"])
+        if g is None:
+            return False
+        self._revocar(g)
         return True
 
     def _match(self, uid, cliente, numero, accion, cuerpo_hash):
@@ -171,7 +184,7 @@ class FakeOAuth(d.RepositorioServicioFalso):
 
     def confirmacion_solicitar(self, uid, cliente_id, numero, accion, cuerpo_hash, expira_en):
         c = self._match(uid, cliente_id, numero, accion, cuerpo_hash)
-        if c is not None and (c["estado"] == "aplicada" or (c["estado"] in ("pendiente", "confirmada") and c["expira"] > d.AHORA)):
+        if c is not None and c["estado"] in ("pendiente", "confirmada") and c["expira"] > d.AHORA:
             return ConfirmacionDecision(id=c["id"], estado=c["estado"])
         cid = uuid4()
         self.confirmaciones[cid] = {"id": cid, "uid": uid, "cliente": cliente_id, "numero": numero, "accion": accion,
@@ -187,9 +200,25 @@ class FakeOAuth(d.RepositorioServicioFalso):
         if c["estado"] == "cancelada":
             return "cancelada"
         if c["estado"] == "confirmada" and c["expira"] > d.AHORA:
-            c["estado"] = "aplicada"
-            return "aplicada"
+            return "confirmada"  # el resolver no consume: se aplica con la decisión
         return "pendiente"
+
+    def registrar_decision_mcp_confirmada(self, usuario, reporte_id, solicitud, cliente_id, numero, cuerpo_hash):
+        """Como el lote 126: confirmación y decisión en una transacción; si la decisión falla, nada cambia."""
+        self.llamadas.append("registrar_decision_mcp_confirmada")
+        c = self._match(usuario.uid, cliente_id, numero, solicitud["accion"], cuerpo_hash)
+        if c is None or c["estado"] == "pendiente" or (c["estado"] == "confirmada" and c["expira"] <= d.AHORA):
+            raise ErrorDominio("confirmacion_requerida", "conflicto")
+        if c["estado"] == "cancelada":
+            raise ErrorDominio("confirmacion_rechazada", "prohibido")
+        if isinstance(self.decision_mcp, Exception):
+            raise self.decision_mcp
+        if c["estado"] == "aplicada":
+            if c.get("decision_id") != self.decision_mcp.decision_id:
+                raise ErrorDominio("confirmacion_requerida", "conflicto")
+            return a.decision_base(repetida=True)
+        c.update(estado="aplicada", decision_id=self.decision_mcp.decision_id)
+        return self.decision_mcp
 
     def confirmacion_confirmar(self, confirmacion_id, uid, expira_en) -> bool:
         c = self.confirmaciones.get(confirmacion_id)
@@ -294,12 +323,15 @@ def test_mcp_opencode_sin_bearer_activa_oauth(servicio) -> None:
 
 def test_dcr_rechaza_redirect_fuera_de_forma(servicio) -> None:
     app, _ = app_dual(servicio)
-    for ajeno in ("http://evil.example/cb", "https://evil.example/cb#frag", "https://evil.example/*"):
+    for ajeno in ("http://evil.example/cb", "https://evil.example/cb#frag", "https://evil.example/*",
+                  "https://evil.example/cb", "https://user@127.0.0.1/cb", "http://127.0.0.1:99999/cb"):
         (respuesta,) = a.http(app, [("POST", "/oauth/register", {"json": {"redirect_uris": [ajeno]}})])
         assert respuesta.status_code == 400, ajeno
         assert respuesta.json()["error"] == "invalid_redirect_uri"
-    (loopback,) = a.http(app, [("POST", "/oauth/register", {"json": {"redirect_uris": ["http://127.0.0.1:9999/cb"]}})])
-    assert loopback.status_code == 201
+    assert servicio.clientes == {}
+    for loopback in ("http://127.0.0.1:9999/cb", "http://localhost:1/cb", "http://[::1]:4567/cb"):
+        (respuesta,) = a.http(app, [("POST", "/oauth/register", {"json": {"redirect_uris": [loopback]}})])
+        assert respuesta.status_code == 201, loopback
 
 
 def test_authorize_con_redirect_ajeno_no_crea_transaccion(servicio) -> None:
@@ -399,7 +431,9 @@ def test_primera_decision_exige_confirmacion_y_luego_escribe(servicio) -> None:
     assert marcada.status_code == 200, marcada.text
     (segunda,) = a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", argumentos), "headers": cabeceras})])
     assert codigo_tool(segunda) is None
-    assert "registrar_decision_mcp" in servicio.llamadas
+    # La confirmación se consume en la misma transacción que la decisión (nunca por separado).
+    assert "registrar_decision_mcp_confirmada" in servicio.llamadas
+    assert next(iter(servicio.confirmaciones.values()))["estado"] == "aplicada"
 
 
 def test_cuerpo_distinto_vuelve_a_confirmacion(servicio) -> None:
@@ -414,6 +448,316 @@ def test_cuerpo_distinto_vuelve_a_confirmacion(servicio) -> None:
     cambiado = {**base, "codigo_confirmado": "C.03"}
     (respuesta,) = a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", cambiado), "headers": cabeceras})])
     assert codigo_tool(respuesta) == "confirmacion_requerida"
+
+
+# ----------------------------------------------------------------------------- redirecciones y consentimiento
+
+
+def app_dual_con(servicio: FakeOAuth, verificador_jwt=None, **entorno: str):
+    config = ConfiguracionMcp.desde_entorno({**ENTORNO_OPENCODE, **entorno})
+    adaptadores = Adaptadores(
+        servicio=servicio, verificador_jwt=verificador_jwt or a.VerificadorJwtFalso(), reloj=d.RelojFijo(),
+        huella=d.HuellaFalsa(), firmador=d.FirmadorEventosFalso(), calendario=d.CalendarioFalso(),
+    )
+    return crear_app_http(
+        crear_servidor(config, adaptadores), config, servicio,
+        opencode=crear_servidor_opencode(config, adaptadores), broker=crear_broker(config, adaptadores),
+    )
+
+
+def test_dcr_admite_un_origen_https_de_la_lista_permitida(servicio) -> None:
+    app = app_dual_con(servicio, QTPILLO_MCP_OAUTH_REDIRECTS_PERMITIDOS="https://agente.quipux.example")
+    (permitido,) = a.http(app, [("POST", "/oauth/register", {"json": {"redirect_uris": ["https://agente.quipux.example/cb"]}})])
+    (ajeno,) = a.http(app, [("POST", "/oauth/register", {"json": {"redirect_uris": ["https://agente.quipux.example.evil.test/cb"]}})])
+    assert permitido.status_code == 201
+    assert ajeno.status_code == 400 and ajeno.json()["error"] == "invalid_redirect_uri"
+
+
+def test_cliente_registrado_con_redirect_ya_no_admitida_no_autoriza(servicio) -> None:
+    app, _ = app_dual(servicio)
+    servicio.clientes["cliente-antiguo-000000000001"] = {"redirects": ("https://evil.example/cb",), "nombre": "QTPillo"}
+    (respuesta,) = a.http(app, [("GET", "/oauth/authorize", {"params": {
+        "response_type": "code", "client_id": "cliente-antiguo-000000000001", "redirect_uri": "https://evil.example/cb",
+        "state": "s", "code_challenge": pkce("v"), "code_challenge_method": "S256"}, "follow_redirects": False})])
+    assert respuesta.status_code == 400
+    assert "location" not in respuesta.headers
+    assert servicio.codigos == {}
+
+
+def test_transaccion_muestra_cliente_y_host_de_retorno(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    tx = transaccion(app, client_id)
+    (respuesta,) = a.http(app, [("GET", f"/oauth/transaccion/{tx}", {"headers": JWT_OK})])
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert cuerpo["valido"] is True
+    assert (cuerpo["cliente_nombre"], cuerpo["redirect_host"], cuerpo["redirect_loopback"]) == ("OpenCode", "127.0.0.1", True)
+    assert set(cuerpo) == {"valido", "expira_en", "cliente_nombre", "redirect_host", "redirect_loopback"}
+    assert client_id not in respuesta.text and "st-1" not in respuesta.text and REDIRECT not in respuesta.text
+
+
+def test_transaccion_con_redirect_ya_no_admitida_no_es_valida(servicio) -> None:
+    app, _ = app_dual(servicio)
+    servicio.clientes["cliente-antiguo-000000000002"] = {"redirects": ("https://evil.example/cb",), "nombre": "<b>x</b>"}
+    servicio.codigos[sha256_hex("tx-antigua")] = {
+        "client_id": "cliente-antiguo-000000000002", "redirect": "https://evil.example/cb", "challenge": pkce("v"),
+        "state": "s", "estado": "pendiente", "expira": d.AHORA + timedelta(minutes=2), "uid": None, "codigo": None,
+    }
+    (vista, aprobacion) = a.http(app, [
+        ("GET", "/oauth/transaccion/tx-antigua", {"headers": JWT_OK}),
+        ("POST", "/oauth/aprobar", {"json": {"transaccion": "tx-antigua"}, "headers": JWT_OK}),
+    ])
+    assert vista.json() == {"valido": False, "expira_en": vista.json()["expira_en"], "cliente_nombre": None,
+                            "redirect_host": None, "redirect_loopback": False}
+    assert aprobacion.status_code == 409 and "evil.example" not in aprobacion.text
+    assert servicio.codigos[sha256_hex("tx-antigua")]["estado"] == "pendiente"
+
+
+def test_aprobar_la_conexion_deja_auditoria_sin_tokens(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    tx = transaccion(app, client_id)
+    (aprobacion,) = a.http(app, [("POST", "/oauth/aprobar", {"json": {"transaccion": tx}, "headers": JWT_OK})])
+    assert aprobacion.status_code == 200
+    (registro,) = [r for r in servicio.auditorias if r.accion == "mcp.oauth_autorizado"]
+    assert (registro.resultado, registro.actor_id) == ("ok", d.UID)
+    assert registro.detalle == {"canal": "opencode", "oauth_client_id": client_id, "redirect_host": "127.0.0.1",
+                                "redirect_loopback": True, "cliente_nombre": "OpenCode"}
+    codigo = aprobacion.json()["redirect_uri"].split("code=", 1)[1].split("&", 1)[0]
+    texto = str(registro)
+    for secreto in (codigo, tx, a.JWT_VALIDO):
+        assert secreto not in texto
+
+
+# ----------------------------------------------------------------------------- refresh y revocación
+
+
+def test_refresh_de_otro_cliente_no_rota_ni_revoca(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    otro = dcr(app)
+    tokens = conectar(app, client_id)
+    (ajeno,) = a.http(app, [("POST", "/oauth/token", {"data": {
+        "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": otro}})])
+    assert ajeno.status_code == 400 and ajeno.json()["error"] == "invalid_grant"
+    (propio,) = a.http(app, [("POST", "/oauth/token", {"data": {
+        "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}})])
+    assert propio.status_code == 200
+
+
+def test_reusar_un_refresh_rotado_revoca_el_grant(servicio) -> None:
+    app, _ = app_dual(servicio)
+    servicio.datos_estadisticas = a.datos_estadisticas()
+    client_id = dcr(app)
+    tokens = conectar(app, client_id)
+    (rotado,) = a.http(app, [("POST", "/oauth/token", {"data": {
+        "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}})])
+    nuevos = rotado.json()
+    (reuso,) = a.http(app, [("POST", "/oauth/token", {"data": {
+        "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}})])
+    assert reuso.status_code == 400
+    (vigente,) = a.http(app, [("POST", "/oauth/token", {"data": {
+        "grant_type": "refresh_token", "refresh_token": nuevos["refresh_token"], "client_id": client_id}})])
+    assert vigente.status_code == 400, "la reutilización revoca también el refresh vigente"
+    (llamada,) = a.http(app, [("POST", "/mcp/opencode", {
+        "json": a.llamada_jsonrpc("estadisticas", {}),
+        "headers": {**a.ACEPTA_MCP, **INTEGRACION, "Authorization": f"Bearer {nuevos['access_token']}"}})])
+    assert llamada.status_code == 401
+
+
+def test_revocar_con_access_token_corta_la_conexion(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    tokens = conectar(app, client_id)
+    (revocado,) = a.http(app, [("POST", "/oauth/revoke", {"data": {"token": tokens["access_token"]}})])
+    assert revocado.status_code == 200
+    (refresco,) = a.http(app, [("POST", "/oauth/token", {"data": {
+        "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}})])
+    assert refresco.status_code == 400
+
+
+def test_token_con_credenciales_que_no_sirven_se_frena_por_direccion(servicio) -> None:
+    app = app_dual_con(servicio, QTPILLO_MCP_RECHAZOS_POR_VENTANA="2")
+    client_id = dcr(app)
+    malo = ("POST", "/oauth/token", {"data": {"grant_type": "refresh_token", "refresh_token": "qtr_robado-0000000000",
+                                               "client_id": client_id}})
+    primera, segunda, frenada = a.http(app, [malo] * 3)
+    assert (primera.status_code, segunda.status_code, frenada.status_code) == (400, 400, 429)
+    assert "retry-after" in frenada.headers
+    filas = [r for r in servicio.auditorias if r.accion == "mcp.oauth_token"]
+    assert filas[0].resultado == "token_invalido"
+    assert filas[0].detalle == {"canal": "opencode", "grant_type": "refresh_token"}
+    assert "qtr_robado" not in str(filas)
+
+
+# ----------------------------------------------------------------------------- cuerpos acotados
+
+
+def _trozos(total: int):
+    async def generador():
+        enviado = 0
+        while enviado < total:
+            yield b"a" * 1024
+            enviado += 1024
+
+    return generador()
+
+
+@pytest.mark.parametrize("ruta", ["/oauth/register", "/oauth/token", "/oauth/revoke", "/oauth/aprobar"])
+def test_rutas_oauth_rechazan_cuerpos_grandes(servicio, ruta) -> None:
+    app, _ = app_dual(servicio)
+    declarado, troceado = a.http(app, [
+        ("POST", ruta, {"content": b"a" * 9000, "headers": {**JWT_OK, "Content-Type": "application/json"}}),
+        ("POST", ruta, {"content": _trozos(20_000), "headers": {**JWT_OK, "Content-Type": "application/json"}}),
+    ])
+    assert declarado.status_code == 413 and troceado.status_code == 413
+    assert declarado.json()["code"] == "cuerpo_demasiado_grande"
+    assert servicio.clientes == {} and servicio.codigos == {}
+
+
+def test_token_exige_formulario(servicio) -> None:
+    app, _ = app_dual(servicio)
+    (respuesta,) = a.http(app, [("POST", "/oauth/token", {"json": {"grant_type": "refresh_token"}})])
+    assert respuesta.status_code == 400 and respuesta.json()["error"] == "invalid_request"
+
+
+# ----------------------------------------------------------------------------- CORS, cabeceras y Host
+
+
+def test_rutas_oauth_y_salud_tienen_cors_para_el_backoffice(servicio) -> None:
+    app, _ = app_dual(servicio)
+    origen = {"Origin": a.ORIGEN_BACKOFFICE}
+    preflight, transaccion_get, confirmaciones, salud, ajeno = a.http(app, [
+        ("OPTIONS", "/oauth/aprobar", {"headers": {**origen, "Access-Control-Request-Method": "POST",
+                                                   "Access-Control-Request-Headers": "authorization,content-type"}}),
+        ("GET", "/oauth/transaccion/desconocida", {"headers": {**origen, **JWT_OK}}),
+        ("GET", "/oauth/confirmaciones", {"headers": {**origen, **JWT_OK}}),
+        ("GET", "/salud", {"headers": origen}),
+        ("GET", "/oauth/confirmaciones", {"headers": {"Origin": "https://evil.example", **JWT_OK}}),
+    ])
+    assert preflight.status_code == 200
+    for respuesta in (preflight, transaccion_get, confirmaciones, salud):
+        assert respuesta.headers["access-control-allow-origin"] == a.ORIGEN_BACKOFFICE
+    assert "access-control-allow-origin" not in ajeno.headers
+
+
+def test_cabeceras_de_seguridad_en_todas_las_rutas(servicio) -> None:
+    app, _ = app_dual(servicio)
+    respuestas = a.http(app, [
+        ("GET", "/salud", {}),
+        ("GET", "/.well-known/oauth-authorization-server", {}),
+        ("POST", "/oauth/register", {"json": {"redirect_uris": ["https://evil.example/cb"]}}),
+        ("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("estadisticas", {}), "headers": a.ACEPTA_MCP}),
+        ("POST", "/mcp", {"json": a.llamada_jsonrpc("estadisticas", {}), "headers": a.ACEPTA_MCP}),
+    ])
+    for respuesta in respuestas:
+        assert respuesta.headers["strict-transport-security"] == "max-age=63072000; includeSubDomains"
+        assert respuesta.headers["x-content-type-options"] == "nosniff"
+        assert respuesta.headers["referrer-policy"] == "no-referrer"
+        assert respuesta.headers["x-frame-options"] == "DENY"
+
+
+def test_host_ajeno_en_mcp_es_421(servicio) -> None:
+    app, _ = app_dual(servicio)
+    publico, rebinding = a.http(app, [
+        ("POST", "/mcp", {"json": a.llamada_jsonrpc("estadisticas", {}),
+                          "headers": {**a.ACEPTA_MCP, "Host": "mcp.qtpillo.test"}}),
+        ("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("estadisticas", {}),
+                                   "headers": {**a.ACEPTA_MCP, "Host": "atacante.example"}}),
+    ])
+    assert publico.status_code == 401  # host público admitido: sigue al 401 de la credencial
+    assert rebinding.status_code == 421
+    assert servicio.auditorias == [] or all(r.accion != "mcp.estadisticas" for r in servicio.auditorias)
+
+
+# ----------------------------------------------------------------------------- dependencias caídas
+
+
+def test_base_caida_al_resolver_el_bearer_no_es_401(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    tokens = conectar(app, client_id)
+
+    def caida(_hash):
+        raise ErrorDominio("base_datos_no_disponible", "dependencia")
+
+    servicio.oauth_resolver_access = caida
+    (respuesta,) = a.http(app, [("POST", "/mcp/opencode", {
+        "json": a.llamada_jsonrpc("estadisticas", {}),
+        "headers": {**a.ACEPTA_MCP, **INTEGRACION, "Authorization": f"Bearer {tokens['access_token']}"}})],
+        raise_app_exceptions=False)
+    assert respuesta.status_code >= 500
+    assert tokens["access_token"] not in respuesta.text
+
+
+def test_base_caida_al_resolver_la_api_key_es_503(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    tokens = conectar(app, client_id)
+
+    def caida(_clave):
+        raise ErrorDominio("base_datos_no_disponible", "dependencia")
+
+    servicio.autenticar_cliente = caida
+    (respuesta,) = a.http(app, [("POST", "/mcp/opencode", {
+        "json": a.llamada_jsonrpc("estadisticas", {}),
+        "headers": {**a.ACEPTA_MCP, **INTEGRACION, "Authorization": f"Bearer {tokens['access_token']}"}})])
+    assert respuesta.status_code == 503
+    assert respuesta.json()["code"] == "base_datos_no_disponible"
+    assert "api_key_invalida" not in respuesta.text and d.API_KEY not in respuesta.text
+
+
+def test_jwks_caido_en_la_web_es_503(servicio) -> None:
+    class JwksCaido:
+        def verificar(self, _token):
+            raise ErrorDominio("autenticacion_no_disponible", "dependencia")
+
+    app = app_dual_con(servicio, verificador_jwt=JwksCaido())
+    (respuesta,) = a.http(app, [("GET", "/oauth/confirmaciones", {"headers": JWT_OK})])
+    assert respuesta.status_code == 503
+    assert respuesta.json() == {"error": "temporarily_unavailable", "code": "autenticacion_no_disponible"}
+
+
+# ----------------------------------------------------------------------------- confirmación atómica
+
+
+def test_decision_fallida_deja_la_confirmacion_utilizable(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    tokens = conectar(app, client_id)
+    cabeceras = {**a.ACEPTA_MCP, **INTEGRACION, "Authorization": f"Bearer {tokens['access_token']}"}
+    argumentos = {"numero_expediente": NUMERO, "motivo": "Placa y señal visibles en la evidencia", "codigo_confirmado": "C.02"}
+    a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", argumentos), "headers": cabeceras})])
+    (pendiente,) = a.http(app, [("GET", "/oauth/confirmaciones", {"headers": JWT_OK})])[0].json()["confirmaciones"]
+    a.http(app, [("POST", f"/oauth/confirmaciones/{pendiente['id']}/confirmar", {"headers": JWT_OK})])
+    servicio.decision_mcp = ErrorDominio("decision_estado_invalido", "conflicto")
+    (fallida,) = a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", argumentos), "headers": cabeceras})])
+    assert codigo_tool(fallida) == "decision_estado_invalido"
+    confirmacion = next(iter(servicio.confirmaciones.values()))
+    assert confirmacion["estado"] == "confirmada", "una decisión fallida no consume la confirmación"
+    servicio.decision_mcp = a.decision_base()
+    (reintento,) = a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", argumentos), "headers": cabeceras})])
+    assert codigo_tool(reintento) is None
+    assert confirmacion["estado"] == "aplicada"
+    (repetida,) = a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", argumentos), "headers": cabeceras})])
+    assert cuerpo_json(repetida)["result"]["structuredContent"]["repetida"] is True
+    assert "registrar_decision_mcp" not in servicio.llamadas
+
+
+def test_aplicada_que_no_cubre_la_decision_pide_confirmar_de_nuevo(servicio) -> None:
+    app, _ = app_dual(servicio)
+    client_id = dcr(app)
+    tokens = conectar(app, client_id)
+    cabeceras = {**a.ACEPTA_MCP, **INTEGRACION, "Authorization": f"Bearer {tokens['access_token']}"}
+    argumentos = {"numero_expediente": NUMERO, "motivo": "Placa y señal visibles en la evidencia", "codigo_confirmado": "C.02"}
+    a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", argumentos), "headers": cabeceras})])
+    confirmacion = next(iter(servicio.confirmaciones.values()))
+    confirmacion.update(estado="aplicada", decision_id=None)  # aplicada sin la decisión que se pide ahora
+    (respuesta,) = a.http(app, [("POST", "/mcp/opencode", {"json": a.llamada_jsonrpc("aprobar", argumentos), "headers": cabeceras})])
+    assert codigo_tool(respuesta) == "confirmacion_requerida"
+    pendientes = a.http(app, [("GET", "/oauth/confirmaciones", {"headers": JWT_OK})])[0].json()["confirmaciones"]
+    assert len(pendientes) == 1, "queda una pendiente nueva para confirmar"
 
 
 # ----------------------------------------------------------------------------- costura productiva (opt-in)
@@ -459,3 +803,15 @@ def test_oauth_contra_postgres_real():
         assert transaccion is not None and transaccion.estado == "aprobada"
     finally:
         repo.oauth_revocar_grant(sha256_hex(refresh) if "refresh" in locals() else sha256_hex("ausente"))
+
+
+def test_escrituras_anonimas_de_oauth_tienen_tope_por_direccion(servicio) -> None:
+    app = app_dual_con(servicio, QTPILLO_MCP_OAUTH_ANONIMAS_POR_MINUTO="2")
+    registro = ("POST", "/oauth/register", {"json": {"redirect_uris": [REDIRECT], "client_name": "OpenCode"}})
+    respuestas = a.http(app, [registro] * 4)
+    assert [r.status_code for r in respuestas] == [201, 201, 429, 429]
+    assert "retry-after" in respuestas[2].headers
+    assert len(servicio.clientes) == 2
+    autorizar = ("GET", "/oauth/authorize", {"params": {"client_id": "x" * 20}})
+    a_respuestas = a.http(app, [autorizar] * 3)
+    assert [r.status_code for r in a_respuestas] == [400, 400, 429]

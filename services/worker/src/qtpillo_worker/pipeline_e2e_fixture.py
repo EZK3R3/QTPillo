@@ -106,7 +106,9 @@ def comprimir_imagen(ruta: Path) -> tuple[bytes, int, int]:
     if not ruta.is_file():
         raise ErrorE2E("pipeline_e2e_imagen_ausente")
     try:
-        with Image.open(ruta) as imagen:
+        from neuralmask.imagen_segura import FORMATOS_ADMITIDOS
+
+        with Image.open(ruta, formats=list(FORMATOS_ADMITIDOS)) as imagen:
             imagen = imagen.convert("RGB")
             ancho, alto = imagen.size
             exif = Image.Exif()
@@ -261,6 +263,13 @@ def preparar(
     imagen_bytes, ancho, alto = comprimir_imagen(imagen)
     vector = vector_determinista(imagen_bytes)
     try:
+        # `crear_reporte` exige el original ya en Storage con su tamaño
+        # (evidencia_no_subida): se sube antes de la ingesta y fuera de la
+        # transacción. Sobrescribe: la base desechable puede rehacerse con la misma ruta.
+        storage.subir_objeto(
+            BUCKET_ORIGINALES, datos.ruta_original, imagen_bytes, "image/jpeg",
+            sobrescribir=True,
+        )
         with conexion_owner.cursor() as cur:
             _verificar_base_limpia(cur, datos)
             aviso = _leer_aviso(cur)
@@ -271,9 +280,6 @@ def preparar(
             _sembrar_candidato(cur, datos, aviso, vector, modelo_id, perfil_id)
             _ingerir_reporte(cur, datos, aviso, imagen_bytes, ancho, alto)
             evidencia_id, analisis_id = _leer_ids_ingesta(cur, datos)
-        storage.subir_objeto(
-            BUCKET_ORIGINALES, datos.ruta_original, imagen_bytes, "image/jpeg",
-        )
     except ErrorE2E:
         conexion_owner.rollback()
         raise

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 import dobles_api as da
@@ -56,6 +57,14 @@ def test_422_eleccion_de_entrenamiento_que_no_es_booleana_sin_tocar_la_base(clie
     respuesta = enviar(cliente, d.cuerpo_ingesta() | {"excluir_fotos_entrenamiento": "valor-rechazado-77"}, recibo)
     assert respuesta.status_code == 422 and respuesta.json()["code"] == "contrato_invalido"
     assert "valor-rechazado-77" not in respuesta.text and mundo.repo.llamadas == []
+
+
+@pytest.mark.parametrize("valor", ["true", 1, None, 0, "false"])
+def test_422_eleccion_de_entrenamiento_estricta_sin_coercion(cliente: TestClient, mundo, valor) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    respuesta = enviar(cliente, d.cuerpo_ingesta() | {"excluir_fotos_entrenamiento": valor}, recibo)
+    assert respuesta.status_code == 422 and respuesta.json()["code"] == "contrato_invalido", respuesta.text
+    assert mundo.repo.llamadas == []
 
 
 def test_422_contrato_invalido_con_errores_sin_valores(cliente: TestClient, mundo) -> None:  # noqa: ANN001

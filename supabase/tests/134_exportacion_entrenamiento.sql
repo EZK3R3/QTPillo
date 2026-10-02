@@ -22,7 +22,7 @@
 -- se omite con skip y corre en Supabase con la copia literal.
 -- =============================================================================
 begin;
-select plan(122);
+select plan(128);
 
 -- Preparacion exclusiva de pruebas: membresias para ejecutar como los roles de conexion y un
 -- limite de ingesta holgado; se revierten con el ROLLBACK final.
@@ -600,6 +600,31 @@ select pg_temp.pend('p3');
 select is(pg_temp.ids('p3'), array['c3'], 'una retroalimentacion nueva cambia la materia: vuelve a estar pendiente');
 select isnt(pg_temp.caso_de('p3', 'c3') ->> 'huella_materia', pg_temp.caso_de('p1', 'c3') ->> 'huella_materia',
             'con otra huella de materia');
+
+-- =============================================================================
+-- 4b. Carrera purga <-> primera exportacion
+-- =============================================================================
+-- RD-09 · un reporte purgado entre casos_entrenamiento_pendientes y registrar_casos_exportados
+-- queda con su retiro total pedido y vuelve a los retiros pendientes.
+select pg_temp.caso('ca');
+select pg_temp.decidir('ca');
+select pg_temp.pend('p_carrera');
+select ok('ca' = any (pg_temp.ids('p_carrera')), 'fixture: ca esta pendiente de su primera exportacion');
+update public.reportes set decision_final_en = now() - interval '400 days', estado_cambiado_en = now() - interval '400 days'
+ where id = pg_temp.x('ca')::uuid;
+select public.ejecutar_retencion(true);
+select is((select estado::text from public.reportes where id = pg_temp.x('ca')::uuid), 'purgado',
+          'fixture: ca se purga mientras el worker lo escribe en R2');
+select is(pg_temp.w(format('select public.registrar_casos_exportados(p_exportacion_id => %L, p_casos => %L)::text',
+                           pg_temp.v('e1'), jsonb_build_array(pg_temp.registro('p_carrera', 'ca')))),
+          '1', 'el worker registra el caso que ya escribio');
+select is(pg_temp.fila('ca') ->> 'retiro', 'true', 'el caso de un reporte purgado nace con su retiro total pedido');
+select ok(pg_temp.w('select coalesce(string_agg(right(reporte_id::text, 2) || '':'' || tipo, '',''), '''')
+                       from public.retiros_entrenamiento_pendientes()') ~ 'ca:total',
+          'y vuelve a los retiros pendientes del worker');
+select is(pg_temp.w(format('select public.confirmar_retiros_entrenamiento(p_exportacion_id => %L, p_retiros => %L)::text',
+                           pg_temp.v('e1'), jsonb_build_array(jsonb_build_object('reporte_id', pg_temp.x('ca'), 'tipo', 'total')))),
+          '1', 'el worker confirma su retiro');
 
 -- =============================================================================
 -- 5. Retiros: exclusion posterior y purga

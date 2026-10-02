@@ -18,8 +18,8 @@ Qué queda en el bucket (privado):
   los retiros no encontrarían los objetos ya publicados.
 - ``comprobaciones/``: objeto de prueba de ``--comprobar`` (PUT, HEAD, DELETE).
 
-Retiros: purga → se borran las fotos y el caso; exclusión posterior → se borran solo las fotos y el caso vuelve
-como pendiente reducido en la misma corrida. Las claves de las fotos son deterministas (seudónimo y orden), así que
+Retiros: purga → se borran las fotos y el caso; exclusión posterior → se borran las fotos y el caso completo (lleva
+la placa), que vuelve como pendiente reducido y se reescribe en la misma corrida o en la siguiente. Las claves de las fotos son deterministas (seudónimo y orden), así que
 un retiro las borra todas aunque el caso publicado no las listara. Reescribir un caso borra las fotos que ya no
 lleva (en el nivel reducido, todas). Idempotencia: HEAD con el SHA-256 del objeto antes de escribir (un caso igual
 cuenta como «sin cambios») y DELETE que tolera el objeto ausente.
@@ -543,8 +543,11 @@ class _Corrida:
         clave = clave_caso(seudonimo_caso)
         # primero las fotos: un corte deja el caso que las lista y la corrida siguiente repite el retiro
         self._borrar_fotos(seudonimo_caso, self._fotos_publicadas(clave))
+        # El caso también se borra en el retiro de fotos: el publicado es del nivel completo y lleva la placa. La base
+        # lo deja pendiente en reducido y se reescribe así en esta corrida o en la siguiente (también con
+        # --solo-retiros, que no exporta), sin que la placa sobreviva al retiro.
+        self.objetos.borrar(clave)
         if retiro.tipo == "total":
-            self.objetos.borrar(clave)
             self.resumen.retiros_total += 1
         else:
             self.resumen.retiros_fotos += 1

@@ -47,7 +47,9 @@ DESCRIPCION_INTEGRACION = (
     "su integridad, estadisticas del piloto y decisiones de un validador humano. Autenticacion con api key "
     "(Authorization: Bearer qtp_<64 hex>) y scopes por operacion; decidir exige ademas Qtpillo-Validador: Bearer <jwt>. "
     "Nunca devuelve datos personales sin el scope datos_personales:leer. Errores application/problem+json (problema.v1) "
-    "con el code del catalogo; todas las respuestas llevan Cache-Control: no-store."
+    "con el code del catalogo; todas las respuestas llevan Cache-Control: no-store y las cabeceras de seguridad de la "
+    "API (Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy, X-Frame-Options, Content-Security-Policy). "
+    "Una direccion que acumula credenciales rechazadas recibe 429 limite_llamadas con Retry-After antes de autenticar."
 )
 
 

@@ -32,6 +32,13 @@ from qtpillo_clasificador.instrucciones import (
 )
 
 from .innti_http import destino_innti_aprobado, post_json_acotado
+from .resiliencia import (
+    Circuito,
+    circuito_del_adaptador,
+    espera_reintento,
+    retry_after_s,
+    timeout_acotado_s,
+)
 from ...config import ConfiguracionNeuroCNTEvaluador
 
 CLAVE_MODELO_NEUROCNT_EVALUADOR = "neurocnt-evaluador-innti-dev"
@@ -104,7 +111,9 @@ _PATRONES_CONTENIDO = (
     re.compile(r"\b(?:api[_-]?key|secret|token)\s*[=:]\s*\S+", re.IGNORECASE),
 )
 
-#: Lista única de patrones (qtpillo_clasificador.instrucciones); alias histórico.
+#: Lista única de patrones (qtpillo_clasificador.instrucciones); alias histórico. El
+#: detector `contiene_instruccion` (importado arriba y reexportado) es el mismo que usan
+#: los guardrails de la clasificación VLM; nunca devuelve ni registra el texto.
 _PATRONES_INSTRUCCION = PATRONES_INSTRUCCION
 
 
@@ -193,6 +202,8 @@ class NeuroCNTEvaluadorInntiDev:
         monotonic: Callable[[], float] = time.monotonic,
         generador_traza: Callable[[], str] = lambda: str(uuid4()),
         observador: Callable[[Mapping[str, Any]], None] | None = None,
+        dormir: Callable[[float], None] = time.sleep,
+        circuito: Circuito | None = None,
     ) -> None:
         self.configuracion = configuracion
         self._transporte = transporte
@@ -200,6 +211,8 @@ class NeuroCNTEvaluadorInntiDev:
         self._generador_traza = generador_traza
         self._observador = observador
         self._trazas: dict[str, dict[str, Any]] = {}
+        self._dormir = dormir
+        self._circuito = circuito or circuito_del_adaptador(configuracion.base_url, transporte)
 
     def __repr__(self) -> str:
         return (
@@ -269,17 +282,44 @@ class NeuroCNTEvaluadorInntiDev:
             evento["etapa"] = "transporte"
             for intento in range(self.configuracion.max_intentos):
                 intentos = intento + 1
+                # Sin presupuesto de corrida o con el circuito abierto: falla sin red.
+                if timeout_acotado_s(self.configuracion.timeout_s) <= 0:
+                    raise _error("neurocnt_evaluador_timeout", "transporte", True)
+                if not self._circuito.permitir():
+                    raise _error("neurocnt_evaluador_no_disponible", "transporte", True)
                 marca = self._monotonic()
+                # La prueba del circuito se cierra siempre: con éxito si el proveedor
+                # respondió algo no transitorio (incluido un rechazo 4xx), con fallo si
+                # fue transitorio y liberada si el pedido no llegó a la red.
+                respondio = juzgado = False
                 try:
                     respuesta = self._request(body, trace_id)
+                    respondio = True
                     latencias.append(round(max(0.0, (self._monotonic() - marca) * 1000), 3))
                     resultado = self._clasificar_http(respuesta)
-                    if resultado is not None:
-                        if resultado.reintentable and intento + 1 < self.configuracion.max_intentos:
+                    if resultado is None or not resultado.reintentable:
+                        self._circuito.exito()
+                        juzgado = True
+                    if resultado is None:
+                        break
+                    if resultado.reintentable:
+                        self._circuito.fallo()
+                        juzgado = True
+                        espera = espera_reintento(
+                            intentos, retry_after=retry_after_s(getattr(respuesta, "headers", None)))
+                        if espera is not None and intento + 1 < self.configuracion.max_intentos:
+                            self._dormir(espera)
                             continue
-                        raise resultado
-                    break
-                except ErrorNeuroCNTEvaluador:
+                    raise resultado
+                except ErrorNeuroCNTEvaluador as exc:
+                    if not juzgado:
+                        if respondio and not exc.reintentable:
+                            self._circuito.exito()
+                        elif respondio:
+                            self._circuito.fallo()
+                        else:
+                            # Error propio antes de la red (p. ej. destino no aprobado).
+                            self._circuito.liberar()
                     raise
                 except Exception as exc:  # noqa: BLE001
                     import httpx
@@ -289,8 +329,11 @@ class NeuroCNTEvaluadorInntiDev:
                         error = _error("neurocnt_evaluador_timeout", "transporte", True)
                     else:
                         error = _error("neurocnt_evaluador_no_disponible", "transporte", True)
-                    if intento + 1 >= self.configuracion.max_intentos:
+                    self._circuito.fallo()
+                    espera = espera_reintento(intentos)
+                    if espera is None or intento + 1 >= self.configuracion.max_intentos:
                         raise error
+                    self._dormir(espera)
             else:
                 raise _error("neurocnt_evaluador_no_disponible", "transporte", True)
             evento["etapa"] = "salida"
@@ -437,7 +480,8 @@ class NeuroCNTEvaluadorInntiDev:
     def _cliente(self, trace_id: str) -> Any:
         import httpx
 
-        return httpx.Client(transport=self._transporte, follow_redirects=False, timeout=self.configuracion.timeout_s)
+        return httpx.Client(transport=self._transporte, follow_redirects=False,
+                            timeout=timeout_acotado_s(self.configuracion.timeout_s))
 
     def _request(self, body: Mapping[str, Any], trace_id: str) -> Any:
         # La API key solo viaja a un host aprobado, aunque la configuración se

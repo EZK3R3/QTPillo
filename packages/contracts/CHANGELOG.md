@@ -24,15 +24,33 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
   - `preferencia_entrenamiento.v1` (lote 133): la exclusión de las fotos vista por el autor.
   Pruebas: `test_retroalimentacion_esquemas.py`, `test_casos_parecidos_esquema.py`, `test_neurocnt_v3_esquemas.py` y
   `test_entrenamiento_esquemas.py`.
+- Códigos y cabeceras de la API (change `reto1-seguridad-escalabilidad`); `problema.v1` no cambia (su `code` es
+  abierto) y ningún JSON Schema cambia. `openapi/qtpillo-api.yaml` declara 429 `limite_originales` en
+  `recibirOriginal`, 429 `limite_verificacion` en `verificarExpediente`, 409 `evidencia_no_subida` en `crearReporte` y
+  503 `autenticacion_no_disponible` (JWKS del proyecto sin respuesta, con `Retry-After`) en las cuatro rutas con JWT
+  obligatorio; `openapi/qtpillo-integracion.yaml` declara 429 `limite_llamadas` con `Retry-After` en todas sus
+  operaciones con api key, también las de avisos salientes (la dirección acumuló credenciales rechazadas; se responde
+  antes de autenticar). Las descripciones de los dos documentos nombran las cabeceras que lleva toda respuesta:
+  `Strict-Transport-Security`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` y
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
+- `oauth_transaccion.v1` (change `reto1-seguridad-escalabilidad`, DA-85): respuesta de `GET
+  /oauth/transaccion/{transaccion}` del servidor MCP, la que la web muestra en `/autorizar-mcp` antes de conectar una
+  cuenta con OpenCode. Objeto cerrado `{valido, expira_en, cliente_nombre, redirect_host, redirect_loopback}`:
+  `cliente_nombre` es el nombre declarado por el cliente OAuth (no verificado; patrón del registro, ≤ 120, o `null`) y
+  `redirect_host` el host de retorno sin esquema, puerto ni ruta (o `null` si la redirección ya no se admite). Sin
+  `client_id`, `state`, challenge, URL completa ni datos de la persona. Pareja de ejemplos `.valido`/`.invalido`,
+  modelo Pydantic (`PUBLICADOS_PY`, 32 modelos con `aviso_decision.v1`; el MCP valida su salida con él) y tipo TS
+  publicado (`PUBLICADOS`, 40).
 - `schemas/aviso_decision.v1.json` (change `CA-webhook-saliente-ssdd`): aviso saliente de una decisión humana final
   (`aprobado`/`rechazado`/`duplicado`) hacia el destino configurable. Cinco bloques cerrados y siempre presentes
   (`sobre`, `recomendacion`, `decision`, `vehiculo`, `integridad`), cada uno `additionalProperties: false`; los
   opcionales sin valor se omiten (nunca `null`). `sobre.aviso_id` es el identificador estable durante los tres
   intentos; `integridad` referencia el evento de custodia sin confundirse con la firma detached del aviso. Excluye
   `motivo` libre, `validador`, `propietario`, imágenes, ubicación exacta y `runt_snapshot`. Pareja de ejemplos
-  `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 31 modelos) y tipo TS (`PUBLICADOS`, 39). El CHECK de
-  `public.avisos_salientes.cuerpo` es copia literal inlinada de este esquema (sin `$ref`).
-
+  `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 32 modelos con `oauth_transaccion.v1`) y tipo TS
+  (`PUBLICADOS`, 40). El CHECK de `public.avisos_salientes.cuerpo` es copia literal inlinada de este esquema (sin
+  `$ref`).
 - Dos salidas de métricas (change `reto1-metricas-evaluacion-impacto`), de las funciones de validador y administrador,
   con un solo origen por respuesta (DA-67), pareja de ejemplos `.valido`/`.invalido` que describen el mismo caso del
   piloto, modelo Pydantic (`PUBLICADOS_PY`, 28 modelos) y tipo TS publicado (`PUBLICADOS`, 36). Solo conteos,

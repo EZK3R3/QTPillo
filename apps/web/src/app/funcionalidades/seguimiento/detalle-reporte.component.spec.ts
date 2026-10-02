@@ -44,14 +44,14 @@ async function montar(valor: DetalleReporte | null, opciones: { conSesion?: bool
   };
   const conSesion = opciones.conSesion ?? true;
   const anonimo = signal(opciones.anonima ?? false);
-  const uid = signal<string | null>('uid-sintetico');
+  const uid = signal<string | null>(conSesion ? 'uid-sintetico' : null);
   const sesion = {
     anonimo,
     uid,
     listo: vi.fn(async () => undefined),
     asegurarSesion: vi.fn(async () => 'uid-sintetico'),
     esAnonimo: computed(() => anonimo()),
-    tieneSesion: computed(() => conSesion),
+    tieneSesion: computed(() => uid() !== null),
   };
   TestBed.configureTestingModule({
     providers: [
@@ -162,26 +162,35 @@ describe('DetalleReporteComponent', () => {
     expect(otra.porTestid('aviso-correo-confirmado')).toBeNull();
   });
 
-  it('con el CAPTCHA activo y sin sesión persistida pide el token «anonimo» antes de crear la sesión (E8.2)', async () => {
-    const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async (accion: string) => `token-${accion}`), reiniciar: vi.fn() };
-    const { sesion, porTestid, refrescar } = await montar(detalle(), { conSesion: false, puerto });
-    // El token del CAPTCHA añade un salto async antes de crear la sesión: se espera a que la carga termine.
+  it('sin sesión no crea ninguna ni pide CAPTCHA: ofrece ingresar y no lee el reporte', async () => {
+    const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async () => 'nunca'), reiniciar: vi.fn() };
+    const { sesion, porTestid, reportes } = await montar(detalle(), { conSesion: false, puerto });
+    expect(porTestid('pantalla-detalle-reporte')?.getAttribute('data-estado-carga')).toBe('sin_sesion');
+    expect(porTestid('detalle-sin-sesion')).not.toBeNull();
+    expect(porTestid('lnk-ingresar-detalle')?.getAttribute('href')).toBe(`/ingresar?volver=%2Fmis-reportes%2F${ID}`);
+    expect(sesion.asegurarSesion).not.toHaveBeenCalled();
+    expect(puerto.obtenerToken).not.toHaveBeenCalled();
+    expect(reportes.detalle).not.toHaveBeenCalled();
+    expect(porTestid('captcha')).toBeNull();
+  });
+
+  it('si la sesión aparece después (ingreso u otra pestaña), lee el reporte con ella', async () => {
+    const { sesion, porTestid, reportes, refrescar } = await montar(detalle(), { conSesion: false });
+    expect(porTestid('pantalla-detalle-reporte')?.getAttribute('data-estado-carga')).toBe('sin_sesion');
+    sesion.uid.set('uid-sintetico');
     await vi.waitFor(async () => {
       await refrescar();
       expect(porTestid('pantalla-detalle-reporte')?.getAttribute('data-estado-carga')).toBe('listo');
     });
-    expect(puerto.obtenerToken).toHaveBeenCalledWith('anonimo', porTestid('captcha'));
-    expect(sesion.asegurarSesion).toHaveBeenCalledWith('token-anonimo');
+    expect(reportes.detalle).toHaveBeenCalledTimes(1);
+    expect(sesion.asegurarSesion).not.toHaveBeenCalled();
   });
 
-  it('con sesión persistida no pide token aunque el puerto esté activo; sin puerto la sesión va sin token', async () => {
-    const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async () => 'nunca'), reiniciar: vi.fn() };
-    const conSesion = await montar(detalle(), { conSesion: true, puerto });
-    await vi.waitFor(() => expect(conSesion.sesion.asegurarSesion).toHaveBeenCalledWith(null));
-    expect(puerto.obtenerToken).not.toHaveBeenCalled();
-    TestBed.resetTestingModule();
-    const sinPuerto = await montar(detalle(), { conSesion: false });
-    await vi.waitFor(() => expect(sinPuerto.sesion.asegurarSesion).toHaveBeenCalledWith(null));
-    expect(sinPuerto.porTestid('captcha')?.getAttribute('data-activo')).toBe('false');
+  it('con sesión lee una sola vez aunque la sesión emita el mismo uid otra vez', async () => {
+    const { sesion, reportes, refrescar } = await montar(detalle());
+    sesion.uid.set('uid-sintetico');
+    await refrescar();
+    expect(reportes.detalle).toHaveBeenCalledTimes(1);
+    expect(sesion.asegurarSesion).not.toHaveBeenCalled();
   });
 });

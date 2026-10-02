@@ -157,7 +157,12 @@ select ok(
   (select integra and eventos = 2 from public.verificar_cadena('71000000-0000-4000-8000-0000000000a1')),
   'la cadena recien nacida esta integra con sus dos eslabones');
 
--- Por crear_reporte: el numero vuelve en la respuesta y es el de la columna.
+-- Por crear_reporte: el numero vuelve en la respuesta y es el de la columna. El original ya
+-- esta subido por el autor con el tamano declarado.
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('evidencias-originales',
+        '71000000-0000-4000-8000-000000000001/71000000-0000-4000-8000-0000000000d1/71000000-0000-4000-8000-0000000000e1.jpg',
+        '71000000-0000-4000-8000-000000000001', '{"size": 1000}');
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"71000000-0000-4000-8000-000000000001","role":"authenticated"}';
 do $$ begin

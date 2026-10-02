@@ -1,4 +1,9 @@
-"""Backoffice/acceso a evidencias: default-derivada (T4 del plan).
+"""Reglas de acceso a evidencias como logica pura: default-derivada y original solo con motivo.
+
+Quien lo usa: solo las pruebas de contrato del worker (services/worker/tests/test_neuralmask_contrato.py), que lo
+importan desde services/api/src. La API NO lo usa para servir evidencias: GET /v1/evidencias/{id}/url pasa por
+qtpillo_dominio.casos_uso.evidencias.url_evidencia (rutas/evidencias.py), que llama a registrar_acceso_evidencia()
+con el JWT del usuario y solo despues firma la URL. Cambiar algo aqui no cambia lo que la API entrega.
 
 Reglas del contrato (no rediseniar):
 - VLM y consultas ordinarias usan SOLO la derivada; nunca el original, ni como
@@ -11,13 +16,13 @@ Reglas del contrato (no rediseniar):
 - Higiene: nunca persistir codificaciones de binarios, enlaces, recortes de
   terceros, texto OCR de placas no-objetivo ni el analisis interno del VLM.
 
-Limite explicito (CA-neuralmask-handoff-seguro-derivadas, intento 3): este
+Limite explicito: este
 modulo es logica pura de decision (sin IO/DB) y NO emite ni verifica la
 auditoria. La auditoria efectiva vive en
 public.registrar_acceso_evidencia (migracion 20260909000100): valida rol +
 motivo en transaccion, emite custodia_eventos, inserta auditoria_log y solo
 despues retorna bucket/ruta/TTL (verificado por pgTAP 16). Ningun helper
-Python de este CA afirma auditoria: autorizar_original solo decide
+Python de este modulo afirma auditoria: autorizar_original solo decide
 permitido/denegado y afirmar_evento_antes_de_enlace solo ordena
 (enlace despues de evento); la entrega del original la hace la capa con la
 funcion SQL, nunca este modulo. Este modulo nunca retorna bytes del original.

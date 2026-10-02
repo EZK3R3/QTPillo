@@ -187,10 +187,11 @@ export class ReportarComponent {
   protected async preparar(): Promise<void> {
     this.paso.set('cargando');
     this.errorCarga.set(null);
+    let uid: string;
     try {
       await this.sesion.listo();
       const token = await this.pedirToken('anonimo', { tieneSesion: this.sesion.tieneSesion() });
-      await this.sesion.asegurarSesion(token);
+      uid = await this.sesion.asegurarSesion(token);
     } catch (e) {
       const captcha = traducirErrorCaptcha(e);
       if (captcha) this.fallarCarga(captcha.mensajeHumano, captcha.codigo);
@@ -200,8 +201,9 @@ export class ReportarComponent {
     try {
       const aviso = await this.consentimientos.cargarVigente();
       this.aviso.set(aviso);
-      if (this.consentimientos.estaAceptado(aviso)) {
-        const guardado = this.consentimientos.guardado();
+      // El consentimiento es de la sesión que lo aceptó: otra persona en este dispositivo vuelve a ver el aviso.
+      if (this.consentimientos.estaAceptado(aviso, uid)) {
+        const guardado = this.consentimientos.guardado(uid);
         this.consentimiento.set(guardado);
         // El aviso vigente llegó del servidor y ya está aceptado: lo guardado con otro aviso se reestampa con este.
         if (guardado) this.reconsentirCola(guardado);
@@ -210,7 +212,7 @@ export class ReportarComponent {
         this.paso.set('consentimiento');
       }
     } catch (e) {
-      const guardado = this.consentimientos.guardado();
+      const guardado = this.consentimientos.guardado(uid);
       if (e instanceof ErrorConsentimiento && e.codigo === 'CON-RED' && guardado) {
         // Sin red pero con un consentimiento aceptado: se captura y la base lo validará al enviar. Sin el aviso vigente
         // no se sabe cuál vale, así que la cola no se reestampa.
@@ -225,8 +227,13 @@ export class ReportarComponent {
 
   protected aceptarConsentimiento(excluirFotosEntrenamiento = false): void {
     const aviso = this.aviso();
+    const uid = this.sesion.uid();
     if (!aviso) return;
-    const registro = this.consentimientos.aceptar(aviso, excluirFotosEntrenamiento);
+    if (!uid) {
+      void this.preparar();
+      return;
+    }
+    const registro = this.consentimientos.aceptar(aviso, uid, excluirFotosEntrenamiento);
     this.consentimiento.set(registro);
     this.medicion.registrar({ tipo: 'captura', paso: 'aviso_aceptado' });
     this.reconsentirCola(registro);
@@ -320,6 +327,13 @@ export class ReportarComponent {
     this.enviando.set(true);
     try {
       const uid = this.sesion.uid() ?? (await this.sesion.asegurarSesion());
+      if (consentimiento.uid !== uid) {
+        // La sesión cambió durante la captura (otra cuenta u otra pestaña): el consentimiento aceptado no es de ella.
+        this.enviando.set(false);
+        this.consentimiento.set(null);
+        void this.preparar();
+        return;
+      }
       const reporte_id = crypto.randomUUID();
       const { payload, blobs } = construirPayload({
         reporte_id,

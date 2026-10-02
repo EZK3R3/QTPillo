@@ -2,6 +2,5 @@
   "version": 1,
   "ca": "CA-pixelguard-contexto-geotemporal",
   "duplicate_migration_timestamps": {},
-  "worker_legacy_pillow_failures": 34,
   "database_harness": "not_run_without Docker/harness database; never counted as pass"
 }

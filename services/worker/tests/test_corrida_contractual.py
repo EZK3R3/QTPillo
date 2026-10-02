@@ -486,9 +486,9 @@ class FronteraOCR(unittest.TestCase):
         respuesta = mock.MagicMock()
         respuesta.__enter__.return_value.read.return_value = b'{"results": []}'
         with mock.patch.dict(os.environ, {
-            "NEURALMASK_PLATE_RECOGNIZER_URL": "https://ocr.example.test/read",
+            "NEURALMASK_PLATE_RECOGNIZER_URL": "https://api.platerecognizer.com/v1/plate-reader/",
             "NEURALMASK_PLATE_RECOGNIZER_TOKEN": "token-test",
-        }), mock.patch("urllib.request.urlopen", return_value=respuesta) as urlopen:
+        }), mock.patch("neuralmask.ocr_placas._abrir_sin_redirecciones", return_value=respuesta) as urlopen:
             transport_cloud_default(b"\xff\xd8JPEG\xff\xd9", 1000)
 
         request = urlopen.call_args.args[0]

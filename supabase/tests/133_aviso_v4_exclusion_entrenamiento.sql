@@ -21,7 +21,7 @@
 -- con skip y corre en Supabase con la copia literal.
 -- =============================================================================
 begin;
-select plan(83);
+select plan(85);
 
 -- Preparacion exclusiva de pruebas: membresias para ejecutar como los roles de conexion y un
 -- limite de ingesta holgado; se revierten con el ROLLBACK final.
@@ -91,9 +91,17 @@ end $f$;
 -- posicionales), 'posicional' (16) o 'nombre' (p_excluir_fotos_entrenamiento => ...). Devuelve
 -- el numero de expediente o el error.
 create function pg_temp.crear(p_n integer, p_id text, p_aviso text, p_hash text, p_excluir boolean default null,
-                              p_forma text default 'omitido', p_anonimo boolean default false)
-returns text language sql as $f$
-  select pg_temp.como('authenticated', pg_temp.u(p_n), format(
+                              p_forma text default 'omitido', p_anonimo boolean default false,
+                              p_sembrar boolean default true)
+returns text language plpgsql as $f$
+begin
+  -- El original ya subido a Storage por su autor, con su tamano: crear_reporte lo exige (lote 124).
+  insert into storage.objects (bucket_id, name, owner, metadata)
+  select 'evidencias-originales', pg_temp.u(p_n) || '/' || p_id || '/' || p_id || '.jpg', pg_temp.u(p_n)::uuid,
+         '{"size": 1000, "mimetype": "image/jpeg"}'
+   where p_sembrar and not exists (select 1 from storage.objects o where o.bucket_id = 'evidencias-originales'
+                        and o.name = pg_temp.u(p_n) || '/' || p_id || '/' || p_id || '.jpg');
+  return pg_temp.como('authenticated', pg_temp.u(p_n), format(
     $s$select coalesce(r.numero_expediente, r.reporte_id::text) from public.crear_reporte(
          %L::uuid, '{"lat":6.2442,"lon":-75.5812}'::jsonb, 8.0, now() - interval '1 minute', null, 'carro', null,
          (select id from public.avisos_legales where %s), (select sha256 from public.avisos_legales where %s),
@@ -108,8 +116,8 @@ returns text language sql as $f$
     case p_forma when 'omitido' then ''
                  when 'posicional' then ', ' || coalesce(p_excluir::text, 'null') || '::boolean'
                  else ', p_excluir_fotos_entrenamiento => ' || coalesce(p_excluir::text, 'null') || '::boolean' end),
-    p_anonimo)
-$f$;
+    p_anonimo);
+end $f$;
 -- excl(persona, id, anonimo) y pref(persona, id, anonimo): las dos RPC del autor.
 create function pg_temp.excl(p_n integer, p_id text, p_anonimo boolean default false) returns text
 language sql as $f$
@@ -238,6 +246,9 @@ select is((select a.version from public.reportes r join public.avisos_legales a 
             where r.id = pg_temp.x('a1')::uuid), '2026-10-v4', 'el reporte nuevo queda vinculado a v4');
 select ok((select count(*) = 1 from public.analisis where reporte_id = pg_temp.x('a2')::uuid and estado = 'pendiente'),
           'la ingesta sigue siendo write-first: el reporte excluido tambien encola su analisis');
+select matches(pg_temp.crear(1, pg_temp.x('a8'), 'vigente', 'vigente', true, 'nombre', false, false), 'evidencia_no_subida',
+               'con la firma nueva sigue la comprobacion de Storage del lote 124: un original que no se subio es evidencia_no_subida');
+select is((select count(*)::int from public.reportes where id = pg_temp.x('a8')::uuid), 0, 'y no deja reporte');
 select ok(pg_temp.crear(3, pg_temp.x('a6'), 'vigente', 'vigente', true, 'nombre', true) !~ '^ERROR',
           'una sesion anonima tambien elige excluir al reportar');
 

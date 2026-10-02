@@ -139,7 +139,7 @@ def test_el_evaluador_recibe_los_casos_y_nunca_ids_ni_texto_libre() -> None:
     (RuntimeError("funcion inexistente"), CASOS, CASOS_SIN_CONFIGURACION),
     (INTERRUPTOR, RuntimeError("base caida"), CASOS_LECTURA_FALLIDA),
     (INTERRUPTOR, {**CASOS, "reporte_id": "x"}, CASOS_FORMA_INVALIDA),
-    (INTERRUPTOR, None, CASOS_FORMA_INVALIDA),
+    (INTERRUPTOR, None, "casos_referencia_sin_origen"),
     (INTERRUPTOR, {"version": 1, "origen": "real", "k": 5, "suprimido": True,
                    "motivo_supresion": "casos_insuficientes", "nivel": None, "firma": None,
                    "casos": None, "resultados": [], "otros": 0, "generado_en": "2026-10-01T00:00:00Z"},
@@ -423,8 +423,13 @@ def test_casos_parecidos_con_el_origen_de_la_corrida() -> None:
     reporte, analisis = str(uuid.uuid4()), str(uuid.uuid4())
     assert repo.casos_parecidos(reporte, analisis) == CASOS
     sql, params = cursor.sentencias[-1]
-    assert "public.casos_parecidos(" in sql and "a.origen_dato" in sql and "'real'::public.origen_dato" in sql
-    assert params == (reporte, analisis)
+    assert "public.casos_parecidos(a.reporte_id, a.origen_dato)" in sql and "'real'" not in sql
+    assert params == (analisis, reporte)
+
+
+def test_casos_parecidos_sin_analisis_no_asume_origen() -> None:
+    repo, cursor = _repo([])
+    assert repo.casos_parecidos(str(uuid.uuid4()), str(uuid.uuid4())) is None
 
 
 # ---------------------------------------------------------------------------

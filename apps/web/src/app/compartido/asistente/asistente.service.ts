@@ -1,7 +1,8 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { Injectable, Injector, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, Injector, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
+import { CicloSesionService } from '../clientes/ciclo-sesion';
 import type { Superficie } from '../superficie/superficie';
 import { SUPERFICIE } from '../superficie/superficie-activa';
 import { AsistenteCliente, ErrorTransmision } from './asistente.cliente';
@@ -47,7 +48,8 @@ export type EjecutorHerramientas = (llamada: Llamada, placas: MapaPlacas) => Pro
  * historial recortado con el contexto de la pantalla y se pintan los fragmentos. Si el modelo pide herramientas, se
  * ejecutan en el dispositivo y se reenvía el historial con los resultados (máximo 3 rondas). «Detener» y «Nueva
  * conversación» abortan la petición en curso conservando lo recibido. Al terminar cada respuesta se anuncia una sola vez
- * con `LiveAnnouncer`.
+ * con `LiveAnnouncer`. Al cerrarse la sesión o pasar a otra cuenta (`CicloSesionService`) la conversación y el mapa de
+ * placas se borran: la navegación tras salir no recarga y la siguiente persona no debe verlos.
  */
 @Injectable({ providedIn: 'root' })
 export class AsistenteService {
@@ -78,6 +80,11 @@ export class AsistenteService {
   /** Herramientas que este build ejecuta en el dispositivo (DD-10). */
   private readonly declaradas = herramientasDeclaradas(typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice');
   private ejecutor: EjecutorHerramientas | null = null;
+
+  constructor() {
+    const retirar = inject(CicloSesionService).alCambiarDeUsuario(() => this.nuevaConversacion());
+    inject(DestroyRef).onDestroy(retirar);
+  }
 
   /** Sustituye el ejecutor de herramientas (pruebas). */
   usarEjecutor(ejecutor: EjecutorHerramientas): void {

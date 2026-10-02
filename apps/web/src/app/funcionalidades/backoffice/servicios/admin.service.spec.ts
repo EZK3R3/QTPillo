@@ -22,7 +22,7 @@ function montar(responder: ResponderFalso) {
 
 const unaFila: ResponderFalso = (c) => filas(c.operacion === 'rpc' ? 'id-nuevo' : [{ id: c.filtros[0]?.valor }]);
 
-/** Fila de inserción ya traducida por `reglas-alta.logica.ts`: snake_case y `verificado: false`. */
+/** Fila de inserción ya traducida por `reglas-alta.logica.ts`: snake_case, `verificado: false` y aplicable. */
 const REGLA_NUEVA: NuevaReglaInput = {
   ciudad_id: '05001',
   tipo_vehiculo: 'carro',
@@ -37,6 +37,7 @@ const REGLA_NUEVA: NuevaReglaInput = {
   aplica_dias_no_habiles: false,
   exenciones: [],
   verificado: false,
+  aplica: true,
 };
 
 describe('AdminService', () => {
@@ -86,11 +87,24 @@ describe('AdminService', () => {
   it('rol y reglas escriben solo el campo editado de la fila indicada', async () => {
     const { servicio, consultas } = montar(unaFila);
     await servicio.cambiarRol('perfil-otro', 'validador');
-    await servicio.actualizarRegla('regla-1', true);
+    await servicio.actualizarRegla('regla-1', { verificado: true });
+    await servicio.actualizarRegla('regla-2', { aplica: false });
     expect(consultas.map((c) => [c.esquema, c.tabla, c.operacion, c.cambios, c.filtros.map((f) => [f.columna, f.valor]), c.columnas])).toEqual([
       ['public', 'perfiles', 'update', { rol: 'validador' }, [['id', 'perfil-otro']], 'id'],
       ['public', 'reglas_pico_placa', 'update', { verificado: true }, [['id', 'regla-1']], 'id'],
+      ['public', 'reglas_pico_placa', 'update', { aplica: false }, [['id', 'regla-2']], 'id'],
     ]);
+  });
+
+  it('cambiar la aplicabilidad no toca verificado ni las fechas: el parche es exacto', async () => {
+    const { servicio, consultas } = montar(unaFila);
+    await servicio.actualizarRegla('regla-1', { aplica: false });
+    expect(consultas[0]?.cambios).toEqual({ aplica: false });
+  });
+
+  it('un UPDATE de aplicabilidad filtrado por la RLS (0 filas) no se da por aplicado: ADM-SIN-FILA', async () => {
+    const { servicio } = montar(() => filas([]));
+    await expect(servicio.actualizarRegla('regla-1', { aplica: false })).rejects.toMatchObject({ codigo: 'ADM-SIN-FILA' });
   });
 
   it('el corpus se publica con UNA sola RPC y nunca con UPDATE directo', async () => {
@@ -140,6 +154,7 @@ describe('AdminService', () => {
             vigente_desde: '2026-01-01',
             vigente_hasta: null,
             verificado: true,
+            aplica: false,
             ciudades: { nombre: 'Medellín' },
           },
         ]);
@@ -169,7 +184,8 @@ describe('AdminService', () => {
     expect(await servicio.literales()).toEqual([]);
     expect(await servicio.perfilesUsuario()).toEqual([]);
     const [regla] = await servicio.reglas();
-    expect(regla).toMatchObject({ id: 'r1', ciudadId: 'MDE', ciudad: 'Medellín', tipoVehiculo: 'particular', digitos: [1, 2], vigenteHasta: null });
+    expect(regla).toMatchObject({ id: 'r1', ciudadId: 'MDE', ciudad: 'Medellín', tipoVehiculo: 'particular', digitos: [1, 2], vigenteHasta: null, aplica: false });
+    expect(consultas.find((c) => c.tabla === 'reglas_pico_placa')?.columnas).toContain('aplica');
     const [perfil] = await servicio.perfilesEjecucion();
     expect(perfil).toMatchObject({ id: 'p1', calibrado: false, pipelineId: 'c1', pesosId: 'c2', umbralesId: 'c3', bandasId: 'c4' });
     expect(consultas.every((c) => c.operacion === 'select')).toBe(true);
@@ -237,7 +253,7 @@ describe('AdminService', () => {
     expect(consultas[0]?.filtros).toEqual([]);
   });
 
-  it('crearRegla inserta la fila snake_case con verificado=false y devuelve el id', async () => {
+  it('crearRegla inserta la fila snake_case con verificado=false y aplica=true, y devuelve el id', async () => {
     const { servicio, consultas } = montar(() => filas([{ id: 'nuevo-uuid' }]));
     await expect(servicio.crearRegla(REGLA_NUEVA)).resolves.toBe('nuevo-uuid');
     expect(consultas).toHaveLength(1);
@@ -247,8 +263,14 @@ describe('AdminService', () => {
       columnas: 'id',
       filtros: [],
     });
-    expect(consultas[0]?.cambios).toEqual({ ...REGLA_NUEVA, verificado: false });
+    expect(consultas[0]?.cambios).toEqual({ ...REGLA_NUEVA, verificado: false, aplica: true });
     expect(consultas[0]?.cambios).toMatchObject({ vigente_hasta: null, tipo_vehiculo: 'carro', posicion_digito: 'ultimo' });
+  });
+
+  it('el alta fuerza aplica=true aunque el input lo traiga en false', async () => {
+    const { servicio, consultas } = montar(() => filas([{ id: 'nuevo-uuid' }]));
+    await servicio.crearRegla({ ...REGLA_NUEVA, aplica: false as unknown as true });
+    expect(consultas[0]?.cambios).toMatchObject({ aplica: true });
   });
 
   it('un alta que la RLS filtra (0 filas, sin error) no se da por aplicada: ADM-SIN-FILA', async () => {

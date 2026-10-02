@@ -90,14 +90,37 @@ else
   fi
 fi
 
-# pgTAP como SQL plano en el esquema `tap` (sin instalar la extensión)
+# pgTAP como SQL plano en el esquema `tap` (sin instalar la extensión). El SQL corre como superusuario:
+# el archivo de PGXN se comprueba contra su SHA-256 fijado antes de descomprimirlo, y la caché se regenera
+# desde el archivo verificado si no coincide. Fuente del hash: sha256sum del pgtap-1.3.3.zip descargado de
+# api.pgxn.org (idéntico en dos descargas independientes); al cambiar de versión se recalcula y se fija aquí.
+PGTAP_VERSION=1.3.3
+PGTAP_ZIP_SHA256=64f38f994d92435a7277327ef153e9cd1531fa8e0990e7d6c06dda448c7d41f3
+sha256_de() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
 if [ "$RUN_TESTS" = 1 ]; then
+  PGTAP_ZIP="$CACHE/pgtap.zip"
   PGTAP_SQL="$CACHE/pgtap.sql"
-  if [ ! -f "$PGTAP_SQL" ]; then
-    log "Descargando pgTAP 1.3.3"
-    curl --fail --silent --show-error --location -o "$CACHE/pgtap.zip" https://api.pgxn.org/dist/pgtap/1.3.3/pgtap-1.3.3.zip
+  PGTAP_SQL_SELLO="$CACHE/pgtap.sql.sha256"   # hash del zip del que se generó pgtap.sql
+  if [ ! -f "$PGTAP_ZIP" ] || [ "$(sha256_de "$PGTAP_ZIP")" != "$PGTAP_ZIP_SHA256" ]; then
+    log "Descargando pgTAP $PGTAP_VERSION"
+    rm -f "$PGTAP_ZIP" "$PGTAP_SQL" "$PGTAP_SQL_SELLO"
+    curl --fail --silent --show-error --location -o "$PGTAP_ZIP.tmp" \
+      "https://api.pgxn.org/dist/pgtap/$PGTAP_VERSION/pgtap-$PGTAP_VERSION.zip"
+    if [ "$(sha256_de "$PGTAP_ZIP.tmp")" != "$PGTAP_ZIP_SHA256" ]; then
+      rm -f "$PGTAP_ZIP.tmp"
+      echo "pgTAP $PGTAP_VERSION: el SHA-256 del archivo descargado no coincide con el fijado en run.sh." >&2
+      exit 2
+    fi
+    mv "$PGTAP_ZIP.tmp" "$PGTAP_ZIP"
+  fi
+  if [ ! -f "$PGTAP_SQL" ] || [ "$(cat "$PGTAP_SQL_SELLO" 2>/dev/null)" != "$PGTAP_ZIP_SHA256" ]; then
+    rm -rf "$CACHE/pgtap-$PGTAP_VERSION"
     (cd "$CACHE" && unzip -o -q pgtap.zip)
-    sed -e 's/__OS__/linux/g' -e 's/__VERSION__/1.3/g' "$CACHE/pgtap-1.3.3/sql/pgtap.sql.in" > "$PGTAP_SQL"
+    sed -e 's/__OS__/linux/g' -e 's/__VERSION__/1.3/g' "$CACHE/pgtap-$PGTAP_VERSION/sql/pgtap.sql.in" > "$PGTAP_SQL"
+    printf '%s\n' "$PGTAP_ZIP_SHA256" > "$PGTAP_SQL_SELLO"
   fi
   log "pgTAP"
   psql_db -c "create schema if not exists tap" -c "set search_path = tap, public" -f "$PGTAP_SQL" >/dev/null

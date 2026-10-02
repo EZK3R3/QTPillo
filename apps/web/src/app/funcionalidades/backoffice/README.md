@@ -27,7 +27,11 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
   compacto, que no abre la fila), búsqueda por número completo, sus últimos dígitos («123» → QTP-2026-000123) o
   el año (`aplicarFiltroExpediente` de `compartido/ui/numero-expediente.ts`), orden por antigüedad, paginación de 25 con `range()`, banda de score con
   etiqueta y número, `revision_sugerida` y evidencias. Filas navegables con `FocusKeyManager`
-  (↑/↓, j/k, Inicio/Fin, Enter). Se actualiza cada `environment.pollingMs` conservando la selección;
+  (↑/↓, j/k, Inicio/Fin, Enter). Se actualiza con `crearSondeo` cada `environment.pollingMs` (±20 % de azar)
+  conservando la selección: con la pestaña oculta no consulta, al volver refresca, y sin cambios (`huellaBandeja`) la
+  espera se duplica hasta `FACTOR_MAXIMO_SONDEO_BANDEJA` (4) veces la base; «Actualizar» y `r` la devuelven a la base.
+  `BandejaService` guarda filtro, búsqueda, página y selección y los reinicia al salir o cambiar de cuenta
+  (`reiniciar()`, `CicloSesionService`); `conteos()` llama una vez a `conteos_bandeja()` (`llamarConteosBandeja`, punto único de su firma hasta que los tipos generados la declaren; `conteosDesdeFilas`) y, sin la función en la base (`PGRST202`), cae a los nueve `count: 'exact'`;
   el score se une desde `antifraude.scores` en el cliente. El resumen «El piloto en cifras» ya no vive aquí: el
   acceso a Métricas queda en la navegación del backoffice.
 - **Expediente** (`expediente.service.ts`; mesa de decisión en [`expediente/`](expediente/README.md), DA-82): vista

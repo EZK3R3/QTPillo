@@ -14,6 +14,7 @@ cliente fijo; `None` si no hay identidad.
 
 from __future__ import annotations
 
+import json
 import logging
 from contextvars import ContextVar
 from uuid import UUID
@@ -97,8 +98,9 @@ class CabeceraIntegracion:
 
     La api key del canal OpenCode viaja en una cabecera propia, distinta del bearer OAuth. Se autentica
     contra la base (misma función que el canal legado) y queda en un `ContextVar` que las tools leen;
-    una clave ausente, mal formada o desconocida deja `None` (la tool responde `api_key_invalida`). El
-    valor de la cabecera nunca se registra.
+    una clave ausente, mal formada o desconocida deja `None` (la tool responde `api_key_invalida`). Si la base
+    no responde no es una clave inválida: la petición termina con 503 `base_datos_no_disponible` (el canal legado
+    también responde un error de servidor). El valor de la cabecera nunca se registra.
     """
 
     def __init__(self, app: ASGIApp, *, servicio: RepositorioServicio, cabecera: str) -> None:
@@ -115,7 +117,11 @@ class CabeceraIntegracion:
         if clave and PATRON_API_KEY.fullmatch(clave):
             try:
                 cliente = await anyio.to_thread.run_sync(lambda: autenticar_cliente(clave, servicio=self._servicio))
-            except ErrorDominio:
+            except ErrorDominio as exc:
+                if exc.tipo == "dependencia":
+                    _log.warning("autenticacion no disponible code=%s canal=opencode", exc.code)
+                    await responder_no_disponible(send, exc.code)
+                    return
                 cliente = None
         token = _integracion.set(cliente)
         try:
@@ -124,11 +130,31 @@ class CabeceraIntegracion:
             _integracion.reset(token)
 
 
+async def responder_no_disponible(send: Send, code: str) -> None:
+    """503 `temporarily_unavailable` con el `code` de dependencia; sin la credencial ni el detalle."""
+    cuerpo = json.dumps(
+        {"error": "temporarily_unavailable", "code": code if code == "base_datos_no_disponible" else "error_interno"}
+    ).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 503,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(cuerpo)).encode()),
+                (b"cache-control", b"no-store"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": cuerpo})
+
+
 __all__ = [
     "CabeceraIntegracion",
     "VerificadorApiKey",
     "cliente_de_peticion",
     "cliente_desde_token",
     "cliente_integracion_actual",
+    "responder_no_disponible",
     "usuario_de_peticion",
 ]

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 07 · Row Level Security por rol
--- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42, 73, 78, 82 y 86
+-- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42, 73, 78, 82, 86 y 124
 -- Garantia (deny-by-default en todas las tablas): el ciudadano ve solo lo suyo y NUNCA el
 -- score ni su desglose, ni lee analisis, clasificaciones o decisiones; ni con cuenta ni en
 -- sesion anonima ve configuracion o perfiles, pero si limites_captura(); anon solo
@@ -148,7 +148,7 @@ select is(
 select is(
   (select count(*)::int from pg_policies
     where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 193,
-  'hay exactamente 193 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version, el lote 82 retiro las dos de escritura de fuentes_normativas, el lote 86 agrego dataset_muestras_select_api, por la que qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte, y el lote 96 retiro las tres de INSERT del ciudadano (reportes, evidencias, analisis) porque la ingesta entra solo por crear_reporte; una celda vacia de la matriz es una denegacion, no un olvido; el lote 116 (avisos salientes) suma las seis politicas de lectura de avisos_salientes y avisos_intentos para api, backoffice y worker');
+  'hay exactamente 193 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version, el lote 82 retiro las dos de escritura de fuentes_normativas, el lote 86 agrego dataset_muestras_select_api, por la que qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte, y el lote 96 retiro las tres de INSERT del ciudadano (reportes, evidencias, analisis) porque la ingesta entra solo por crear_reporte, el lote 116 agrego las seis de lectura de avisos_salientes y avisos_intentos (backoffice, api y worker), el lote 118 sumo las tres de avisos_intervenciones_manuales, y el lote 124 retiro auditoria_log_insert_cuenta, auditoria_log_insert_worker y custodia_eventos_insert_worker porque la auditoria y la cadena las escriben funciones SECURITY DEFINER; una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score
@@ -333,8 +333,8 @@ select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
 select throws_ok($$select public.config_vigente('pipeline')$$, '42501', null,
   'anon no ejecuta config_vigente()');
 select ok(public.limites_captura() is not null, 'anon SI ejecuta limites_captura()');
-select lives_ok($$select * from public.verificar_cadena(gen_random_uuid())$$,
-  'anon SI ejecuta verificar_cadena()');
+select throws_ok($$select * from public.verificar_cadena(gen_random_uuid())$$, '42501', null,
+  'anon NO ejecuta verificar_cadena(): la verificacion publica es verificar_expediente()');
 reset role; set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------------------
@@ -480,8 +480,8 @@ select is(
   'y ninguna politica le abre borrados, decisiones, sellos, clientes, configuraciones ni la cadena');
 select policies_are('public', 'custodia_eventos',
   array['custodia_eventos_select_propio','custodia_eventos_select_backoffice',
-        'custodia_eventos_select_worker','custodia_eventos_select_api','custodia_eventos_insert_worker'],
-  'custodia_eventos: sin UPDATE ni DELETE para nadie');
+        'custodia_eventos_select_worker','custodia_eventos_select_api'],
+  'custodia_eventos: solo lectura; la escriben los triggers y emitir_custodia(), sin UPDATE ni DELETE para nadie');
 -- E5 (sdd/reto1-mcp-dominio/spec): qtpillo_api lee el dataset solo para las vistas de metricas.
 select policies_are('public', 'dataset_muestras',
   array['dataset_muestras_select_backoffice','dataset_muestras_select_worker','dataset_muestras_select_api',

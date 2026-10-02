@@ -8,9 +8,10 @@ stdlib para que PixelGuard no adquiera dependencias de imagen o NumPy.
 from __future__ import annotations
 
 import math
-from io import BytesIO
 
 from PIL import Image, ImageOps
+
+from neuralmask.imagen_segura import abrir_imagen
 
 
 class PhashError(ValueError):
@@ -41,7 +42,8 @@ def computar_phash(contenido: bytes | bytearray) -> int:
     if not isinstance(contenido, (bytes, bytearray)) or not contenido:
         raise PhashError("bytes de imagen vacíos")
     try:
-        with Image.open(BytesIO(bytes(contenido))) as imagen:
+        # Solo JPEG/PNG/WebP y dentro del techo de píxeles del worker.
+        with abrir_imagen(contenido) as imagen:
             orientada = ImageOps.exif_transpose(imagen)
             gris = orientada.convert("L").resize((32, 32), Image.Resampling.LANCZOS)
             coeficientes = _dct8(gris.load())

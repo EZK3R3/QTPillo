@@ -1,16 +1,19 @@
 import { DestroyRef, Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 
+import { esperaConJitter, type Aleatorio } from '../../../compartido/clientes/red';
 import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { ALEATORIO_RED } from '../../../compartido/clientes/sondeo';
 import { PUERTO_MEDICION } from '../../../compartido/medicion/puerto-medicion';
 import {
   PUERTO_INGESTA,
   clasificarErrorIngesta,
+  esEvidenciaNoSubida,
   esperaTrasLimite,
   type ErrorIngesta,
   type PersistirEntrada,
   type ResultadoIngesta,
 } from '../ingesta/puerto-ingesta';
-import { ALMACEN_COLA, nombresObjetoDe, type EntradaCola } from './almacen-cola';
+import { ALMACEN_COLA, nombresObjeto, nombresObjetoDe, type EntradaCola } from './almacen-cola';
 import { CODIGO_OTRA_SESION, NOMBRE_CERROJO, purgarVencidasEn, type EjecutorExclusivo } from './retencion-cola';
 import { SubidaEvidenciasService } from './subida-evidencias.service';
 
@@ -72,10 +75,17 @@ export const RELOJ_COLA = new InjectionToken<() => number>('RelojCola', { provid
 export const MENSAJE_OTRA_SESION = 'Esta captura pertenece a otra sesión';
 const ESPERA_BASE_MS = 2_000;
 const ESPERA_MAX_MS = 5 * 60_000;
+/** Al volver la conexión cada dispositivo espera un azar entre 0 y esto antes de enviar: no llegan todos a la vez. */
+export const ESPERA_AL_CONECTAR_MAX_MS = 5_000;
 
-/** Backoff exponencial acotado: 2 s, 4 s, 8 s… hasta 5 min. */
+/** Techo del backoff exponencial acotado: 2 s, 4 s, 8 s… hasta 5 min. */
 export function calcularEspera(intentos: number): number {
   return Math.min(ESPERA_MAX_MS, ESPERA_BASE_MS * 2 ** Math.max(0, intentos - 1));
+}
+
+/** Espera real tras un fallo: «full jitter» sobre `calcularEspera` (azar uniforme entre 0 y el techo). */
+export function esperaTrasFallo(intentos: number, aleatorio: Aleatorio = Math.random): number {
+  return esperaConJitter(calcularEspera(intentos), aleatorio);
 }
 
 /** Pendiente por `limite` (DA-08): espera fija hasta `proximo_intento_en`; ningún disparador la adelanta. */
@@ -101,6 +111,21 @@ export function reestampar(entrada: EntradaCola, uid: string, avisoLegalId: stri
   return { ...reestampada, estado: 'pendiente', ultimo_codigo: null, ultimo_tipo: null, ultimo_mensaje: null, proximo_intento_en: 0 };
 }
 
+/**
+ * La entrada lista para volver a subir todas sus fotos tras `evidencia_no_subida`: cada original `subido = false`, sin
+ * recibos (el adaptador `api` los pide de nuevo con los mismos nombres) y marcada para no repetirlo. Los nombres no
+ * cambian: Storage responde «ya existe» a lo que sí estaba, que cuenta como subido.
+ */
+export function marcarParaResubir(entrada: EntradaCola): EntradaCola {
+  return {
+    ...entrada,
+    blobs: entrada.blobs.map((b) => ({ ...b, subido: false })),
+    nombres_objeto: [...nombresObjeto(entrada)],
+    recibos: [],
+    evidencias_resubidas: true,
+  };
+}
+
 export interface ResumenProceso {
   /** false si otra ejecución (esta u otra pestaña) tenía el cerrojo. */
   readonly ejecutado: boolean;
@@ -121,7 +146,10 @@ export type ResultadoDescarte = 'descartada' | 'inexistente' | 'ocupada';
 /**
  * Cola offline de reportes. El reporte se guarda en el dispositivo ANTES de tocar la red; después
  * `procesar()` sube cada original (saltando los ya subidos), ingiere y borra la entrada al confirmar.
- * Se dispara al iniciar, en `online`, `focus`, `visibilitychange` y con un temporizador de backoff.
+ * Se dispara al iniciar, en `online` (tras un azar de hasta `ESPERA_AL_CONECTAR_MAX_MS`, para que los dispositivos que
+ * recuperan la red a la vez no lleguen juntos), `focus`, `visibilitychange` y con un temporizador de backoff con
+ * «full jitter» (`esperaTrasFallo`). Cada petición tiene límite de tiempo (`fetchConLimite`, `red.ts`): una colgada
+ * falla como red y suelta el cerrojo.
  * Nunca hay dos `procesar()` a la vez: se serializan en la instancia y se excluyen entre pestañas
  * con Web Locks. `reconsentir()` usa el mismo cerrojo y espera a que se libere, así que nunca pisa un
  * envío ni un envío la pisa. Una entrada de otra sesión se marca, no se descarta sola: la persona puede
@@ -140,6 +168,7 @@ export class ColaOfflineService {
   private readonly canal = inject(FABRICA_CANAL_COLA)?.() ?? null;
   /** Medición anónima del embudo: cada reporte que la base confirma (solo con permiso de medición). */
   private readonly medicion = inject(PUERTO_MEDICION);
+  private readonly aleatorio = inject(ALEATORIO_RED);
 
   private readonly _entradas = signal<readonly EntradaCola[]>([]);
   /** Entradas del dispositivo (sin los Blobs expuestos a la vista más allá del conteo). */
@@ -158,6 +187,7 @@ export class ColaOfflineService {
   private siguiente: Promise<ResumenProceso> | null = null;
   private siguienteIgnoraEspera = false;
   private temporizador: ReturnType<typeof setTimeout> | null = null;
+  private temporizadorConexion: ReturnType<typeof setTimeout> | null = null;
   private iniciada = false;
   private readonly limpiezas: (() => void)[] = [];
 
@@ -168,6 +198,7 @@ export class ColaOfflineService {
     }
     inject(DestroyRef).onDestroy(() => {
       if (this.temporizador) clearTimeout(this.temporizador);
+      if (this.temporizadorConexion) clearTimeout(this.temporizadorConexion);
       for (const limpiar of this.limpiezas.splice(0)) limpiar();
     });
   }
@@ -177,7 +208,13 @@ export class ColaOfflineService {
     if (this.iniciada) return;
     this.iniciada = true;
     if (typeof window !== 'undefined') {
-      const alConectar = () => void this.procesar({ ignorarEspera: true });
+      const alConectar = () => {
+        if (this.temporizadorConexion) clearTimeout(this.temporizadorConexion);
+        this.temporizadorConexion = setTimeout(() => {
+          this.temporizadorConexion = null;
+          void this.procesar({ ignorarEspera: true });
+        }, esperaConJitter(ESPERA_AL_CONECTAR_MAX_MS, this.aleatorio));
+      };
       const alVolver = () => void this.procesar();
       const alCambiarVisibilidad = () => {
         if (document.visibilityState === 'visible') void this.procesar();
@@ -370,7 +407,7 @@ export class ColaOfflineService {
       await this.almacen.guardar(actual);
     };
     try {
-      const resultado = this.ingesta.enviar ? await this.ingesta.enviar(actual, persistir) : await this.subirEIngerir(actual, persistir);
+      const resultado = await this.transportar(actual, persistir);
       await this.almacen.borrar(actual.reporte_id);
       enviados.push(resultado);
       return null;
@@ -386,9 +423,30 @@ export class ColaOfflineService {
         ultimo_codigo: error.codigo,
         ultimo_tipo: error.tipo,
         ultimo_mensaje: error.mensajeHumano,
-        proximo_intento_en: ahora + (limite ? esperaTrasLimite(error, ahora) : calcularEspera(intentos)),
+        proximo_intento_en: ahora + (limite ? esperaTrasLimite(error, ahora) : esperaTrasFallo(intentos, this.aleatorio)),
       });
       return error;
+    }
+  }
+
+  /**
+   * Sube lo que falte e ingiere con el adaptador. Si la base responde `evidencia_no_subida` (una foto citada no está en
+   * Storage) y la entrada no lo vivió antes, marca todas las fotos para volver a subirlas (`marcarParaResubir`, guardado
+   * antes de la red) y repite una sola vez; un segundo rechazo igual sale como error visible (`ING-VAL-EVIDENCIA`).
+   */
+  private async transportar(entrada: EntradaCola, persistir: PersistirEntrada): Promise<ResultadoIngesta> {
+    let actual = entrada;
+    const guardar: PersistirEntrada = async (avance) => {
+      actual = avance;
+      await persistir(avance);
+    };
+    try {
+      return this.ingesta.enviar ? await this.ingesta.enviar(actual, guardar) : await this.subirEIngerir(actual, guardar);
+    } catch (e) {
+      if (!esEvidenciaNoSubida(clasificarErrorIngesta(e)) || actual.evidencias_resubidas) throw e;
+      actual = marcarParaResubir(actual);
+      await persistir(actual);
+      return this.ingesta.enviar ? await this.ingesta.enviar(actual, persistir) : await this.subirEIngerir(actual, persistir);
     }
   }
 

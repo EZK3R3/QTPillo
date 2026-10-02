@@ -115,10 +115,11 @@ describe('reglas-alta.logica', () => {
   });
 
   describe('aFilaRegla', () => {
-    it('emite la fila snake_case exacta, con verificado=false y vigencia abierta', () => {
+    it('emite la fila snake_case exacta, con verificado=false, aplica=true y vigencia abierta', () => {
       const fila = aFilaRegla(BORRADOR);
       expect(Object.keys(fila).sort()).toEqual(
         [
+          'aplica',
           'aplica_dias_no_habiles',
           'ciudad_id',
           'dia_semana',
@@ -148,6 +149,7 @@ describe('reglas-alta.logica', () => {
         aplica_dias_no_habiles: false,
         exenciones: [],
         verificado: false,
+        aplica: true,
       });
     });
 
@@ -157,6 +159,7 @@ describe('reglas-alta.logica', () => {
       expect(fila.exenciones).toEqual([]);
       expect(fila.vigente_hasta).toBe('2026-12-31');
       expect(fila.verificado).toBe(false);
+      expect(fila.aplica).toBe(true);
     });
 
     it('traduce excepciones separadas por comas', () => {

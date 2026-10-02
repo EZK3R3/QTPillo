@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Generator } from '@angular/service-worker/config';
 
-import { PERMISOS_POR_SUPERFICIE, SUPERFICIES_CON_WASM, cabecerasHosting, origenDe, politicaContenido } from './cabeceras-hosting.mjs';
+import { PERMISOS_POR_SUPERFICIE, ROBOTS_BACKOFFICE, SUPERFICIES_CON_WASM, cabecerasHosting, origenDe, politicaContenido, robotsDeSuperficie } from './cabeceras-hosting.mjs';
 import { fuentesCsp } from './generar-environment.mjs';
 import { verificarManifiesto } from './verificar-ngsw.mjs';
 
@@ -207,3 +207,44 @@ test('fuentes.css: solo @fontsource (OFL-1.1) latin de Lato 400 y 700 y JetBrain
     assert.equal(requerir(`${paquete}/package.json`).license, 'OFL-1.1', paquete);
   }
 });
+
+test('aislamiento entre orígenes: COOP y CORP same-origin en las tres superficies, sin COEP', () => {
+  for (const superficie of SUPERFICIES) {
+    const c = cabecerasHosting({ superficie, supabaseUrl: 'https://abcdefgh.supabase.co' });
+    assert.equal(c['Cross-Origin-Opener-Policy'], 'same-origin', superficie);
+    assert.equal(c['Cross-Origin-Resource-Policy'], 'same-origin', superficie);
+    assert.equal(c['Cross-Origin-Embedder-Policy'], undefined, superficie);
+  }
+});
+
+test('COOP same-origin no rompe el traspaso ni el OAuth: ningún código de la app abre ventanas ni usa window.opener', () => {
+  const { readdirSync, statSync } = requerir('node:fs');
+  const archivos = [];
+  const recorrer = (carpeta) => {
+    for (const nombre of readdirSync(carpeta)) {
+      const ruta = resolve(carpeta, nombre);
+      if (statSync(ruta).isDirectory()) recorrer(ruta);
+      else if (nombre.endsWith('.ts') && !nombre.endsWith('.spec.ts')) archivos.push(ruta);
+    }
+  };
+  recorrer(resolve(raizWeb, 'src/app'));
+  assert.ok(archivos.length > 50);
+  for (const archivo of archivos) {
+    const codigo = readFileSync(archivo, 'utf8');
+    assert.ok(!/\b(window|globalThis)\.open\(|\.opener\b/.test(codigo), archivo);
+  }
+});
+
+test('backoffice fuera de los buscadores: X-Robots-Tag y robots.txt propio solo en esa superficie', () => {
+  assert.equal(cabecerasHosting({ superficie: 'backoffice' })['X-Robots-Tag'], 'noindex, nofollow');
+  assert.equal(cabecerasHosting({ superficie: 'portal' })['X-Robots-Tag'], undefined);
+  assert.equal(cabecerasHosting({ superficie: 'todo' })['X-Robots-Tag'], undefined);
+  assert.equal(robotsDeSuperficie('backoffice'), ROBOTS_BACKOFFICE);
+  assert.equal(ROBOTS_BACKOFFICE, 'User-agent: *\nDisallow: /\n');
+  assert.equal(robotsDeSuperficie('portal'), null);
+  assert.equal(robotsDeSuperficie('todo'), null);
+  assert.equal(robotsDeSuperficie(), null);
+  // El robots.txt de dist (público) es el del portal: el backoffice nunca lo sirve.
+  assert.match(leer('public/robots.txt'), /Disallow: \/backoffice/);
+});
+

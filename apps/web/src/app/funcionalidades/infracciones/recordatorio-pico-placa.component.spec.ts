@@ -28,6 +28,7 @@ const reglaDelDia = (dia: number, parcial: Partial<ReglaPicoPlaca> = {}): ReglaP
   exenciones: [],
   fuente_normativa: 'Sintética',
   verificado: false,
+  aplica: true,
   ...parcial,
 });
 const RECORDATORIO: RecordatorioDigito = { digito: 7, posicion: 'ultimo', tipo_vehiculo: 'carro', ciudad: '05001' };

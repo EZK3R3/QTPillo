@@ -13,6 +13,7 @@ from qtpillo_dominio.errores import ErrorDominio
 
 from qtpillo_mcp import __main__ as principal
 from qtpillo_mcp import composicion
+from qtpillo_mcp.configuracion import ConfiguracionMcp
 
 
 @pytest.fixture
@@ -47,11 +48,17 @@ def test_crear_adaptadores_con_firma_y_calendario(tmp_path, config) -> None:
     assert adaptadores.firmador is not None and adaptadores.calendario is not None
 
 
-def test_conexion_con_limites(monkeypatch) -> None:
-    vistos = {}
-    monkeypatch.setattr(composicion.psycopg, "connect", lambda dsn, **kw: vistos.update(dsn=dsn, **kw) or "conexion")
-    assert composicion._conectar_con_limites("postgresql://x", autocommit=False) == "conexion"
-    assert (vistos["connect_timeout"], vistos["options"], vistos["autocommit"]) == (5, "-c statement_timeout=15000", False)
+def test_base_con_pool_acotado_por_qtpillo_db() -> None:
+    config = ConfiguracionMcp.desde_entorno(
+        {**a.ENTORNO_MINIMO, "QTPILLO_DB_POOL_MAXIMO": "3", "QTPILLO_DB_STATEMENT_TIMEOUT_MS": "8000"}
+    )
+    servicio = composicion.crear_adaptadores(config).servicio
+    try:
+        # Pool cerrado hasta el lifespan; el statement_timeout viaja dentro de cada transacción (el pooler ignora options).
+        assert servicio._pool is not None and servicio._pool.max_size == 3
+        assert servicio._statement_timeout == "8000"
+    finally:
+        servicio.cerrar()
 
 
 def test_stdio_autentica_una_vez_al_arrancar(entorno, monkeypatch) -> None:
@@ -93,6 +100,8 @@ def test_main_http_sirve_la_app_con_uvicorn(entorno, monkeypatch) -> None:
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: servido.update(app=app, **kw))
     assert principal.main() == 0
     assert (servido["host"], servido["port"], servido["proxy_headers"]) == ("127.0.0.1", 8123, True)
+    # Solo la red overlay de Traefik puede fijar la IP del cliente con X-Forwarded-For.
+    assert servido["forwarded_allow_ips"] == ["10.0.1.0/24"]
 
 
 def test_error_de_dominio_en_arranque_no_filtra_valores(monkeypatch, capsys) -> None:

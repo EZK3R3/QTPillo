@@ -1,0 +1,32 @@
+# Configuración de gitleaks del job `seguridad-dependencias` (.github/workflows/seguridad.yml).
+# Reglas por defecto de gitleaks, más una sola excepción: valores sintéticos de las pruebas.
+# La excepción se decide por el valor, no por la ruta: solo se aceptan coincidencias que llevan un marcador
+# sintético reconocible. Un secreto real, aunque esté en un archivo de pruebas, sigue fallando el job (una
+# lista de rutas haría que gitleaks omitiera el archivo entero).
+
+title = "QTPillo"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Valores sintéticos en archivos de prueba"
+regexTarget = "match"
+regexes = [
+  # JWT de prueba con firma literal no criptográfica (firma-valida, firma-mala, firma_sintetica-1, otra_firma)
+  '''eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.(firma[-_][a-z0-9_-]+|otra_firma)''',
+  # Claves y contraseñas marcadas como sintéticas o de prueba
+  '''sintetic[ao]''',
+  '''Otra-Clave-Segura-7''',
+  '''corta-y-secreta''',
+  '''ULTRA-SECRETA''',
+  # PEM truncados: cabecera con cuerpo vacío o elidido (no son claves utilizables)
+  '''-----BEGIN PRIVATE KEY-----\\n(MC4C…|MC4CAQAwBQYDK2VwBCIEIA==)\\n-----END PRIVATE KEY-----''',
+]
+
+[[allowlists]]
+description = "Nombre de una variable de entorno tomado como valor (kwargs de prueba, NOMBRE=)"
+regexTarget = "secret"
+regexes = [
+  '''^[A-Z][A-Z0-9_]+=$''',
+]

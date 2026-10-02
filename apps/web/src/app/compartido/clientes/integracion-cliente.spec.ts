@@ -245,16 +245,13 @@ describe('resumen de la petición y salud del MCP', () => {
     expect(cliente.resumen({ transporte: 'mcp', tool: 'estadisticas', argumentos: {} }).destino).toContain('tools/call estadisticas');
   });
 
-  it('la salud del MCP se lee como dato y recorta lo que no lo es', () => {
-    expect(leerSaludMcp({ estado: 'ok', version: '0.1.0', transporte: 'http', fastmcp: '3.2.4' })).toEqual({
-      estado: 'ok',
-      version: '0.1.0',
-      transporte: 'http',
-      fastmcp: '3.2.4',
-    });
-    expect(leerSaludMcp({ estado: 42 })).toEqual({ estado: '', version: '', transporte: '', fastmcp: '' });
+  it('la salud del MCP se lee como dato: solo el estado, recortado; otros campos (versión, transporte) se ignoran', () => {
+    expect(leerSaludMcp({ estado: 'ok' })).toEqual({ estado: 'ok' });
+    expect(leerSaludMcp({ estado: 'ok', version: '0.1.0', transporte: 'http', fastmcp: '3.2.4' })).toEqual({ estado: 'ok' });
+    expect(leerSaludMcp({ estado: 42 })).toEqual({ estado: '' });
+    expect(leerSaludMcp({})).toEqual({ estado: '' });
     expect(leerSaludMcp(null)).toBeNull();
     expect(leerSaludMcp([])).toBeNull();
-    expect(leerSaludMcp({ version: 'x'.repeat(100) })?.version).toHaveLength(40);
+    expect(leerSaludMcp({ estado: 'x'.repeat(100) })?.estado).toHaveLength(40);
   });
 });

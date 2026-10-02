@@ -12,7 +12,7 @@ import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { cabecerasHosting } from './cabeceras-hosting.mjs';
+import { cabecerasHosting, robotsDeSuperficie } from './cabeceras-hosting.mjs';
 import { ORIGENES_CAPTCHA, leerEnv, valorEntorno } from './generar-environment.mjs';
 
 const RAIZ_WEB = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -60,6 +60,8 @@ const cabeceras = cabecerasHosting({
   captchaOrigenes,
 });
 
+const robots = robotsDeSuperficie(superficie);
+
 async function resolverArchivo(rutaUrl) {
   const candidato = resolve(DIST, `.${rutaUrl}`);
   // Nada fuera de dist/web/browser (../ codificado incluido).
@@ -79,6 +81,12 @@ const servidor = createServer(async (peticion, respuesta) => {
     rutaUrl = decodeURIComponent(new URL(peticion.url ?? '/', 'http://127.0.0.1').pathname);
   } catch {
     respuesta.writeHead(400).end();
+    return;
+  }
+  // Superficie sin indexar (backoffice): su robots.txt reemplaza al de dist, igual que en nginx (generar-nginx.mjs).
+  if (rutaUrl === '/robots.txt' && robots) {
+    respuesta.writeHead(200, { ...cabeceras, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    respuesta.end(peticion.method === 'HEAD' ? undefined : robots);
     return;
   }
   const archivo = rutaUrl === '/' ? INDICE : await resolverArchivo(rutaUrl);

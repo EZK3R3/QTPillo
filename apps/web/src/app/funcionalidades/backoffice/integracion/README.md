@@ -11,7 +11,7 @@ custodia. La normativa está en `docs/arquitectura/integracion.md`; las rutas, e
 |---|---|---|
 | `/backoffice/integracion` | validador, administrador | Salud de la API y del MCP con sondeo, y la última llamada auditada |
 | `/backoffice/integracion/auditoria` | validador, administrador | Llamadas `integracion.*` y `mcp.*` filtrables (E6) |
-| `/backoffice/integracion/envios` | validador, administrador | Avisos salientes de decisiones finales: conteos + listado de 8 filas/página + detalle (CA-webhook-saliente-ssdd) |
+| `/backoffice/integracion/envios` | validador, administrador | Avisos salientes: conteos, listado de 8 filas/página, envío individual/masivo confirmado, reintento y estadísticas del período (CA-webhook-saliente-ssdd + CA-avisos-envio-manual) |
 | `/backoffice/integracion/clientes` | administrador | Clientes de integración (reutiliza `admin/admin-clientes.component.ts`) |
 | `/backoffice/integracion/playground` | administrador | Invocar cualquier herramienta con argumentos y ver el rastro |
 | `/backoffice/integracion/escenarios` | administrador + modo demo | Los diez escenarios del contrato, de un clic |
@@ -30,10 +30,10 @@ una ruta hermana pinta «sin acceso» sin cambiar la URL. El front solo oculta: 
 | `escenarios.logica.ts` | **Lógica pura**: carga de los escenarios del contrato, variables por semilla, evaluación y `ejecutarEscenario` sobre puertos |
 | `integracion.service.ts` | Salud (`sondearServicio`), auditoría de integración, modo demo, custodia y JWT de la sesión |
 | `clave-api.service.ts` | La api key en un `signal` de la pestaña, nada más |
-| `salud.component.ts` | Tarjetas de API y MCP con sondeo `pollingMs` |
+| `salud.component.ts` | Tarjetas de API y MCP con sondeo `pollingMs`; del MCP solo se lee `estado` de `/salud` (`leerSaludMcp`: el servidor no publica versiones ni transporte, y un campo ausente no falla) |
 | `auditoria-integracion.component.ts` | Tabla filtrable por cliente, resultado y rango |
-| `envios.logica.ts` | **Lógica pura**: lectores tolerantes de la respuesta REST de avisos, etiquetas en español y paginado de 8 filas/página |
-| `envios.component.ts` | Pestaña Envíos: conteos, listado paginado de 8 filas y detalle expandible (aviso_id, hash, kid/huella, intentos, último error) |
+| `envios.logica.ts` | **Lógica pura**: lectores tolerantes del listado, historial, resultados de lote y estadísticas; etiquetas en español, causa visible sin secretos y paginado de 8 filas/página |
+| `envios.component.ts` | Pestaña Envíos: conteos, listado paginado de 8 filas, selección, envío individual/masivo confirmado, reintento, historial por aviso y estadísticas del período |
 | `playground.component.ts` | Formularios generados, invocación y línea de tiempo. Cada control sale del tipo del contrato: casillas para listas, selector de fecha para `date-time`, número entero para `integer` y textarea para texto largo. Las fechas se eligen con un selector de día y viajan como **RFC 3339 con zona** (medianoche local del día elegido) |
 | `escenarios.component.ts` | Escenarios de un clic con el resultado esperado frente al obtenido |
 | `linea-tiempo-llamada.component.ts` | Los cuatro hitos de una llamada (`construirLineaTiempo` es pura) |
@@ -49,8 +49,9 @@ ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálo
 2. **Ninguna escritura sin confirmación.** `aprobar` y `rechazar` pasan por `EscrituraAdminService.confirmar` con un
    resumen (expediente, transporte, acción) y viajan con el **JWT de la sesión actual**: un agente no decide solo.
    En los escenarios, cada paso que escribe pide su propia confirmación y solo actúa sobre `expediente_demo`.
-3. **E6 en la auditoría.** El SELECT nunca pide `ip`, `user_agent`, `actor_id` ni `detalle`. El validador filtra por
-   `actor_id = su uid` sin seleccionarlo (y su RLS solo le deja ver filas con `reporte_id`).
+3. **E6 en la auditoría.** Ni el SELECT ni los filtros usan `ip`, `user_agent`, `actor_id` ni `detalle` (`authenticated`
+   solo puede leer las demás columnas de `auditoria_log`). Qué filas ve cada rol lo decide la RLS: el validador, las
+   llamadas con `reporte_id` (las mismas de la actividad del expediente); la administración, todas.
 4. **Todo lo que llega de fuera es dato.** Cada respuesta correcta se valida contra su JSON Schema
    (`compartido/contratos/validador-esquema.ts`) y el veredicto se pinta en `resultado-contrato`. En el playground
    esa validación es **informativa a propósito**: la consola existe para ver qué contesta de verdad el servidor, así
@@ -61,7 +62,12 @@ ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálo
    su origen debe estar en `connect-src` de la CSP (lo exige `scripts/generar-environment.mjs`). La consola
    **lee** avisos salientes (webhooks) por el espejo REST con la api key de la pestaña; nunca expone claves
    privadas y el mock no se etiqueta como «prueba».
-6. **El contrato manda.** Las herramientas, sus argumentos y los escenarios vienen de `packages/contracts`; aquí no
+6. **Operar avisos es una acción humana auditada.** El envío individual, el masivo (que exige confirmación
+   explícita en un diálogo) y el reintento viajan con el JWT del validador de la sesión; cada acción queda
+   registrada con actor, hora y resultado. `no_enviado` es **recuperable** por acción humana (la vista lo
+   explica) y un aviso ya `enviado` no ofrece reenvío ordinario. Las estadísticas usan un período elegido por
+   el operador; el rango inicial de 30 días es un valor técnico de presentación, no un período de negocio.
+7. **El contrato manda.** Las herramientas, sus argumentos y los escenarios vienen de `packages/contracts`; aquí no
    se inventa ningún campo. Los escenarios son los mismos archivos que ejecuta `services/sim-externo`.
 
 ## Modo demo (DA-53)
@@ -79,14 +85,19 @@ contrato y deja su fila de auditoría. Nunca con un INSERT directo.
 ## `data-testid` estables
 
 `pantalla-integracion`, `tab-integracion-{salud,auditoria,envios,clientes,playground,escenarios}`, `nav-integracion` ·
-**Salud**: `tarjeta-salud-{api,mcp}`, `estado-salud-{api,mcp}`, `btn-refrescar-salud`, `salud-medida-en`,
+**Salud**: `tarjeta-salud-{api,mcp}`, `estado-salud-{api,mcp}`, `estado-declarado-mcp`, `btn-refrescar-salud`, `salud-medida-en`,
 `ultima-llamada`, `ultima-llamada-vacia`, `aviso-mcp-sin-configurar`, `aviso-salud-error` ·
 **Auditoría**: `tabla-auditoria-integracion`, `fila-auditoria-<id>`, `filtros-auditoria-integracion`,
 `input-auditoria-{desde,hasta}`, `select-auditoria-{cliente,resultado}`, `btn-filtrar-auditoria-integracion`,
 `btn-auditoria-{anterior,siguiente}`, `error-rango-auditoria` ·
 **Envíos**: `tabla-envios`, `fila-envio-<aviso_id>`, `detalle-envio-<aviso_id>`, `btn-envio-detalle-<aviso_id>`,
 `envios-conteos-{enviados,no-enviados,pendientes}`, `filtros-envios`, `select-envios-resultado`,
-`btn-filtrar-envios`, `btn-envios-{anterior,siguiente}`, `envios-pagina`, `envios-sin-clave`, `aviso-envios-error` ·
+`btn-filtrar-envios`, `btn-envios-{anterior,siguiente}`, `envios-pagina`, `envios-sin-clave`, `aviso-envios-error`,
+`check-envio-<aviso_id>`, `btn-enviar-seleccion`, `btn-enviar-masivo`, `seleccion-envios`, `dialogo-confirmar-masivo`,
+`btn-confirmar-masivo`, `btn-cancelar-masivo`, `resultado-masivo-por-aviso`, `resultado-aviso-<aviso_id>`,
+`btn-reintentar-<aviso_id>`, `causa-fallo-<aviso_id>`, `historial-manual-<aviso_id>`, `resultado-operacion`,
+`estadisticas-envios`, `estadisticas-{pendientes,enviados,fallidos}`, `filtro-periodo-desde`, `filtro-periodo-hasta`,
+`btn-aplicar-periodo`, `desglose-destino`, `desglose-causa` ·
 **Playground**: `form-api-key`, `input-api-key`, `input-api-key-restringida`, `api-key-estado`,
 `btn-guardar-api-key`, `btn-olvidar-api-key`, `btn-transporte-{mcp,rest}`, `select-tool`, `arg-<argumento>`,
 `arg-<argumento>-<opción>` (casillas de listas), `marca-requerido-<argumento>` (asterisco decorativo del campo

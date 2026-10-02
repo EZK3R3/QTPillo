@@ -360,10 +360,23 @@ def _argumentos(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+#: Clientes HTTP cuyo log INFO/DEBUG imprime la URL completa de cada pedido: las de
+#: Open-Meteo y Overpass llevan las coordenadas exactas del reporte. Quedan en WARNING
+#: aunque `LOG_LEVEL` sea INFO o DEBUG (privacidad, Ley 1581).
+REGISTROS_HTTP_SILENCIADOS = ("httpx", "httpcore")
+
+
+def configurar_registros(nivel: str) -> None:
+    """Nivel global del proceso y clientes HTTP en WARNING (sin URLs con coordenadas en los logs)."""
+    logging.basicConfig(level=getattr(logging, nivel, logging.INFO), format="%(levelname)s %(message)s")
+    for nombre in REGISTROS_HTTP_SILENCIADOS:
+        logging.getLogger(nombre).setLevel(logging.WARNING)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _argumentos(argv)
     config = cargar_configuracion()
-    logging.basicConfig(level=getattr(logging, config.log_level, logging.INFO), format="%(levelname)s %(message)s")
+    configurar_registros(config.log_level)
     postgres = PostgresWorker(config.database_url)
     repositorio = PostgresRepositorio(
         config.database_url,
@@ -487,8 +500,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if informe["ok"] else 1
     runtime = WorkerRuntime(config, {"readiness_estricta": True, **sondas, "corrida": corrida,
                                      "job_avisos": job_avisos})
-    signal.signal(signal.SIGTERM, lambda *_: runtime.solicitar_apagado())
-    signal.signal(signal.SIGINT, lambda *_: runtime.solicitar_apagado())
+
+    def apagar(numero: int, _marco: Any) -> None:
+        # Deja de tomar trabajo; `run` concede WORKER_SHUTDOWN_GRACE_S a la corrida en
+        # curso y, si no termina, la devuelve a la cola con liberar_analisis.
+        log.info("worker_senal_apagado senal=%s", numero)
+        runtime.solicitar_apagado()
+
+    signal.signal(signal.SIGTERM, apagar)
+    signal.signal(signal.SIGINT, apagar)
     runtime.run()
     return 0
 

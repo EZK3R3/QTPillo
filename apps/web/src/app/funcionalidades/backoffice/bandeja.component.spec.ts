@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import type { EstadoReporte } from '../../compartido/ui/estados';
-import { BandejaComponent } from './bandeja.component';
+import { BandejaComponent, huellaBandeja } from './bandeja.component';
 import { BandejaService, type FilaBandeja, type PaginaBandeja } from './servicios/bandeja.service';
 
 const fila = (n: number): FilaBandeja => ({
@@ -106,5 +106,39 @@ describe('BandejaComponent — sin «El piloto en cifras»', () => {
     expect(raiz.querySelector('.cifras-bandeja')).toBeNull();
     const filtros = raiz.querySelector('.filtros');
     expect(filtros?.previousElementSibling?.tagName).toBe('HEADER');
+  });
+});
+
+describe('BandejaComponent — sondeo que respeta la pestaña y el servidor', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('huellaBandeja cambia con los conteos, el total o una fila (estado o score), no con el orden de las claves', () => {
+    const pagina: PaginaBandeja = { filas: FILAS, total: 3 };
+    const base = huellaBandeja({ en_revision: 3, aprobado: 1 }, pagina);
+    expect(huellaBandeja({ aprobado: 1, en_revision: 3 }, pagina)).toBe(base);
+    expect(huellaBandeja({ en_revision: 4, aprobado: 1 }, pagina)).not.toBe(base);
+    expect(huellaBandeja({ en_revision: 3, aprobado: 1 }, { filas: FILAS, total: 4 })).not.toBe(base);
+    expect(huellaBandeja({ en_revision: 3, aprobado: 1 }, { filas: [{ ...fila(1), estado: 'aprobado' }, fila(2), fila(3)], total: 3 })).not.toBe(base);
+    expect(huellaBandeja({ en_revision: 3, aprobado: 1 }, { filas: [{ ...fila(1), score: 0.4 }, fila(2), fila(3)], total: 3 })).not.toBe(base);
+  });
+
+  it('al volver a la pestaña refresca de inmediato; con la pestaña oculta no consulta', async () => {
+    const { servicio, refrescar } = await montar();
+    const llamadas = servicio.conteos.mock.calls.length;
+    const visibilidad = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await refrescar();
+    expect(servicio.conteos.mock.calls.length).toBe(llamadas);
+
+    visibilidad.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(servicio.conteos.mock.calls.length).toBe(llamadas + 1));
+  });
+
+  it('«Actualizar» lee de inmediato', async () => {
+    const { servicio, raiz } = await montar();
+    const llamadas = servicio.listar.mock.calls.length;
+    raiz.querySelector<HTMLButtonElement>('[data-testid="btn-actualizar"]')?.click();
+    await vi.waitFor(() => expect(servicio.listar.mock.calls.length).toBe(llamadas + 1));
   });
 });

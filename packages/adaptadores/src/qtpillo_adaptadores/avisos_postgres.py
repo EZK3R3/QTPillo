@@ -1,6 +1,8 @@
 """Repositorio de avisos salientes como `qtpillo_api` (psycopg 3): RPCs del lote 116.
 
-Una conexión por llamada, nombres calificados y parámetros por marcador. La firma detached se guarda en base64;
+Cada llamada es una transacción con nombres calificados y parámetros por marcador. En la API las conexiones salen del
+pool de `RepositorioPostgres` (`conexiones=servicio.conexion`: `connect_timeout`, espera acotada y
+`statement_timeout` por transacción); sin `conexiones`, una conexión por llamada (el worker y las pruebas). La firma detached se guarda en base64;
 el cuerpo y el hash vienen del dominio. Ninguna consulta usa la clave de servicio.
 """
 
@@ -9,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -84,6 +87,15 @@ SQL_CONFIG = (
     "where clave = 'webhook_saliente' and vigente_hasta is null order by version desc limit 1"
 )
 CONFIG_POR_DEFECTO: dict[str, object] = {"version": 1, "destino": "mock", "timeout_ms": 5000}
+# Vía manual (lote 118): intervención auditada, historial distinguido, lote masivo y estadísticas del período.
+SQL_INTERVENCION = "select public.registrar_intervencion_manual(%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+SQL_HISTORIAL = (
+    "select origen, intento_n, iniciado_en, ok, http_status, causa_visible, error_visible, "
+    "actor_sub, actor_rol, accion, lote_id from public.historial_aviso(%s)"
+)
+SQL_EVENTO_MASIVO = "select public.registrar_evento_masivo(%s, %s, %s, %s, %s, %s, %s)"
+SQL_ESTADISTICAS = "select public.estadisticas_avisos(%s, %s)"
+SQL_POR_IDS = "select to_jsonb(a) from public.avisos_salientes a where a.aviso_id = any(%s)"
 
 
 def _instante(valor: object) -> datetime | None:
@@ -121,11 +133,20 @@ def _a_aviso(fila: Mapping[str, object]) -> AvisoSaliente:
 class RepositorioAvisosPostgres:
     """Implementa el puerto `RepositorioAvisos` y las consultas de auditoría del worker."""
 
-    def __init__(self, dsn: str, *, conectar: Conectar = psycopg.connect) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        conectar: Conectar = psycopg.connect,
+        conexiones: Callable[[], AbstractContextManager[Any]] | None = None,
+    ) -> None:
         self._dsn = dsn
         self._conectar = conectar
+        self._conexiones = conexiones
 
     def _conexion(self) -> Any:
+        if self._conexiones is not None:
+            return self._conexiones()
         return self._conectar(self._dsn, autocommit=False, prepare_threshold=None)
 
     def numero_por_reporte(self, reporte_id: UUID) -> str | None:
@@ -237,6 +258,81 @@ class RepositorioAvisosPostgres:
             cursor.execute(SQL_CONTEOS)
             enviados, no_enviados, pendientes = cursor.fetchone()
         return {"enviados": int(enviados), "no_enviados": int(no_enviados), "pendientes": int(pendientes)}
+
+    def registrar_intervencion_manual(
+        self,
+        aviso_id: UUID,
+        lote_id: UUID | None,
+        accion: str,
+        actor_sub: str,
+        actor_rol: str,
+        ok: bool,
+        http_status: int | None,
+        causa: str | None,
+        error: str | None,
+    ) -> AvisoSaliente:
+        """Registra la acción humana auditada y devuelve el aviso resultante (nunca toca `intentos`)."""
+        with self._conexion() as conexion, conexion.cursor() as cursor:
+            cursor.execute(
+                SQL_INTERVENCION,
+                (aviso_id, lote_id, accion, actor_sub, actor_rol, ok, http_status, causa, error),
+            )
+            fila = cursor.fetchone()
+        return _a_aviso(fila[0])
+
+    def registrar_evento_masivo(
+        self,
+        lote_id: UUID,
+        actor_sub: str,
+        actor_rol: str,
+        fase: str,
+        total: int,
+        exitos: int,
+        fallos: int,
+    ) -> None:
+        """Entrada agregada de auditoría de un envío masivo (`iniciado`/`completado`)."""
+        with self._conexion() as conexion, conexion.cursor() as cursor:
+            cursor.execute(SQL_EVENTO_MASIVO, (lote_id, actor_sub, actor_rol, fase, total, exitos, fallos))
+
+    def historial_aviso(self, aviso_id: UUID) -> list[Mapping[str, object]]:
+        """Historial del aviso con origen distinguido (`auto`/`manual`); append-only, sin secretos."""
+        with self._conexion() as conexion, conexion.cursor() as cursor:
+            cursor.execute(SQL_HISTORIAL, (aviso_id,))
+            filas = cursor.fetchall()
+        return [
+            {
+                "origen": fila[0],
+                "intento_n": fila[1],
+                "iniciado_en": fila[2].isoformat() if hasattr(fila[2], "isoformat") else fila[2],
+                "ok": fila[3],
+                "http_status": fila[4],
+                "causa_visible": fila[5],
+                "error_visible": fila[6],
+                "actor_sub": fila[7],
+                "actor_rol": fila[8],
+                "accion": fila[9],
+                "lote_id": None if fila[10] is None else str(fila[10]),
+            }
+            for fila in filas
+        ]
+
+    def estadisticas(self, desde: datetime, hasta: datetime) -> Mapping[str, object]:
+        """Conteos y desgloses del período (por `actualizado_en`) como los devuelve la RPC."""
+        with self._conexion() as conexion, conexion.cursor() as cursor:
+            cursor.execute(SQL_ESTADISTICAS, (desde, hasta))
+            fila = cursor.fetchone()
+        valor = fila[0] if fila is not None else None
+        if isinstance(valor, (str, bytes)):
+            valor = json.loads(valor)
+        return valor if isinstance(valor, Mapping) else {}
+
+    def avisos_por_ids(self, aviso_ids: list[UUID]) -> list[AvisoSaliente]:
+        if not aviso_ids:
+            return []
+        with self._conexion() as conexion, conexion.cursor() as cursor:
+            cursor.execute(SQL_POR_IDS, (aviso_ids,))
+            filas = cursor.fetchall()
+        return [_a_aviso(fila[0]) for fila in filas]
 
     def candidatos_reconciliacion(self, lote: int = 50) -> list[Mapping[str, object]]:
         """Decisiones finales notificables sin aviso; alimenta la reconciliación del worker (T6)."""

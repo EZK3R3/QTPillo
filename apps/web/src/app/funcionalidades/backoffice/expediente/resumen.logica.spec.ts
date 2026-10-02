@@ -9,7 +9,7 @@ import { alertasPrimerVistazo } from './resumen.logica';
  * El microcopy ordena revisión humana y prohíbe afirmar falsedad o clonación.
  */
 
-function comparacion(resultado: 'coincide' | 'discrepa' | 'indeterminado', _atributo = 'marca'): ComparacionVehiculo {
+function comparacion(resultado: 'coincide' | 'discrepa' | 'indeterminado'): ComparacionVehiculo {
   const base = { observado: 'x', registral: 'Y', resultado, confianzas: null };
   return {
     color: { ...base, resultado: 'indeterminado' },

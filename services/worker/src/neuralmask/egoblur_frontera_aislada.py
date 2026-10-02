@@ -22,6 +22,7 @@ import subprocess
 import time
 import uuid
 
+from neuralmask.entorno_subproceso import entorno_minimo
 from neuralmask.redaccion import NeuralMaskError, log_neuralmask
 
 FUENTE_LOG = "egoblur-frontera"
@@ -36,6 +37,16 @@ MODELO_CLAVE = "redaccion-egoblur-gen2"
 MODELO_VERSION = "gen2"
 CLASES_VALIDAS = ("rostro", "placa")
 MAX_DETECCIONES = 64
+
+
+def entorno_runtime_egoblur() -> dict:
+    """Entorno explícito del runtime aislado: sin credenciales del worker.
+
+    El hijo decodifica el original del ciudadano; recibe solo lo necesario para
+    arrancar el intérprete, las variables ``EGOBLUR_*`` sin nombre de secreto y el
+    techo de píxeles de OpenCV (``CV_IO_MAX_IMAGE_PIXELS``).
+    """
+    return entorno_minimo(prefijos=("EGOBLUR_",))
 
 
 def _umbral_valido(valor) -> bool:
@@ -107,6 +118,7 @@ def verificar_runtime(runtime: dict, timeout_ms: int = 15000) -> dict:
         proc = subprocess.run(
             [runtime["python_bin"], runtime["check_py"]],
             capture_output=True, text=True, timeout=espera_s,
+            env=entorno_runtime_egoblur(),
         )
     except subprocess.TimeoutExpired:
         log_neuralmask(FUENTE_LOG, ref, "check timeout codigo=TIMEOUT")
@@ -275,6 +287,7 @@ def inferir_par(imagen_bytes: bytes, *, rostro_jit: str, placa_jit: str,
             [runtime["python_bin"], runtime["infer_py"]],
             input=json.dumps(pedido), capture_output=True, text=True,
             timeout=max(1, timeout_ms) / 1000.0,
+            env=entorno_runtime_egoblur(),
         )
     except subprocess.TimeoutExpired:
         log_neuralmask(FUENTE_LOG, ref, "timeout espera_acotada codigo=TIMEOUT")

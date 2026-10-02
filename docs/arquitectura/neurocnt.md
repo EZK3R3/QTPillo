@@ -86,8 +86,11 @@ referencia exigen prompt y solicitud v3).
 La entrega se defiende contra instrucciones embebidas de forma determinista: el
 prompt declara todo texto como dato no confiable y el adaptador escanea los
 `fragmento_snapshot`, el relato y los casos de referencia sin alterar la entrega,
-con la lista única de patrones de `qtpillo_clasificador.instrucciones` (también
-con guiones y guiones bajos leídos como espacios). Al detectar una instrucción,
+con la lista única de patrones de `qtpillo_clasificador.instrucciones`, sobre el
+texto normalizado (NFKC, sin caracteres de formato invisibles `Cf`) y también con
+guiones y guiones bajos leídos como espacios. Es una defensa adicional que marca y
+mide, no la barrera: la barrera es que el contenido externo viaja solo como dato en
+el mensaje de usuario, los contratos cerrados y la depuración del núcleo. Al detectar una instrucción,
 registra en el evento el conteo y las referencias `(consulta_id, orden)` o el
 apartado —nunca el texto— y agrega el marcador fijo
 `instruccion_embebida_descartada` a las `incertidumbres` de cada candidata
@@ -128,7 +131,8 @@ proveedor:
    evaluación siguiente, sin redespliegue; la versión 1 nace encendida.
 2. Con el interruptor encendido llama a `public.casos_parecidos(reporte, origen)`
    con el origen de la corrida (DA-67: un análisis simulado nunca recibe
-   antecedentes reales). La respuesta `casos_parecidos.v1` agrega por firma
+   antecedentes reales); sin la fila del análisis no se asume ningún origen y la
+   evaluación sigue sin el apartado. La respuesta `casos_parecidos.v1` agrega por firma
    estructurada (código, literal, fuente, tipo de vehículo y hechos clave, con
    niveles 1 a 3) los otros reportes cuya última decisión es aprobar o rechazar,
    con un mínimo de k casos por nivel y por grupo; no trae ids, placas, fechas,

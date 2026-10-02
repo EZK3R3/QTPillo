@@ -9,8 +9,14 @@
 | `GET /estadisticas` | `estadisticas:leer` | `estadisticas` | 200 `estadisticas_integracion.v1` |
 
 `RutaIntegracion` envuelve cada operación: fija la acción que audita `cliente_actual` si la api key falla, audita
-también las entradas que FastAPI rechaza antes del caso de uso (una fila por invocación), traduce los errores a
-`problema.v1` con los códigos del catálogo y añade `Cache-Control: no-store` a toda respuesta, también a las de error.
+también las entradas que FastAPI rechaza antes del caso de uso, traduce los errores a `problema.v1` con los códigos
+del catálogo y añade `Cache-Control: no-store` a toda respuesta, también a las de error.
+
+Un cliente autenticado deja una fila por invocación. Sin cliente (sin api key, mal formada o desconocida, o un cuerpo
+que FastAPI rechaza antes de autenticar) el rechazo pasa por `seguridad/rechazos.py`: 429 `limite_llamadas` si la
+dirección agotó sus rechazos y, si no, fila solo para el primero de cada (dirección, `code`) por ventana, con la
+cuenta de los demás en `detalle.rechazos_agregados`. La fila de una entrada rechazada se escribe en el threadpool:
+el manejador es `async` y una escritura síncrona en la base bloquearía el event loop de todo el proceso.
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ from fastapi import APIRouter, Header, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from qtpillo_contratos import (
@@ -64,7 +71,7 @@ from qtpillo_api.dependencias import (
     adaptadores_de,
     servicio_de,
 )
-from qtpillo_api.rutas.comun import DESCRIPCIONES_INTEGRACION, json_contrato, respuestas_problema
+from qtpillo_api.rutas.comun import DESCRIPCIONES, DESCRIPCIONES_INTEGRACION, json_contrato, respuestas_problema
 from qtpillo_api.rutas.errores import (
     ProblemaHttp,
     desde_error_dominio,
@@ -72,6 +79,7 @@ from qtpillo_api.rutas.errores import (
     respuesta_problema,
 )
 from qtpillo_api.rutas.verificacion import NumeroExpediente
+from qtpillo_api.seguridad.rechazos import comprobar_bloqueo, rechazar
 
 _log = logging.getLogger("qtpillo_api.integracion")
 
@@ -86,24 +94,29 @@ ACCIONES_POR_OPERACION: dict[str, str] = {
     "verificarIntegridadIntegracion": ACCION_INTEGRIDAD,
     "estadisticasIntegracion": ACCION_ESTADISTICAS,
 }
+# La ruta de integridad conserva los textos de la verificación pública; su 429 es el de los rechazos de integración.
+DESCRIPCIONES_INTEGRIDAD = {**DESCRIPCIONES, 429: DESCRIPCIONES_INTEGRACION[429]}
 # Tipos de los parámetros tomados de los contratos generados, no redefinidos aquí.
 EstadoReporte = ItemListado.model_fields["estado"].annotation
 OrigenEstadisticas = EstadisticasIntegracionV1.model_fields["origen"].annotation
 
 
 def _auditar_entrada_invalida(request: Request, accion: str) -> None:
-    """Entrada rechazada por FastAPI antes del caso de uso: la fila de auditoría de esta invocación, sin datos de entrada."""
+    """Entrada rechazada por FastAPI antes del caso de uso, sin datos de entrada: con cliente autenticado, la fila de
+    esta invocación; sin él (p. ej. un JSON roto, que FastAPI rechaza antes de las dependencias), un rechazo más de la
+    dirección, con fila solo si `RegistroRechazos` lo decide."""
     cliente = getattr(request.state, "cliente_integracion", None)
     servicio = servicio_de(request, adaptadores_de(request))
-    auditar_sin_fallar(
-        servicio,
-        RegistroAuditoria(
-            accion=accion,
-            actor_tipo="integracion",
-            resultado="contrato_invalido",
-            cliente_integracion_id=getattr(cliente, "id", None),
-        ),
+    registro = RegistroAuditoria(
+        accion=accion,
+        actor_tipo="integracion",
+        resultado="contrato_invalido",
+        cliente_integracion_id=getattr(cliente, "id", None),
     )
+    if cliente is None:
+        rechazar(request, servicio, registro)
+    else:
+        auditar_sin_fallar(servicio, registro)
 
 
 class RutaIntegracion(APIRoute):
@@ -122,9 +135,14 @@ class RutaIntegracion(APIRoute):
             except ErrorDominio as exc:
                 respuesta = respuesta_problema(request, desde_error_dominio(exc))
             except RequestValidationError as exc:
-                _auditar_entrada_invalida(request, accion)
-                errores = errores_desde_validacion(exc.errors(), desde_peticion=True)
-                respuesta = respuesta_problema(request, ProblemaHttp(422, "contrato_invalido", errores=errores))
+                try:
+                    if getattr(request.state, "cliente_integracion", None) is None:
+                        comprobar_bloqueo(request, accion)
+                    await run_in_threadpool(_auditar_entrada_invalida, request, accion)
+                    errores = errores_desde_validacion(exc.errors(), desde_peticion=True)
+                    respuesta = respuesta_problema(request, ProblemaHttp(422, "contrato_invalido", errores=errores))
+                except ProblemaHttp as bloqueo:
+                    respuesta = respuesta_problema(request, bloqueo)
             except StarletteHTTPException:
                 raise
             except Exception as exc:  # noqa: BLE001 — sin trazas hacia el integrador; el log no lleva valores
@@ -158,7 +176,7 @@ router = APIRouter(prefix="/integracion", tags=["integracion"], route_class=Ruta
         "sale enmascarada (ABC***) y ubicacion es null."
     ),
     operation_id="consultarExpedienteIntegracion",
-    responses=respuestas_problema(401, 403, 404, 422, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
+    responses=respuestas_problema(401, 403, 404, 422, 429, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
 )
 def consultar_expediente_http(
     numero_expediente: NumeroExpediente, cliente: ClienteActual, servicio: ServicioPeticion, adaptadores: AdaptadoresApp
@@ -178,7 +196,7 @@ def consultar_expediente_http(
         "siguiente_cursor es opaco: se reenvia tal cual en cursor para la pagina siguiente."
     ),
     operation_id="listarReportesIntegracion",
-    responses=respuestas_problema(401, 403, 422, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
+    responses=respuestas_problema(401, 403, 422, 429, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
 )
 def listar_reportes_http(
     cliente: ClienteActual,
@@ -233,7 +251,7 @@ def listar_reportes_http(
             "model": DecisionIntegracionV1,
             "description": "Decision repetida por la misma persona (repetida=true): la fila existente.",
         },
-        **respuestas_problema(401, 403, 404, 409, 413, 422, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
+        **respuestas_problema(401, 403, 404, 409, 413, 422, 429, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
     },
 )
 def registrar_decision_integracion_http(
@@ -274,7 +292,7 @@ def registrar_decision_integracion_http(
     response_model=VerificacionExpedienteV1,
     summary="Integridad de un expediente para un cliente de integracion (scope integridad:verificar)",
     operation_id="verificarIntegridadIntegracion",
-    responses=respuestas_problema(401, 403, 404, 422, 500, 502),
+    responses=respuestas_problema(401, 403, 404, 422, 429, 500, 502, descripciones=DESCRIPCIONES_INTEGRIDAD),
 )
 def verificar_integridad_http(
     numero_expediente: NumeroExpediente, cliente: ClienteActual, servicio: ServicioPeticion
@@ -292,7 +310,7 @@ def verificar_integridad_http(
     summary="Metricas del piloto y conteos por estado y codigo (scope estadisticas:leer)",
     description="Un solo origen por consulta, nunca mezclado: origen=simulado devuelve metricas null.",
     operation_id="estadisticasIntegracion",
-    responses=respuestas_problema(401, 403, 422, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
+    responses=respuestas_problema(401, 403, 422, 429, 500, 502, descripciones=DESCRIPCIONES_INTEGRACION),
 )
 def estadisticas_http(
     cliente: ClienteActual,

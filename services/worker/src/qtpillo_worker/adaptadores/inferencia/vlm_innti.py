@@ -45,6 +45,7 @@ from qtpillo_clasificador.instrucciones import contiene_instruccion
 
 from ...config import HOSTS_APROBADOS_INNTI_DEV
 from .innti_http import destino_https_aprobado, post_json_acotado
+from .resiliencia import Circuito, circuito_del_adaptador, timeout_acotado_s
 
 #: Tope de intentos que se acepta de la fila del modelo: cada intento es una llamada
 #: facturada sobre la misma derivada. Es una guarda de forma, no la política.
@@ -52,6 +53,12 @@ MAX_INTENTOS_ADMITIDOS = 2
 #: Clave reservada de la salida de clasificación con los metadatos del transporte.
 CLAVE_METADATOS_TRANSPORTE = "_traza"
 _PATRON_TRAZA = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
+#: Motivo de fin del proveedor con forma segura (``stop``, ``length``…).
+_FINISH_REASON = re.compile(r"^[a-z_]{1,20}$")
+#: Mención de texto escrito en la escena dentro del razonamiento (el esquema
+#: estricto de ``clasificacion.v1`` no tiene un campo propio para ese texto).
+_MENCION_TEXTO = re.compile(
+    r"\b(?:texto|letrero|cartel|leyenda|inscripci[oó]n|escrito|rotulad[oa])\b", re.IGNORECASE)
 LIMITE_RESPUESTA_VLM_BYTES = 262144
 MAX_TOKENS_VLM = 1024
 USER_AGENT_VLM = "qtpillo-pixelguard-worker/1.0"
@@ -238,22 +245,31 @@ def politica_transporte(parametros: Any) -> PoliticaTransporteVLM:
     return PoliticaTransporteVLM(timeout_ms=int(timeout_ms), max_intentos=int(max_intentos))
 
 
-def guardrails_clasificacion(contenido: Any, *, fin: Any = None) -> dict[str, bool]:
-    """Guardrails de ``clasificaciones.guardrails`` que el transporte puede afirmar.
+def guardrails_clasificacion(
+    propuesta: Any, *, finish_reason: Any = None, fin: Any = None,
+) -> dict[str, bool]:
+    """Guardrails de una clasificación (``clasificaciones.guardrails``), sin copiar texto.
 
-    ``texto_en_imagen``: el modelo declaró texto visto en la imagen;
-    ``inyeccion_sospechosa``: ese texto o el razonamiento traen una instrucción
-    embebida (la imagen es dato: se marca para el validador, nunca se obedece);
-    ``salida_truncada``: la respuesta terminó por longitud. ``fuera_de_catalogo``
-    lo decide la persistencia contra el catálogo de la base.
+    - ``inyeccion_sospechosa``: el razonamiento o el texto observado traen una
+      instrucción embebida (la lista única de ``qtpillo_clasificador.instrucciones``;
+      la imagen es dato: se marca para el validador, nunca se obedece);
+    - ``texto_en_imagen``: el modelo reporta texto visto o lo menciona en el razonamiento;
+    - ``salida_truncada``: el proveedor cortó la generación (``finish_reason=length``);
+    - ``fuera_de_catalogo``: aquí siempre ``False``; lo decide la persistencia contra el
+      catálogo de la base en la misma transacción.
+
+    ``fin`` es el alias que usa el transporte para el mismo motivo de fin.
     """
-    propuesta = contenido if isinstance(contenido, Mapping) else {}
-    texto = propuesta.get("texto_en_imagen")
+    datos = propuesta if isinstance(propuesta, Mapping) else {}
+    razonamiento = datos.get("razonamiento")
+    texto = datos.get("texto_en_imagen")
+    motivo = finish_reason if finish_reason is not None else fin
     return {
-        "texto_en_imagen": isinstance(texto, str) and bool(texto.strip()),
-        "inyeccion_sospechosa": contiene_instruccion(texto)
-        or contiene_instruccion(propuesta.get("razonamiento")),
-        "salida_truncada": fin == "length",
+        "texto_en_imagen": bool(isinstance(texto, str) and texto.strip())
+        or bool(isinstance(razonamiento, str) and _MENCION_TEXTO.search(razonamiento)),
+        "inyeccion_sospechosa": contiene_instruccion(razonamiento) or contiene_instruccion(texto),
+        "salida_truncada": motivo == "length",
+        "fuera_de_catalogo": False,
     }
 
 
@@ -301,7 +317,12 @@ def _extraer_salida(documento: Mapping[str, Any]) -> tuple[Any, Any]:
     except Exception as exc:  # noqa: BLE001
         raise NeuralMaskError("SALIDA_INVALIDA", False, str(uuid.uuid4())) from exc
     fin = eleccion.get("finish_reason")
-    return contenido, fin if isinstance(fin, str) else None
+    return contenido, fin if isinstance(fin, str) and _FINISH_REASON.match(fin) else None
+
+
+def _extraer_contenido(respuesta: Any) -> Any:
+    """Extrae y parsea el JSON del mensaje de una respuesta OpenAI-compatible."""
+    return _extraer_salida(_documento(respuesta))[0]
 
 
 def _tokens(documento: Mapping[str, Any]) -> dict[str, int]:
@@ -357,6 +378,7 @@ def construir_transporte_vlm(
     timeout_ms: int | None = None,
     max_intentos: int = 1,
     generador_traza: Callable[[], str] | None = None,
+    circuito: Circuito | None = None,
 ) -> Callable[[bytes, str], dict]:
     """Transporte acotado hacia el gateway: tres prompts, fallos independientes.
 
@@ -366,9 +388,11 @@ def construir_transporte_vlm(
     sin plazo no se construye. Un prompt que falla viaja como envelope embebido
     (``_error``) para no tumbar a los otros; solo un fallo reintentable consume
     otro intento. Cada llamada lleva un ``X-Request-ID`` propio que la
-    clasificación conserva como ``traza_id``. Nunca registra token, URL ni la
-    imagen, y el prompt de atributos recibe SOLO la derivada redactada (la ficha
-    registral nunca entra al cuerpo del request).
+    clasificación conserva como ``traza_id``. Cada intento espera como mucho lo
+    que le queda a la corrida (``timeout_acotado_s``) y pasa por el circuito del
+    host del gateway (``resiliencia``): con el circuito abierto falla sin red. Nunca
+    registra token, URL ni la imagen, y el prompt de atributos recibe SOLO la
+    derivada redactada (la ficha registral nunca entra al cuerpo del request).
     """
     clave = str(api_key or "").strip()
     base = str(base_url or "").strip().rstrip("/")
@@ -383,11 +407,14 @@ def construir_transporte_vlm(
     limite_s = int(timeout_ms) / 1000.0
     intentos_max = int(max_intentos)
     nueva_traza = generador_traza or (lambda: str(uuid.uuid4()))
+    # Circuito por host del gateway: tras fallos transitorios seguidos, los pedidos
+    # fallan sin red hasta el enfriamiento (ver `resiliencia`).
+    circuito = circuito or circuito_del_adaptador(destino, transporte_http)
 
-    def _cliente() -> Any:
+    def _cliente(timeout_s: float) -> Any:
         import httpx
 
-        return httpx.Client(transport=transporte_http, follow_redirects=False, timeout=limite_s)
+        return httpx.Client(transport=transporte_http, follow_redirects=False, timeout=timeout_s)
 
     def _una_llamada(
         redactada: bytes, prompt: str, nombre: str, esquema: dict,
@@ -422,20 +449,36 @@ def construir_transporte_vlm(
                     "User-Agent": USER_AGENT_VLM,
                     "X-Request-ID": traza,
                 }
+                # Cada intento espera como mucho lo que le queda a la corrida.
+                timeout_s = timeout_acotado_s(limite_s)
+                if timeout_s <= 0:
+                    raise NeuralMaskError("TIMEOUT", True, traza)
+                if not circuito.permitir():
+                    raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, traza)
                 try:
-                    with _cliente() as cliente:
+                    with _cliente(timeout_s) as cliente:
                         respuesta = post_json_acotado(
                             cliente, destino, cuerpo=cuerpo, cabeceras=cabeceras,
                             limite_bytes=LIMITE_RESPUESTA_VLM_BYTES,
                         )
                     _mapear_http(respuesta)
-                    documento = _documento(respuesta)
-                    contenido, fin = _extraer_salida(documento)
                 except Exception as exc:  # noqa: BLE001 — se clasifica y decide el reintento
                     ultimo = _fallo_red(exc)
+                    # 429/5xx/red: fallo transitorio. Un 4xx o un cuerpo excedido es una
+                    # respuesta del proveedor: el transporte está sano y el circuito se cierra.
+                    if ultimo.reintentable:
+                        circuito.fallo()
+                    else:
+                        circuito.exito()
                     if not ultimo.reintentable or intento >= intentos_max:
                         raise ultimo from None
                     continue
+                circuito.exito()
+                try:
+                    documento = _documento(respuesta)
+                    contenido, fin = _extraer_salida(documento)
+                except Exception as exc:  # noqa: BLE001 — salida ilegible: no se reintenta
+                    raise _fallo_red(exc) from None
                 metadatos: dict[str, Any] = {"traza_id": traza, "intentos": intento, "fin": fin}
                 metadatos.update(_tokens(documento))
                 return contenido, metadatos
@@ -453,6 +496,7 @@ def construir_transporte_vlm(
                 contenido.pop(CLAVE_METADATOS_TRANSPORTE, None)
                 traza: dict[str, Any] = {
                     "traza_id": metadatos["traza_id"],
+                    "prompt_version": PROMPT_VERSION_CLASIFICACION,
                     "guardrails": guardrails_clasificacion(contenido, fin=metadatos.get("fin")),
                 }
                 for nombre in ("tokens_entrada", "tokens_salida"):
@@ -460,6 +504,9 @@ def construir_transporte_vlm(
                         traza[nombre] = metadatos[nombre]
                 contenido[CLAVE_METADATOS_TRANSPORTE] = traza
             salida["clasificacion"] = contenido
+            if metadatos.get("fin"):
+                # Motivo de fin junto a la propuesta (el puente lo pasa a la persistencia).
+                salida["clasificacion_finish_reason"] = metadatos["fin"]
         except Exception as exc:  # noqa: BLE001 — fallo aislado del prompt
             salida["clasificacion"] = _error_sentinel(exc)
         try:
@@ -485,6 +532,7 @@ def construir_transporte_vlm(
 
 __all__ = [
     "CLAVE_METADATOS_TRANSPORTE",
+    "PROMPT_VERSION_CLASIFICACION",
     "ESQUEMA_ATRIBUTOS",
     "MAX_INTENTOS_ADMITIDOS",
     "PROMPT_VLM_ATRIBUTOS",

@@ -66,11 +66,14 @@ from qtpillo_pixelguard.embeddings import (
 
 from qtpillo_pixelguard.contratos import SENALES_BLOQUEO_FIJO
 from ..errores import (
+    CorridaAbortada,
     EmbeddingStageError,
     clasificar_error,
     decidir_accion,
     describir_error,
+    posesion_perdida,
     sanear_log,
+    sanear_texto,
 )
 from ..contexto import perfil_requiere_contexto_geotemporal_reporte
 
@@ -507,7 +510,9 @@ def validar_resultado(
 
 @dataclass
 class DecisionCierre:
-    accion: str  # completar | reintentar_analisis | marcar_analisis_incompleto
+    # completar | reintentar_analisis | marcar_analisis_incompleto | abandonar
+    # (posesión perdida o liberada al apagar: el worker no cierra la corrida)
+    accion: str
     codigo: str
     mensaje: str
     backoff_s: int = 0
@@ -1012,11 +1017,18 @@ def _persistir_vlm(
             if not callable(puerto):
                 estados["clasificacion"] = "sin_puerto"
             else:
+                # El motivo de fin del proveedor alimenta el guardrail
+                # `salida_truncada`; solo viaja cuando el transporte lo informó.
+                extra = (
+                    {"finish_reason": entrega_cl["finish_reason"]}
+                    if isinstance(entrega_cl.get("finish_reason"), str) else {}
+                )
                 try:
                     salida = puerto(
                         trabajo.get("reporte_id"), analisis_id, eid,
                         entrega_cl.get("propuesta"),
                         getattr(decl_clasificacion, "modelo_id", None),
+                        **extra,
                     )
                     if isinstance(salida, dict) and salida.get("estado") in (
                         "registrada", "actualizada",
@@ -1851,6 +1863,9 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                         deps, trabajo, analisis_id, evidencia_id, redaccion,
                         placa_objetivo_por_evidencia,
                     )
+                except CorridaAbortada:
+                    # Plazo agotado o posesión perdida: no es un fallo de la evidencia.
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     fallos_redaccion.append((evidencia_id, exc))
 
@@ -1893,9 +1908,14 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     analisis_id,
                     trabajo.get("reporte_id"),
                 )
-            deps.get("latir", lambda _aid: None)(analisis_id)
+            _latir(deps, analisis_id)
 
         if fallos_redaccion:
+            # Un puerto abortado dentro de la redacción llega envuelto como fallo
+            # de NeuralMask: el aborto de la corrida manda sobre ese fallo.
+            abortada = _abortada(deps)
+            if abortada is not None:
+                raise abortada
             tratamientos = []
             for evidencia_id, exc in fallos_redaccion:
                 accion_evidencia = decidir_tratamiento(exc)
@@ -2162,7 +2182,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             contexto_evidencia.setdefault("evidencia_id", eid)
             contexto_evidencia.setdefault("analisis_id", analisis_id)
 
-        deps.get("latir", lambda _aid: None)(analisis_id)
+        _latir(deps, analisis_id)
         # Calidad VLM: medición de entrada pre-pipeline (peso 0). El puente ya
         # corrió; un dict nuevo por evidencia evita mutar el de entrada y la
         # colisión con los stubs diferidos (que emiten mediciones vacías).
@@ -2315,6 +2335,12 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         deps["completar"](analisis_id)
         return DecisionCierre("completar", "ok", "corrida completada")
     except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide
+        if not isinstance(exc, CorridaAbortada):
+            # Un fallo provocado por un puerto abortado (p. ej. envuelto por un
+            # adaptador) se cierra como el aborto, no como el fallo derivado.
+            exc = _abortada(deps) or exc
+        if isinstance(exc, CorridaAbortada) and not exc.cerrable:
+            return _abandonar(analisis_id, exc)
         log.warning(
             "corrida_fallida analisis=%s fase=%s %s",
             analisis_id, sanear_log(getattr(exc, "fase", "-"), 40), describir_error(exc),
@@ -2328,11 +2354,40 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             exc, codigo_por_defecto=CODIGO_REINTENTABLE).codigo
         mensaje = _sanear(getattr(exc, "mensaje", str(exc)))
         backoff = backoff_para_intento(max(intento, 0))
-        if accion == "marcar_analisis_incompleto":
-            deps["marcar_incompleto"](analisis_id, codigo, mensaje)
-        else:
-            deps["reintentar"](analisis_id, codigo, mensaje)
+        try:
+            if accion == "marcar_analisis_incompleto":
+                deps["marcar_incompleto"](analisis_id, codigo, mensaje)
+            else:
+                deps["reintentar"](analisis_id, codigo, mensaje)
+        except CorridaAbortada as cierre:
+            if cierre.cerrable:
+                raise
+            return _abandonar(analisis_id, cierre)
         return DecisionCierre(accion, codigo, mensaje, backoff)
+
+
+def _abortada(deps: dict[str, Callable[..., Any]]) -> CorridaAbortada | None:
+    """Aborto vigente de la corrida (plazo, posesión, apagado) si el runtime lo inyecta."""
+    verificar = deps.get("verificar_corrida")
+    if not callable(verificar):
+        return None
+    try:
+        verificar()
+    except CorridaAbortada as exc:
+        return exc
+    return None
+
+
+def _latir(deps: dict[str, Callable[..., Any]], analisis_id: Any) -> None:
+    """Latido dentro de la corrida; ``False`` = la corrida ya es de otro worker."""
+    if deps.get("latir", lambda _aid: None)(analisis_id) is False:
+        raise posesion_perdida()
+
+
+def _abandonar(analisis_id: Any, exc: CorridaAbortada) -> DecisionCierre:
+    """La corrida ya no es de este worker (o se liberó al apagar): sin cierre ni escritura."""
+    log.warning("corrida_abandonada analisis=%s codigo=%s", analisis_id, exc.codigo)
+    return DecisionCierre("abandonar", exc.codigo, exc.codigo)
 
 
 def _cierre_neurocnt(
@@ -2379,19 +2434,8 @@ def _cierre_neurocnt(
 
 
 def _sanear(texto: str, max_chars: int = 2000) -> str:
-    import re as _re
-
-    limpio = str(texto)
-    for patron in (
-        _re.compile(r"sk-[A-Za-z0-9\-_]{3,}"),
-        _re.compile(r"BEGIN [A-Z ]*PRIVATE KEY"),
-        _re.compile(r"/(?:home|Users)/[^\s\"']*"),
-        _re.compile(r"\b\d{6,12}\b"),
-        _re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),
-    ):
-        limpio = patron.sub("[redactado]", limpio)
     # Mismas reglas que los logs: URLs firmadas, tokens, correos y placas fuera.
-    return sanear_log(limpio, max_chars)
+    return sanear_texto(texto, max_chars)
 
 
 def _combinar_legacy(
@@ -2405,7 +2449,9 @@ def _combinar_legacy(
             producido = prod() or {}
         except Exception as exc:  # noqa: BLE001
             return {
-                "metricas": {"error_legacy": str(exc)[:120]},
+                # Clase, SQLSTATE y código; nunca el mensaje crudo (puede citar
+                # rutas, URLs firmadas o datos del reporte).
+                "metricas": {"error_legacy": describir_error(exc)[:120]},
                 "senales_omitidas": [],
             }
         for k, v in (producido.get("metricas") or {}).items():

@@ -10,7 +10,7 @@ import { IntegracionService, type SaludIntegracion } from './integracion.service
 
 /**
  * Salud de los dos caminos de integración: el espejo REST de la API (`GET /v1/salud`) y el servidor MCP
- * (`GET /salud`, que además declara su versión, su transporte y la de FastMCP), más la última llamada de
+ * (`GET /salud`, que solo responde su estado, sin versiones ni transporte), más la última llamada de
  * integración que quedó auditada. Se refresca con `pollingMs` del entorno y con «Actualizar».
  *
  * Sin `PUBLIC_MCP_URL` el transporte MCP no existe en este despliegue: la tarjeta lo dice con el nombre exacto
@@ -54,9 +54,7 @@ import { IntegracionService, type SaludIntegracion } from './integracion.service
                 <div><dt>Latencia</dt><dd>{{ servicio.estado === 'sin_configurar' ? '—' : servicio.latenciaMs + ' ms' }}</dd></div>
                 <div><dt>HTTP</dt><dd>{{ servicio.httpEstado ?? '—' }}</dd></div>
                 @if (servicio.detalle; as d) {
-                  <div><dt>Versión</dt><dd>{{ d.version || '—' }}</dd></div>
-                  <div><dt>Transporte</dt><dd>{{ d.transporte || '—' }}</dd></div>
-                  <div><dt>FastMCP</dt><dd>{{ d.fastmcp || '—' }}</dd></div>
+                  <div><dt>Estado declarado</dt><dd [attr.data-testid]="'estado-declarado-' + servicio.nombre">{{ d.estado || '—' }}</dd></div>
                 }
               </dl>
               <p class="url mono">{{ servicio.url || 'sin URL configurada' }}</p>

@@ -8,7 +8,8 @@
 --         (art. 12) y Decreto 1377 de 2013 (art. 15): contenido mínimo del aviso.
 -- Depende de: 03 (app_es_anonimo), 04 (avisos_legales, trg_avisos_legales_inmutable), 06
 --             (reportes, reportes_antes_insert), 10 (auditoria_log), 96 (crear_reporte con
---             p_metadatos_captura), 110 (aviso 2026-09-v3 vigente)
+--             p_metadatos_captura), 110 (aviso 2026-09-v3 vigente), 124 endurecimiento_seguridad
+--             (cuerpo vigente de crear_reporte, storage_objeto_vigente)
 -- Idempotente: sí (el cierre solo toca avisos vigentes distintos de 2026-10-v4; insert … on
 --              conflict (version) do update con los mismos valores; add column if not exists;
 --              drop constraint/trigger if exists + create; la firma vieja de crear_reporte se
@@ -28,8 +29,9 @@
 --      (captura | mis_reportes) la declara la puerta. Lo inverso, o cambiar fecha o vía, aborta
 --      con P0001 exclusion_entrenamiento_irreversible.
 --   3. crear_reporte tiene UNA sola firma, la de 16 parámetros con
---      p_excluir_fotos_entrenamiento boolean default false al final; la de 15 se elimina y los
---      grants son los del lote 96 (EXECUTE solo authenticated). Con true el reporte nace
+--      p_excluir_fotos_entrenamiento boolean default false al final, sobre el cuerpo endurecido
+--      del lote 124 (endurecimiento_seguridad); la de 15 se elimina y el revoke y el grant son
+--      los del lote 124 (EXECUTE solo authenticated). Con true el reporte nace
 --      excluido por la vía captura.
 --   4. excluir_reporte_entrenamiento(p_reporte_id) deja al autor (también su sesión anónima)
 --      excluir las fotos después, idempotente y auditado (entrenamiento.exclusion, sin datos
@@ -177,10 +179,13 @@ create trigger trg_reportes_exclusion_entrenamiento
 -- -----------------------------------------------------------------------------
 -- 4. crear_reporte con la elección de exclusión, una sola firma
 -- -----------------------------------------------------------------------------
--- La firma de 15 parámetros se elimina y nace la de 16 con un solo CREATE: dos firmas
--- dejarían ambigua la llamada con argumentos por nombre. Mismo cuerpo, mismo SECURITY
--- DEFINER y los mismos grants que el lote 96; p_excluir_fotos_entrenamiento va al final y
--- con default, así que una llamada que no lo envía sigue igual (ausente = incluidas).
+-- La firma de 15 parámetros (la que deja el lote 124) se elimina y nace la de 16 con un
+-- solo CREATE: dos firmas dejarían ambigua la llamada con argumentos por nombre. Es el
+-- cuerpo vigente del lote 124 (validaciones de forma, ubicación, precisión, hora, tap y
+-- textos con 22023, duplicado con 23505 antes de tomar número y original en Storage con su
+-- dueño y su tamaño) con un solo cambio: p_excluir_fotos_entrenamiento, al final y con
+-- default (ausente = incluidas), que se escribe en la columna. Mismo SECURITY DEFINER y los
+-- mismos revoke y grant que el lote 124.
 drop function if exists public.crear_reporte(uuid, jsonb, numeric, timestamptz, jsonb,
   public.tipo_vehiculo, text, uuid, text, text, jsonb, public.origen_captura, text, text, jsonb);
 
@@ -215,26 +220,152 @@ declare
   v_n         integer;
   v_ev_id     uuid;
   v_reporte   public.reportes%rowtype;
+  v_ruta      text;
+  v_rutas     text[] := array[]::text[];
+  v_orden     text;
+  v_ordenes   text[] := array[]::text[];
+  v_tamano    text;
+  v_dim       text;
+  v_lat       double precision;
+  v_lon       double precision;
+  v_tap_x     numeric;
+  v_tap_y     numeric;
+  v_obj       record;
   v_excluir   boolean := coalesce(p_excluir_fotos_entrenamiento, false);
 begin
   if v_uid is null then
     raise exception 'sesion_requerida: crear_reporte exige una sesion de Supabase Auth';
   end if;
 
-  -- 1) Entre 1 y 3 evidencias, todas colgando de <uid>/<p_reporte_id>/
-  v_n := jsonb_array_length(coalesce(p_evidencias, '[]'::jsonb));
+  -- 1) Entre 1 y 3 evidencias originales bien formadas, bajo <uid>/<p_reporte_id>/, con
+  --    los mismos límites que los CHECK de evidencias. Nada se inserta antes de esto: el
+  --    trigger de reportes toma número de la secuencia y un rechazo posterior lo gastaría.
+  if p_evidencias is null or jsonb_typeof(p_evidencias) <> 'array' then
+    raise exception 'evidencias_invalidas: p_evidencias debe ser un arreglo';
+  end if;
+  v_n := jsonb_array_length(p_evidencias);
   if v_n < 1 or v_n > 3 then
     raise exception 'evidencias_invalidas: se esperan entre 1 y 3 evidencias, llegaron %', v_n;
   end if;
 
   v_prefijo := v_uid::text || '/' || p_reporte_id::text || '/';
   for ev in select value from jsonb_array_elements(p_evidencias) loop
-    if left(ev ->> 'ruta_storage', length(v_prefijo)) <> v_prefijo then
-      raise exception 'ruta_storage_invalida: % no cuelga de %', ev ->> 'ruta_storage', v_prefijo;
+    if jsonb_typeof(ev) <> 'object' then
+      raise exception 'evidencias_invalidas: cada evidencia es un objeto';
+    end if;
+
+    v_ruta := ev ->> 'ruta_storage';
+    if v_ruta is null or left(v_ruta, length(v_prefijo)) <> v_prefijo then
+      raise exception 'ruta_storage_invalida: % no cuelga de %', v_ruta, v_prefijo;
+    end if;
+    if v_ruta !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|jpeg|png|webp|heic)$' then
+      raise exception 'ruta_storage_invalida: % no es el nombre de un original', v_ruta;
+    end if;
+    if v_ruta = any (v_rutas) then
+      raise exception 'evidencias_invalidas: la ruta % se repite', v_ruta;
+    end if;
+    v_rutas := v_rutas || v_ruta;
+
+    v_orden := coalesce(ev ->> 'orden', '1');
+    if v_orden !~ '^[1-3]$' then
+      raise exception 'evidencias_invalidas: orden % fuera de 1..3', v_orden;
+    end if;
+    if v_orden = any (v_ordenes) then
+      raise exception 'evidencias_invalidas: el orden % se repite', v_orden;
+    end if;
+    v_ordenes := v_ordenes || v_orden;
+
+    if coalesce(ev ->> 'mime', '') not in ('image/jpeg', 'image/png', 'image/webp', 'image/heic') then
+      raise exception 'evidencias_invalidas: mime % no admitido', ev ->> 'mime';
+    end if;
+
+    v_tamano := ev ->> 'tamano_bytes';
+    if v_tamano is null or v_tamano !~ '^[0-9]{1,9}$'
+       or v_tamano::integer < 1 or v_tamano::integer > 1572864 then
+      raise exception 'evidencias_invalidas: tamano_bytes % fuera de 1..1572864', v_tamano;
+    end if;
+
+    foreach v_dim in array array[ev ->> 'ancho_px', ev ->> 'alto_px'] loop
+      if v_dim is not null and (v_dim !~ '^[0-9]{1,5}$' or v_dim::integer > 4096) then
+        raise exception 'evidencias_invalidas: dimension % fuera de 0..4096', v_dim;
+      end if;
+    end loop;
+
+    if coalesce(ev ->> 'sha256_servidor', '') !~ '^[0-9a-f]{64}$' then
+      raise exception 'evidencias_invalidas: sha256_servidor no es un sha256 hexadecimal';
+    end if;
+    if ev ->> 'hash_cliente' is not null and ev ->> 'hash_cliente' !~ '^[0-9a-f]{64}$' then
+      raise exception 'evidencias_invalidas: hash_cliente no es un sha256 hexadecimal';
     end if;
   end loop;
 
-  -- 2) Los metadatos de captura, si vienen, describen la misma vía que el origen declarado.
+  -- 2) Ubicación, precisión, hora de captura y tap: valores finitos y en rango. PostGIS
+  --    ajustaría en silencio una coordenada fuera de rango; aquí se rechaza.
+  if p_ubicacion is null or jsonb_typeof(p_ubicacion) <> 'object' then
+    raise exception using errcode = '22023',
+      message = 'ubicacion_invalida: se espera {lat, lon}';
+  end if;
+  begin
+    v_lat := (p_ubicacion ->> 'lat')::double precision;
+    v_lon := (p_ubicacion ->> 'lon')::double precision;
+  exception when invalid_text_representation or numeric_value_out_of_range then
+    raise exception using errcode = '22023',
+      message = 'ubicacion_invalida: lat y lon deben ser numeros';
+  end;
+  if v_lat is null or v_lon is null
+     or v_lat = 'NaN'::double precision or v_lon = 'NaN'::double precision
+     or v_lat < -90 or v_lat > 90 or v_lon < -180 or v_lon > 180 then
+    raise exception using errcode = '22023',
+      message = 'ubicacion_invalida: lat en [-90, 90] y lon en [-180, 180], finitas';
+  end if;
+
+  -- El límite de ingesta_reporte.v1 (la PWA envía la precisión que da el navegador).
+  if p_precision_gps_m is not null
+     and (p_precision_gps_m = 'NaN'::numeric or p_precision_gps_m < 0
+          or p_precision_gps_m > 999999.9) then
+    raise exception using errcode = '22023',
+      message = 'precision_gps_invalida: precision_gps_m en [0, 999999.9] metros, finita';
+  end if;
+
+  -- La hora del dispositivo es informativa: su desfase no se rechaza (una foto de galería
+  -- puede tener semanas). Solo se rechazan valores imposibles.
+  if p_capturado_en is not null
+     and (p_capturado_en < '2000-01-01 00:00:00+00'::timestamptz
+          or p_capturado_en > now() + interval '1 year') then
+    raise exception using errcode = '22023',
+      message = 'capturado_en_invalido: anterior a 2000-01-01 o mas de un ano en el futuro';
+  end if;
+
+  if p_tap is not null then
+    begin
+      v_tap_x := (p_tap ->> 'x')::numeric;
+      v_tap_y := (p_tap ->> 'y')::numeric;
+    exception when invalid_text_representation or numeric_value_out_of_range then
+      raise exception using errcode = '22023', message = 'tap_invalido: x e y deben ser numeros';
+    end;
+    if (v_tap_x is not null and (v_tap_x = 'NaN'::numeric or v_tap_x < 0 or v_tap_x > 1))
+       or (v_tap_y is not null and (v_tap_y = 'NaN'::numeric or v_tap_y < 0 or v_tap_y > 1)) then
+      raise exception using errcode = '22023', message = 'tap_invalido: x e y en [0, 1]';
+    end if;
+  end if;
+
+  -- 3) Texto y formatos que los CHECK de reportes rechazarían.
+  if p_descripcion is not null and length(p_descripcion) > 500 then
+    raise exception using errcode = '22023', message = 'descripcion_invalida: hasta 500 caracteres';
+  end if;
+  if p_cliente_version is not null and length(p_cliente_version) > 40 then
+    raise exception using errcode = '22023', message = 'cliente_version_invalida: hasta 40 caracteres';
+  end if;
+  if p_fingerprint_dispositivo is not null and p_fingerprint_dispositivo !~ '^[0-9a-f]{16,64}$' then
+    raise exception using errcode = '22023',
+      message = 'fingerprint_invalido: de 16 a 64 caracteres hexadecimales';
+  end if;
+  if p_reporte_externo_id is not null
+     and (length(p_reporte_externo_id) < 1 or length(p_reporte_externo_id) > 80) then
+    raise exception using errcode = '22023', message = 'reporte_externo_invalido: de 1 a 80 caracteres';
+  end if;
+
+  -- 4) Los metadatos de captura, si vienen, describen la misma vía que el origen declarado.
   if p_metadatos_captura is not null then
     v_via := p_metadatos_captura ->> 'via';
     -- Sin vía no hay correspondencia que comprobar: se rechaza igual que una vía distinta.
@@ -246,7 +377,42 @@ begin
     end if;
   end if;
 
-  -- 3) El reporte, con la procedencia declarada de la captura y la elección sobre el
+  -- 5) Un reporte o una ruta ya registrados son un duplicado (23505, como la clave única),
+  --    detectado antes de tomar número.
+  if exists (select 1 from public.reportes r where r.id = p_reporte_id)
+     or exists (select 1 from public.evidencias e where e.ruta_storage = any (v_rutas)) then
+    raise exception using errcode = '23505',
+      message = 'reporte_ya_recibido: el reporte o una de sus evidencias ya existe';
+  end if;
+
+  -- 6) Cada original está en Storage, vigente (no archivado ni marca de borrado) y con el
+  --    tamaño declarado. El dueño del objeto es la sesión, o ninguno cuando lo subió un
+  --    proceso con service_role; la carpeta <uid>/ solo la escriben la sesión dueña
+  --    (originales_insert_propia_carpeta) y service_role.
+  for ev in select value from jsonb_array_elements(p_evidencias) loop
+    select o.metadata,
+           coalesce(to_jsonb(o) ->> 'owner_id', o.owner::text) as dueno
+      into v_obj
+      from storage.objects o
+     where o.bucket_id = 'evidencias-originales'
+       and o.name = ev ->> 'ruta_storage'
+       and public.storage_objeto_vigente(to_jsonb(o))
+     order by o.created_at desc
+     limit 1;
+    if not found then
+      raise exception 'evidencia_no_subida: % no esta en Storage', ev ->> 'ruta_storage';
+    end if;
+    if (v_obj.dueno is not null and v_obj.dueno <> v_uid::text)
+       or coalesce(v_obj.metadata ->> 'size', '') !~ '^[0-9]{1,12}$' then
+      raise exception 'evidencia_no_subida: % no esta en Storage', ev ->> 'ruta_storage';
+    end if;
+    if (v_obj.metadata ->> 'size')::bigint <> (ev ->> 'tamano_bytes')::bigint then
+      raise exception 'evidencias_invalidas: el tamano declarado de % no coincide con el objeto subido',
+        ev ->> 'ruta_storage';
+    end if;
+  end loop;
+
+  -- 7) El reporte, con la procedencia declarada de la captura y la elección sobre el
   --    entrenamiento. El número de expediente lo fija trg_reportes_zz_numero_expediente y la
   --    fecha de la exclusión, trg_reportes_exclusion_entrenamiento.
   insert into public.reportes (
@@ -257,13 +423,11 @@ begin
     entrenamiento_fotos_excluidas, entrenamiento_exclusion_via)
   values (
     p_reporte_id,
-    extensions.st_setsrid(extensions.st_makepoint(
-      (p_ubicacion ->> 'lon')::double precision,
-      (p_ubicacion ->> 'lat')::double precision), 4326)::extensions.geography,
+    extensions.st_setsrid(extensions.st_makepoint(v_lon, v_lat), 4326)::extensions.geography,
     p_precision_gps_m,
     p_capturado_en,
-    (p_tap ->> 'x')::numeric,
-    (p_tap ->> 'y')::numeric,
+    v_tap_x,
+    v_tap_y,
     p_tipo_vehiculo,
     p_descripcion,
     p_aviso_legal_id,
@@ -277,7 +441,7 @@ begin
     case when v_excluir then 'captura' end)
   returning * into v_reporte;
 
-  -- 4) Las 1..3 evidencias originales.
+  -- 8) Las 1..3 evidencias originales.
   for ev in select value from jsonb_array_elements(p_evidencias) loop
     insert into public.evidencias (
       reporte_id, tipo, orden, bucket, ruta_storage, mime, tamano_bytes,
@@ -291,7 +455,7 @@ begin
     returning id into v_ev_id;
   end loop;
 
-  -- 5) El análisis v1. La corrida ES el mensaje de la cola: nace pendiente en ESTA
+  -- 9) El análisis v1. La corrida ES el mensaje de la cola: nace pendiente en ESTA
   --    transacción, y el trigger encolar_analisis le fija el perfil de ejecución
   --    vigente y emite analisis_encolado en la cadena.
   insert into public.analisis (reporte_id, version) values (p_reporte_id, 1);
@@ -309,18 +473,23 @@ comment on function public.crear_reporte(uuid, jsonb, numeric, timestamptz, json
   jsonb, boolean) is
   'QTPillo: ingesta write-first. Todo ocurre en una sola transacción: reporte con su número '
   'de expediente, evidencias, eventos de custodia (reporte_creado, expediente_asignado, '
-  'evidencia_recibida, analisis_encolado) y la corrida v1 pendiente. p_origen_captura, '
-  'p_fingerprint_dispositivo, p_reporte_externo_id y p_metadatos_captura '
+  'evidencia_recibida, analisis_encolado) y la corrida v1 pendiente. Antes de insertar valida '
+  'evidencias (evidencias_invalidas, ruta_storage_invalida), ubicación, precisión, hora de '
+  'captura, tap y formatos (22023: ubicacion_invalida, precision_gps_invalida, '
+  'capturado_en_invalido (solo valores imposibles), tap_invalido, descripcion_invalida, cliente_version_invalida, '
+  'fingerprint_invalido, reporte_externo_invalido), duplicados (23505) y que cada original esté '
+  'en Storage con su tamaño (evidencia_no_subida): un rechazo no gasta número de expediente. '
+  'p_origen_captura, p_fingerprint_dispositivo, p_reporte_externo_id y p_metadatos_captura '
   '(metadatos_captura.v1; su vía debe corresponder a p_origen_captura) son las ENTRADAS '
   'declaradas por el cliente que el motor anti-fraude lee. p_excluir_fotos_entrenamiento '
   '(default false) es la elección de la persona al reportar: con true el reporte nace con '
-  'las fotos excluidas del entrenamiento (vía captura), irreversible. Devuelve reporte_id, '
-  'estado, recibido_en y numero_expediente. SECURITY DEFINER: es la única puerta de ingesta '
-  'de una sesión de Auth, que no tiene INSERT sobre reportes, evidencias ni analisis.';
+  'las fotos excluidas del entrenamiento (vía captura), irreversible. Devuelve reporte_id, estado, '
+  'recibido_en y numero_expediente. SECURITY DEFINER: es la única puerta de ingesta de una '
+  'sesión de Auth, que no tiene INSERT sobre reportes, evidencias ni analisis.';
 
 revoke execute on function public.crear_reporte(uuid, jsonb, numeric, timestamptz, jsonb,
   public.tipo_vehiculo, text, uuid, text, text, jsonb, public.origen_captura, text, text,
-  jsonb, boolean) from public, anon, authenticated;
+  jsonb, boolean) from public, anon, authenticated, service_role, qtpillo_api, qtpillo_worker, qtpillo_simulador;
 grant execute on function public.crear_reporte(uuid, jsonb, numeric, timestamptz, jsonb,
   public.tipo_vehiculo, text, uuid, text, text, jsonb, public.origen_captura, text, text,
   jsonb, boolean) to authenticated;
@@ -475,12 +644,20 @@ begin
        where n.nspname = 'public' and p.proname = 'crear_reporte') <> 1 then
     raise exception 'lote_133: crear_reporte debe tener una sola firma';
   end if;
-  foreach v_rol in array array['anon', 'authenticated', 'qtpillo_api', 'qtpillo_worker',
-                               'qtpillo_simulador'] loop
+  -- El endurecimiento del lote 124 sigue en el cuerpo.
+  if not exists (select 1 from pg_catalog.pg_proc p
+                  where p.proname = 'crear_reporte'
+                    and pg_catalog.pg_get_functiondef(p.oid) like '%evidencia_no_subida%'
+                    and pg_catalog.pg_get_functiondef(p.oid) like '%reporte_ya_recibido%'
+                    and pg_catalog.pg_get_functiondef(p.oid) like '%entrenamiento_fotos_excluidas%') then
+    raise exception 'lote_133: crear_reporte perdio el endurecimiento del lote 124 o la exclusion';
+  end if;
+  foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
+                               'qtpillo_worker', 'qtpillo_simulador'] loop
     if has_function_privilege(v_rol,
          'public.crear_reporte(uuid,jsonb,numeric,timestamptz,jsonb,public.tipo_vehiculo,text,uuid,text,text,jsonb,public.origen_captura,text,text,jsonb,boolean)',
          'EXECUTE') <> (v_rol = 'authenticated') then
-      raise exception 'lote_133: EXECUTE de % sobre crear_reporte no es el del lote 96', v_rol;
+      raise exception 'lote_133: EXECUTE de % sobre crear_reporte no es el del lote 124', v_rol;
     end if;
   end loop;
 

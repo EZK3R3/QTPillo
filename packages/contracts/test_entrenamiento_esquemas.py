@@ -66,6 +66,8 @@ def reducido(**cambios):
     caso["nivel"] = "reducido"
     caso["aviso_version"] = "2026-09-v3"
     caso["retroalimentacion"] = [r for r in caso["retroalimentacion"] if r["campo"] != "placa"]
+    for vehiculo in caso["vehiculos"]:
+        vehiculo["marca"] = None
     return {**caso, **cambios}
 
 
@@ -115,6 +117,28 @@ def test_caso_reducido_valido_sin_fotos_ni_placa():
 ])
 def test_caso_reducido_rechaza_fotos_placa_y_placa_corregida(cambios):
     assert rechaza(CASO, reducido(**cambios)), cambios
+
+
+def test_caso_reducido_sin_marca_ni_marca_corregida():
+    caso = reducido()
+    caso["vehiculos"][1]["marca"] = "Renault"
+    assert rechaza(CASO, caso)
+    caso = reducido(retroalimentacion=[{"campo": "marca", "fuente": "vlm", "clave": None, "veredicto": "incorrecto",
+                                        "valor_corregido": {"marca": "Renault"}}])
+    assert rechaza(CASO, caso)
+    assert acepta(CASO, reducido(retroalimentacion=[{"campo": "marca", "fuente": "vlm", "clave": None,
+                                                     "veredicto": "incorrecto", "valor_corregido": None}]))
+
+
+@pytest.mark.parametrize("valor", ["true", 1, None, 0, "false"])
+def test_ingesta_excluir_fotos_estricto_en_el_modelo(valor):
+    sys.path.insert(0, str(RAIZ / "generated/py"))
+    from pydantic import ValidationError
+    modelo = importlib.import_module("qtpillo_contratos.ingesta_reporte_v1").IngestaReporteV1
+    with pytest.raises(ValidationError):
+        modelo.model_validate({**ejemplo(INGESTA), "excluir_fotos_entrenamiento": valor})
+    with pytest.raises(ValidationError):
+        modelo.model_validate_json(json.dumps({**ejemplo(INGESTA), "excluir_fotos_entrenamiento": valor}))
 
 
 @pytest.mark.parametrize("ausente", ["fotos", "placa"])
