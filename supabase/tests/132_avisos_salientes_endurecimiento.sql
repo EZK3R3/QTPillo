@@ -14,6 +14,7 @@
 -- =============================================================================
 begin;
 grant qtpillo_worker, qtpillo_api to postgres;
+grant usage on schema extensions to qtpillo_worker, qtpillo_api;
 select plan(67);
 
 create function pg_temp.puede(p_rol text, p_firma text) returns boolean
