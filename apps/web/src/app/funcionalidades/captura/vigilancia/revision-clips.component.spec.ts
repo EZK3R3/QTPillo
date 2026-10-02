@@ -92,4 +92,14 @@ describe('qx-revision-clips', () => {
     expect(q('sin-clips')!.textContent).toContain('Todavía no capturaste clips');
     expect(fixture.nativeElement.querySelectorAll('video')).toHaveLength(0);
   });
+
+  it('sin clips y sin sesión completa ofrece reiniciar la vigilancia', async () => {
+    await montar([]);
+    const continuar = vi.fn();
+    fixture.componentInstance.continuar.subscribe(continuar);
+    const seguir = q<HTMLButtonElement>('btn-seguir-vigilando');
+    expect(seguir).not.toBeNull();
+    seguir!.click();
+    expect(continuar).toHaveBeenCalled();
+  });
 });

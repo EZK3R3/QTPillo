@@ -99,6 +99,33 @@ describe('SesionVigilanciaService', () => {
     expect(sesion.mensajeLimite()).toContain('3 sesiones');
   });
 
+  it('iniciar y abandonar sin clips no consume sesiones del día', () => {
+    const almacen = almacenFalso();
+    const sesion = crear(almacen);
+    for (let i = 0; i < 3; i += 1) {
+      sesion.iniciar();
+      sesion.finalizar('abandono');
+    }
+    expect(Number(almacen.getItem(claveSesiones()))).toBe(0);
+    // La cuarta apertura sin clips sigue permitida.
+    sesion.iniciar();
+    expect(sesion.estado()).toBe('vigilando');
+  });
+
+  it('la sesión consume cupo recién con su primer clip: la cuarta con capturas bloquea', () => {
+    const almacen = almacenFalso();
+    const sesion = crear(almacen);
+    for (let i = 0; i < 3; i += 1) {
+      sesion.iniciar();
+      sesion.registrarClip();
+      sesion.finalizar('manual');
+    }
+    expect(Number(almacen.getItem(claveSesiones()))).toBe(3);
+    sesion.iniciar();
+    expect(sesion.estado()).toBe('inactiva');
+    expect(sesion.limiteDiario()).toBe(true);
+  });
+
   it('finalizar("manual") cierra la sesión y es idempotente', () => {
     const sesion = crear();
     sesion.iniciar();

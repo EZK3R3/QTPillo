@@ -4,7 +4,6 @@ import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captc
 import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { PUERTO_MEDICION } from '../../compartido/medicion/puerto-medicion';
-import { AyudaInfoComponent } from '../../compartido/ui/ayuda-info.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
@@ -18,7 +17,7 @@ import { construirPayload, type DatosRevision, type DisparoVisor, type FotoCaptu
 import { ReciboReporteComponent } from './recibo-reporte.component';
 import { RevisionReporteComponent } from './revision-reporte.component';
 import { SelectorModoCapturaComponent, type ModoCaptura } from './selector-modo-captura.component';
-import { TEXTO_AYUDA_VIGILANCIA } from './vigilancia/ayuda-vigilancia';
+import { AyudaVigilanciaModalComponent } from './vigilancia/ayuda-vigilancia-modal.component';
 import { ColaClipsService } from './vigilancia/cola-clips.service';
 import type { ContextoEnvioClip } from './vigilancia/envio-clip.component';
 import { VigilanciaComponent } from './vigilancia/vigilancia.component';
@@ -56,7 +55,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
   selector: 'qx-reportar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    AyudaInfoComponent,
+    AyudaVigilanciaModalComponent,
     BotonComponent,
     BotonGaleriaComponent,
     CaptchaComponent,
@@ -117,7 +116,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
           } @else {
             <div class="ayuda-vigilancia">
               <span class="resumen-vigilancia">Vigilancia · 15 min · 3 clips</span>
-              <qx-ayuda-info testid="ayuda-vigilancia" [texto]="textoAyudaVigilancia" />
+              <qx-ayuda-vigilancia-modal testid="ayuda-vigilancia" />
             </div>
             <qx-vigilancia [contexto]="contextoEnvioClips()" />
           }
@@ -199,8 +198,6 @@ export class ReportarComponent {
 
   protected readonly limite = computed(() => this.imagen.limites().max_fotos);
   protected readonly numeroPaso = computed(() => NUMERO_PASO[this.paso()] ?? 1);
-  /** Ayuda informativa del modo Vigilancia (texto fijo es-CO), en ícono para no dejar avisos permanentes. */
-  protected readonly textoAyudaVigilancia = TEXTO_AYUDA_VIGILANCIA;
   /** Galería solo en modo demo, con cupo y sin fotos de la cámara en el reporte (la vía la fija la foto principal). */
   protected readonly galeriaDisponible = computed(() => {
     const fotos = this.fotos();

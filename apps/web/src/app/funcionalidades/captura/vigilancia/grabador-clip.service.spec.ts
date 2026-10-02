@@ -164,8 +164,30 @@ describe('P1 buffer', () => {
     expect(esFalloClip(resultado)).toBe(false);
     if (esFalloClip(resultado)) return;
     expect(resultado.blob.type).toBe(mime);
-    // 6 trozos de pre-roll + 4 de post, 100 bytes cada uno.
-    expect(resultado.blob.size).toBe(10 * 100);
+    // 6 trozos de pre-roll + 4 de post + el init de `pre-0` (ya evictado del anillo), 100 bytes cada uno.
+    expect(resultado.blob.size).toBe(11 * 100);
+  });
+
+  it('preserva el trozo de inicialización del contenedor aunque el anillo lo haya evictado', async () => {
+    vi.useFakeTimers();
+    const { servicio, grabadores } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const grabador = grabadores[0]!;
+    const mime = servicio.mimeElegido()!;
+    // El primer dataavailable trae la cabecera; luego el anillo (7 trozos) lo descarta.
+    grabador.emitir(trozo(mime, 'INIT'));
+    for (let i = 0; i < 7; i += 1) grabador.emitir(trozo(mime, `pre-${i}`));
+    const promesa = servicio.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    grabador.emitir(trozo(mime, 'post-0'));
+    vi.advanceTimersByTime(20_500);
+    const resultado = await promesa;
+    vi.useRealTimers();
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    const texto = await resultado.blob.text();
+    expect(texto.startsWith('INIT')).toBe(true);
+    // El init no cuenta para la duración: 6 de pre-roll + 1 posterior.
+    expect(resultado.duracionS).toBeCloseTo(3.5, 1);
   });
 
   it('elige el siguiente MIME de la lista cuando el preferido no está soportado', () => {

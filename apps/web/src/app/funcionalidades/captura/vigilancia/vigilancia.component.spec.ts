@@ -221,4 +221,14 @@ describe('qx-vigilancia', () => {
     await tocar();
     expect(d.grabador.dispararClip).not.toHaveBeenCalled();
   });
+
+  it('el aviso de tope diario aparece una sola vez en pantalla', async () => {
+    const d = await montar();
+    d.sesion.limiteDiario.set(true);
+    await iniciarSesion();
+    const texto = fixture.nativeElement.textContent as string;
+    const ocurrencias = texto.split('Ya hiciste 3 sesiones hoy').length - 1;
+    expect(ocurrencias).toBe(1);
+    expect(q('instruccion-vigilancia')!.textContent).not.toContain('Ya hiciste 3 sesiones hoy');
+  });
 });

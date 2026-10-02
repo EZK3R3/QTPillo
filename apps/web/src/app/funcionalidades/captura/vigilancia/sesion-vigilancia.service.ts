@@ -73,6 +73,8 @@ export class SesionVigilanciaService {
   private finEn = 0;
   private reloj: ReturnType<typeof setInterval> | null = null;
   private wakeLock: SenalDespierta | null = null;
+  /** La sesión consume cupo diario recién con su primer clip: abrirla y abandonarla no gasta intentos. */
+  private sesionRegistrada = false;
 
   private readonly alCambiarVisibilidad = (): void => {
     if (document.visibilityState === 'hidden') this.pausar('background');
@@ -94,8 +96,8 @@ export class SesionVigilanciaService {
       return;
     }
     this._limiteDiario.set(false);
-    registrarSesion(this.almacen);
     this._clipsSesion.set(0);
+    this.sesionRegistrada = false;
     this._motivoFin.set(null);
     this._aviso.set(null);
     this._restanteMs.set(DURACION_SESION_MS);
@@ -138,9 +140,13 @@ export class SesionVigilanciaService {
     this._estado.set('finalizada');
   }
 
-  /** Suma una captura a la sesión; a la tercera, la termina. */
+  /** Suma una captura a la sesión; a la tercera, la termina. Registra la sesión al primer clip. */
   registrarClip(): void {
     if (this._estado() !== 'vigilando' && this._estado() !== 'pausada') return;
+    if (!this.sesionRegistrada) {
+      registrarSesion(this.almacen);
+      this.sesionRegistrada = true;
+    }
     const total = this._clipsSesion() + 1;
     this._clipsSesion.set(total);
     registrarClips(1, this.almacen);

@@ -56,7 +56,7 @@ import type { ClipLocal } from './grabador-clip.service';
           }
         </ul>
       }
-      @if (!sesionCompleta() && clips().length > 0) {
+      @if (!sesionCompleta()) {
         <button type="button" class="seguir" data-testid="btn-seguir-vigilando" (click)="continuar.emit()">Seguir vigilando</button>
       }
       <p class="privacidad" data-testid="privacidad-clips">

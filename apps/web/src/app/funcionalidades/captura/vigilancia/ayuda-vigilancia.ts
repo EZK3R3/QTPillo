@@ -1,7 +1,7 @@
 /**
  * Texto de ayuda informativa de la Vigilancia (CA-vigilancia-captura-directa), en es-CO y voz ciudadana.
- * Se muestra en un `qx-ayuda-info` (ícono + tooltip accesible), nunca como aviso permanente en pantalla.
- * Compartido por `/reportar` (modo Vigilancia) y por `qx-vigilancia`.
+ * Se muestra en el modal `qx-ayuda-vigilancia-modal` (ícono + diálogo accesible de 6 pasos), nunca como
+ * aviso permanente en pantalla. Compartido por `/reportar` (modo Vigilancia) y por `qx-vigilancia`.
  */
 export const TEXTO_AYUDA_VIGILANCIA =
   '1. La cámara solo trabaja con la app abierta en primer plano. ' +

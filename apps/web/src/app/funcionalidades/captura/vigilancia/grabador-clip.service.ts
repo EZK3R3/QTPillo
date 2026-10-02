@@ -82,7 +82,7 @@ export function esReproducible(blob: Blob): Promise<boolean> {
       if (url) URL.revokeObjectURL(url);
       resolve(valor);
     };
-    const temporizador = setTimeout(() => terminar(false), 2000);
+    const temporizador = setTimeout(() => terminar(false), 4000);
     video.addEventListener('loadedmetadata', () => terminar(video.duration > 0 && video.videoWidth > 0));
     video.addEventListener('error', () => terminar(false));
     try {
@@ -131,6 +131,12 @@ export class GrabadorClipService {
   private mime: string | null = null;
   private anillo: Blob[] = [];
   private post: Blob[] | null = null;
+  /**
+   * Primer trozo del anillo: con `MediaRecorder` + `timeslice` solo el primer `dataavailable` trae el
+   * segmento de inicialización del contenedor (cabecera WebM/MP4). Se conserva aparte porque el anillo
+   * lo evicta a los ~3.5 s y sin él el Blob arranca a mitad de stream y no se puede reproducir.
+   */
+  private inicial: Blob | null = null;
   /** El ciudadano pidió cortar antes de tiempo (o la sesión terminó): `esperarFin` cierra en el próximo chequeo. */
   private corteSolicitado = false;
 
@@ -153,6 +159,7 @@ export class GrabadorClipService {
     }
     this.mime = mime;
     this.anillo = [];
+    this.inicial = null;
     this.corteSolicitado = false;
     try {
       const grabador = this.crear(stream, { mimeType: mime });
@@ -188,9 +195,11 @@ export class GrabadorClipService {
     this.post = null;
     const chunksPre = Math.max(0, Math.round((opciones.preS ?? 3) / (TROZO_MS / 1000)));
     const preRoll = pre.slice(-chunksPre);
-    const partes = [...preRoll, ...post];
+    const contenido = [...preRoll, ...post];
+    // El init (primer trozo) se antepone si el anillo ya lo evictó: sin él el contenedor no arranca.
+    const partes = this.inicial && preRoll[0] !== this.inicial ? [this.inicial, ...contenido] : contenido;
     const mime = this.mime;
-    if (!partes.length) return { codigo: 'no_reproducible', mensaje: MENSAJE_NO_REPRODUCIBLE };
+    if (!contenido.length) return { codigo: 'no_reproducible', mensaje: MENSAJE_NO_REPRODUCIBLE };
     const blob = new Blob(partes, { type: mime });
     const reproducible = await this.medir(blob);
     if (!reproducible) return { codigo: 'no_reproducible', mensaje: MENSAJE_NO_REPRODUCIBLE };
@@ -199,7 +208,7 @@ export class GrabadorClipService {
       blob,
       url: URL.createObjectURL(blob),
       mime,
-      duracionS: partes.length * (TROZO_MS / 1000),
+      duracionS: contenido.length * (TROZO_MS / 1000),
       preRollS: preRoll.length * (TROZO_MS / 1000),
       creadoEn: new Date().toISOString(),
     };
@@ -210,7 +219,15 @@ export class GrabadorClipService {
    * sigue su curso (pre-roll + lo posterior). Sin clip en curso no hace nada.
    */
   cortarClip(): void {
-    if (this.grabador) this.corteSolicitado = true;
+    if (this.grabador) {
+      // Vuelca el buffer pendiente (todavía sin `dataavailable`) antes de cerrar, para no perder el último tramo.
+      try {
+        this.grabador.requestData?.();
+      } catch {
+        /* sin datos pendientes que volcar */
+      }
+      this.corteSolicitado = true;
+    }
   }
 
   /** Detiene el grabador del anillo sin tocar el `MediaStream`. */
@@ -219,6 +236,7 @@ export class GrabadorClipService {
     this.grabador = null;
     this.post = null;
     this.anillo = [];
+    this.inicial = null;
     this.corteSolicitado = false;
     try {
       if (grabador && grabador.state !== 'inactive') grabador.stop();
@@ -228,6 +246,7 @@ export class GrabadorClipService {
   }
 
   private recibir(trozo: Blob): void {
+    if (this.inicial === null) this.inicial = trozo;
     this.anillo.push(trozo);
     while (this.anillo.length > CHUNKS_ANILLO) this.anillo.shift();
     if (this.post) this.post.push(trozo);

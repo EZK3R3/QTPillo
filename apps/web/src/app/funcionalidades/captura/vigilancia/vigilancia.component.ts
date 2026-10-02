@@ -15,13 +15,12 @@ import {
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCameraOff, lucideRefreshCw, lucideVideo } from '@ng-icons/lucide';
 
-import { AyudaInfoComponent } from '../../../compartido/ui/ayuda-info.component';
 import { SeleccionVehiculoComponent } from '../../../compartido/ui/seleccion-vehiculo.component';
 import { seguirObjetivo, type Caja, type Deteccion, type ResultadoSeleccion } from '../deteccion/deteccion';
 import { DetectorVehiculosService } from '../deteccion/detector-vehiculos.service';
 import { CamaraService, instruccionesPermisoCamara } from '../servicios/camara.service';
 import type { Tamano } from '../servicios/tap';
-import { TEXTO_AYUDA_VIGILANCIA } from './ayuda-vigilancia';
+import { AyudaVigilanciaModalComponent } from './ayuda-vigilancia-modal.component';
 import type { ContextoEnvioClip } from './envio-clip.component';
 import { MENSAJE_NO_REPRODUCIBLE, MENSAJE_SIN_MIME, esFalloClip, GrabadorClipService, type ClipLocal } from './grabador-clip.service';
 import { MAX_CLIPS_SESION } from './limites-vigilancia';
@@ -38,7 +37,7 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
 @Component({
   selector: 'qx-vigilancia',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AyudaInfoComponent, NgIcon, SeleccionVehiculoComponent, RevisionClipsComponent],
+  imports: [AyudaVigilanciaModalComponent, NgIcon, SeleccionVehiculoComponent, RevisionClipsComponent],
   providers: [CamaraService, DetectorVehiculosService, GrabadorClipService, SesionVigilanciaService],
   viewProviders: [provideIcons({ lucideCameraOff, lucideRefreshCw, lucideVideo })],
   template: `
@@ -83,7 +82,7 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
           }
           <span class="contador" data-testid="contador-clips" aria-live="polite">{{ clips().length }} de {{ limite }}</span>
         </div>
-        <p class="ayuda-fila"><qx-ayuda-info testid="ayuda-vigilancia" [texto]="textoAyuda" /> Ayuda de vigilancia</p>
+        <p class="ayuda-fila"><qx-ayuda-vigilancia-modal testid="ayuda-vigilancia" /> Ayuda de vigilancia</p>
 
         @if (sesion.limiteDiario()) {
           <p class="limite" role="alert" data-testid="limite-diario">{{ sesion.mensajeLimite() }}</p>
@@ -148,7 +147,6 @@ export class VigilanciaComponent {
 
   protected readonly limite = MAX_CLIPS_SESION;
   protected readonly ayudaPermiso = instruccionesPermisoCamara(navigator.userAgent);
-  protected readonly textoAyuda = TEXTO_AYUDA_VIGILANCIA;
   protected readonly seleccion = signal<ResultadoSeleccion | null>(null);
   protected readonly objetivo = signal<Deteccion | null>(null);
   protected readonly fotograma = signal<Tamano>({ ancho: 0, alto: 0 });
@@ -169,7 +167,6 @@ export class VigilanciaComponent {
   });
 
   protected readonly instruccion = computed(() => {
-    if (this.sesion.limiteDiario()) return this.sesion.mensajeLimite();
     const camara = this.camara.estado();
     if (camara === 'inactiva' || camara === 'solicitando') return 'Activando la cámara';
     if (camara !== 'activa') return 'Necesitamos la cámara para capturar el clip';

@@ -7,7 +7,7 @@ import type { Deteccion, EstadoDetector } from '../deteccion/deteccion';
 import { DetectorVehiculosService } from '../deteccion/detector-vehiculos.service';
 import { CamaraService, type EstadoCamara } from '../servicios/camara.service';
 import { CREAR_MEDIARECORDER, GrabadorClipService, MEDIR_REPRODUCIBLE, MENSAJE_NO_REPRODUCIBLE, MIMES_CLIP, SOPORTA_MIME, esFalloClip } from './grabador-clip.service';
-import { MAX_CLIPS_DIA, MAX_SESIONES_DIA, type AlmacenVigilancia, claveSesiones, puedeIniciarSesion, registrarClips } from './limites-vigilancia';
+import { MAX_CLIPS_DIA, MAX_SESIONES_DIA, type AlmacenVigilancia, claveSesiones, leerContadores, puedeIniciarSesion } from './limites-vigilancia';
 import { RevisionClipsComponent } from './revision-clips.component';
 import { ALMACEN_VIGILANCIA_KEY, DURACION_SESION_MS, SesionVigilanciaService, type EstadoVigilancia } from './sesion-vigilancia.service';
 import type { ClipLocal, ResultadoClip } from './grabador-clip.service';
@@ -256,14 +256,27 @@ describe('vigilancia — criterios de aceptación del CA', () => {
     expect(sesion.motivoFin()).toBe('tres_clips');
   });
 
-  it('criterio 6 — 3 sesiones por día bloquean la cuarta y el tope diario es 9 clips', () => {
-    const almacen = almacenFalso();
-    registrarClips(3, almacen);
-    registrarClips(3, almacen);
-    expect(registrarClips(3, almacen)).toBe(MAX_CLIPS_DIA);
+  it('criterio 6 — la sesión cuenta con su primer clip: 3 sesiones con captura bloquean la cuarta y el tope diario es 9 clips', () => {
     expect(MAX_SESIONES_DIA).toBe(3);
-    for (let i = 0; i < MAX_SESIONES_DIA; i += 1) almacen.setItem(claveSesiones(), String(i + 1));
+    expect(MAX_CLIPS_DIA).toBe(9);
+    const almacen = almacenFalso();
+    TestBed.configureTestingModule({ providers: [SesionVigilanciaService, { provide: ALMACEN_VIGILANCIA_KEY, useValue: almacen }] });
+    const sesion = TestBed.inject(SesionVigilanciaService);
+    // Abrir y abandonar sin grabar no consume sesiones: el cupo se gasta al capturar.
+    sesion.iniciar();
+    sesion.finalizar('abandono');
+    expect(puedeIniciarSesion(almacen)).toBe(true);
+    // Cada sesión con un clip suma una sesión del día.
+    for (let i = 0; i < MAX_SESIONES_DIA; i += 1) {
+      sesion.iniciar();
+      sesion.registrarClip();
+      sesion.finalizar('manual');
+    }
     expect(puedeIniciarSesion(almacen)).toBe(false);
+    expect(leerContadores(almacen).clips).toBe(MAX_SESIONES_DIA);
+    sesion.iniciar();
+    expect(sesion.estado()).toBe('inactiva');
+    expect(sesion.limiteDiario()).toBe(true);
   });
 
   it('criterio 7 — los clips se reproducen localmente con blob: sin red', async () => {
@@ -403,15 +416,21 @@ describe('vigilancia — criterios de aceptación del CA', () => {
     expect(q('fallo-clip')?.textContent).toContain('bloqueada');
   });
 
-  it('criterio 19 — la ayuda informativa expone los 6 pasos en un tooltip accesible', async () => {
+  it('criterio 19 — la ayuda informativa abre un modal accesible con los 6 pasos', async () => {
     await montarComponente();
     await fixture.whenStable();
     const ayuda = q('ayuda-vigilancia');
     expect(ayuda).not.toBeNull();
-    const globo = ayuda!.querySelector('[role="tooltip"]');
-    expect(globo?.textContent).toContain('Toca un vehículo para iniciar un clip');
-    expect(globo?.textContent).toContain('Terminar vigilancia termina la sesión');
-    expect(globo?.textContent).toContain('envío es manual');
+    expect(ayuda!.querySelector('[role="dialog"]')).toBeNull();
+    ayuda!.querySelector<HTMLButtonElement>('[data-testid="ayuda-vigilancia-boton"]')!.click();
+    await fixture.whenStable();
+    const dialogo = ayuda!.querySelector('[role="dialog"]');
+    expect(dialogo).not.toBeNull();
+    expect(dialogo!.getAttribute('aria-modal')).toBe('true');
+    expect(dialogo!.querySelectorAll('li')).toHaveLength(6);
+    expect(dialogo!.textContent).toContain('Toca un vehículo para iniciar un clip');
+    expect(dialogo!.textContent).toContain('Terminar vigilancia termina la sesión');
+    expect(dialogo!.textContent).toContain('envío es manual');
   });
 
   it('criterio 20 — la ruta legacy `/reportar/vigilancia` ya no existe', () => {
