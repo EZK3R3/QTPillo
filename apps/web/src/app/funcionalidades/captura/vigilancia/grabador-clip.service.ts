@@ -19,7 +19,7 @@ export interface ClipLocal {
   readonly creadoEn: string;
 }
 
-export type CodigoFalloClip = 'no_reproducible' | 'sin_mime' | 'sin_stream';
+export type CodigoFalloClip = 'sin_trozos' | 'no_reproducible' | 'sin_mime' | 'sin_stream';
 
 /** Fallo al producir un clip: código y mensaje humano (nunca se presenta como éxito). */
 export interface FalloClip {
@@ -38,6 +38,7 @@ export function esFalloClip(resultado: ResultadoClip): resultado is FalloClip {
 export const MIMES_CLIP: readonly string[] = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
 
 export const MENSAJE_NO_REPRODUCIBLE = 'No pudimos completar la captura. Inténtalo de nuevo.';
+export const MENSAJE_SIN_TROZOS = 'La grabación quedó vacía. Inténtalo de nuevo.';
 export const MENSAJE_SIN_MIME = 'Este dispositivo no puede grabar clips. Probá con otro.';
 export const MENSAJE_SIN_STREAM = 'Activá la cámara para grabar clips.';
 
@@ -216,7 +217,7 @@ export class GrabadorClipService {
     // contenido para no duplicarlo cuando el toque llegó antes del primer `dataavailable`.
     const partes = this.inicial && contenido[0] !== this.inicial ? [this.inicial, ...contenido] : contenido;
     const mime = this.mime;
-    if (!contenido.length) return { codigo: 'no_reproducible', mensaje: MENSAJE_NO_REPRODUCIBLE };
+    if (!contenido.length) return { codigo: 'sin_trozos', mensaje: MENSAJE_SIN_TROZOS };
     const blob = new Blob(partes, { type: mime });
     const reproducible = await this.medir(blob);
     if (!reproducible) return { codigo: 'no_reproducible', mensaje: MENSAJE_NO_REPRODUCIBLE };

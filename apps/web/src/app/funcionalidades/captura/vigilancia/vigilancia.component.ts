@@ -23,10 +23,19 @@ import { CamaraService, instruccionesPermisoCamara } from '../servicios/camara.s
 import type { Tamano } from '../servicios/tap';
 import { AyudaVigilanciaModalComponent } from './ayuda-vigilancia-modal.component';
 import type { ContextoEnvioClip } from './envio-clip.component';
-import { MENSAJE_NO_REPRODUCIBLE, MENSAJE_SIN_MIME, esFalloClip, GrabadorClipService, type ClipLocal } from './grabador-clip.service';
+import { MENSAJE_SIN_MIME, esFalloClip, GrabadorClipService, type ClipLocal, type CodigoFalloClip } from './grabador-clip.service';
 import { MAX_CLIPS_SESION } from './limites-vigilancia';
 import { RevisionClipsComponent } from './revision-clips.component';
 import { SesionVigilanciaService } from './sesion-vigilancia.service';
+
+/**
+ * Mensajes de fallo de clip: cada camino (trozo vacío, gate, excepción) tiene su propio código observable para la próxima
+ * prueba en dispositivo, con un texto humano coherente.
+ */
+const MENSAJE_FALLO_INESPERADO = 'Ocurrió un error inesperado al armar el clip. Inténtalo de nuevo.';
+/** Aviso al recuperar la cámara tras una interrupción: el pre-roll anterior no se conserva. */
+const MENSAJE_CAMARA_RECONECTADA =
+  'La cámara se interrumpió y volvimos a conectarla. No se conserva lo grabado durante la interrupción.';
 
 /**
  * Vigilancia local (CA-vigilancia-captura-directa): al abrir el modo la cámara y la detección ya están vivas
@@ -64,7 +73,7 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
               @if (camara.estado() === 'denegada') {
                 <p>{{ ayudaPermiso }}</p>
               }
-              <button type="button" class="reintentar" (click)="encender()">
+              <button type="button" class="reintentar" data-testid="btn-reintentar-camara" (click)="encender()">
                 <ng-icon name="lucideRefreshCw" size="20" strokeWidth="1.5" aria-hidden="true" />Intentar de nuevo
               </button>
             </div>
@@ -93,7 +102,7 @@ import { SesionVigilanciaService } from './sesion-vigilancia.service';
           <p class="aviso-pausa" role="alert" data-testid="aviso-pausa">{{ avisoSesion }}</p>
         }
         @if (fallo()) {
-          <p class="fallo" role="alert" data-testid="fallo-clip">{{ fallo() }}</p>
+          <p class="fallo" role="alert" data-testid="fallo-clip" [attr.data-causa]="falloCodigo()">{{ fallo() }}</p>
         }
 
         @if (clipActivo()) {
@@ -156,8 +165,15 @@ export class VigilanciaComponent {
   /** Hay un clip grabándose: se ignora cualquier toque nuevo hasta que cierre. */
   protected readonly clipActivo = signal(false);
   protected readonly fallo = signal('');
+  /**
+   * Causa del último fallo de clip, observable para diagnóstico: `sin_trozos`, `no_reproducible`, `sin_mime`,
+   * `sin_stream` o `inesperado` (excepción no clasificada). El ciudadano solo ve el mensaje humano; esto separa los caminos.
+   */
+  readonly falloCodigo = signal<CodigoFalloClip | 'inesperado' | null>(null);
   /** «Terminar vigilancia» descarta el clip en curso (no suma parcial) antes de cerrar la sesión. */
   private readonly abandonando = signal(false);
+  /** Evita reintentos en bucle si reencender la cámara vuelve a fallar: se rearma cuando la cámara queda `'activa'`. */
+  private reintentoAtendido = false;
 
   /** En segundo plano se pausa el `MediaRecorder` (no se graba oculto); al volver se reanuda. */
   private readonly alCambiarVisibilidad = (): void => {
@@ -191,6 +207,8 @@ export class VigilanciaComponent {
         return 'La cámara está bloqueada para esta página';
       case 'ocupada':
         return 'Otra aplicación está usando la cámara. Ciérrala e inténtalo de nuevo';
+      case 'interrumpida':
+        return 'La cámara se interrumpió. Reintentá.';
       default:
         return 'No encontramos una cámara disponible en este dispositivo';
     }
@@ -206,21 +224,32 @@ export class VigilanciaComponent {
       const video = this.video();
       const camara = this.camara.estado();
       const sesion = this.sesion.estado();
+      if (camara === 'activa') this.reintentoAtendido = false;
       if (camara === 'activa' && sesion !== 'finalizada' && video) {
         void this.detector.iniciar(video.nativeElement);
       } else {
         this.detector.pausar();
       }
-      // Una sesión de vigilancia exige cámara encendida (se reenciende si quedó inactiva) y el anillo de pre-roll vivo.
+      // Una sesión de vigilancia exige cámara encendida y el anillo de pre-roll vivo.
       if (sesion === 'vigilando') {
-        if (camara === 'inactiva') {
-          void this.encender();
-        } else if (camara === 'activa' && video && !this.grabador.activo()) {
+        if (camara === 'activa' && video && !this.grabador.activo()) {
           const stream = video.nativeElement.srcObject as MediaStream | null;
           if (stream && !this.grabador.iniciarAnillo(stream)) {
             this.fallo.set(MENSAJE_SIN_MIME);
+            this.falloCodigo.set('sin_mime');
             this.sesion.finalizar('abandono');
           }
+        } else if (camara === 'inactiva') {
+          // La cámara quedó apagada con la sesión viva (o se retoma tras la revisión): se descarta el clip en curso y se enciende de nuevo.
+          untracked(() => this.reiniciarCamaraVigilancia());
+        } else if (camara === 'interrumpida' && !this.reintentoAtendido) {
+          // La cámara se interrumpió con la sesión viva: se descarta el clip en curso (no suma cupo) y se reintenta una vez.
+          untracked(() => {
+            this.reintentoAtendido = true;
+            this.fallo.set(MENSAJE_CAMARA_RECONECTADA);
+            this.falloCodigo.set(null);
+            this.reiniciarCamaraVigilancia();
+          });
         }
       }
     });
@@ -268,6 +297,14 @@ export class VigilanciaComponent {
     await this.camara.iniciar(video);
   }
 
+  /** Recupera la cámara durante la vigilancia: descarta el clip en curso (no suma) y vuelve a encenderla. */
+  private reiniciarCamaraVigilancia(): void {
+    this.grabador.detenerAnillo();
+    if (this.clipActivo()) this.abandonando.set(true);
+    this.clipActivo.set(false);
+    void this.encender();
+  }
+
   /** true cuando el estado de la cámara no permite abrir una sesión (permiso denegado, ocupada o sin dispositivo). */
   private camaraBloqueada(): boolean {
     const estado = this.camara.estado();
@@ -310,12 +347,14 @@ export class VigilanciaComponent {
     );
     this.clipActivo.set(true);
     this.fallo.set('');
+    this.falloCodigo.set(null);
     try {
       const resultado = await this.grabador.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => this.objetivoVisible() });
       // La sesión se cerró (Terminar vigilancia): el clip en curso se descarta y no se suma a la lista.
       if (this.abandonando()) return;
       if (esFalloClip(resultado)) {
         this.fallo.set(resultado.mensaje);
+        this.falloCodigo.set(resultado.codigo);
         return;
       }
       this.clips.update((clips) => [...clips, resultado]);
@@ -324,10 +363,16 @@ export class VigilanciaComponent {
       this.seleccion.set(null);
       this.clipListo.emit(resultado);
       if (this.clips().length >= MAX_CLIPS_SESION) this.sesionCompleta.emit();
-    } catch {
-      this.fallo.set(MENSAJE_NO_REPRODUCIBLE);
+    } catch (error) {
+      if (this.abandonando()) return;
+      // Una excepción no es el gate ni un trozo vacío: se distingue (código `inesperado`) y se registra la causa.
+      console.error('Vigilancia: fallo inesperado al armar el clip', error);
+      this.falloCodigo.set('inesperado');
+      this.fallo.set(MENSAJE_FALLO_INESPERADO);
     } finally {
       this.clipActivo.set(false);
+      // El clip descartado (terminar o interrupción) ya resolvió: se rearma para no descartar los siguientes de la sesión.
+      this.abandonando.set(false);
     }
   }
 

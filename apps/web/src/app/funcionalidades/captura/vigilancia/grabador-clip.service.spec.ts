@@ -8,6 +8,7 @@ import {
   MENSAJE_NO_REPRODUCIBLE,
   MENSAJE_SIN_MIME,
   MENSAJE_SIN_STREAM,
+  MENSAJE_SIN_TROZOS,
   MIMES_CLIP,
   PASADAS_SIN_VISION,
   SOPORTA_MIME,
@@ -299,6 +300,19 @@ describe('GrabadorClipService', () => {
     if (!esFalloClip(resultado)) return;
     expect(resultado.codigo).toBe('sin_stream');
     expect(resultado.mensaje).toBe(MENSAJE_SIN_STREAM);
+  });
+
+  it('sin trozos en el anillo devuelve un fallo «sin_trozos» distinto del gate', async () => {
+    const { servicio } = montar();
+    servicio.iniciarAnillo(streamFalso());
+    const promesa = servicio.dispararClip({ maxPostS: 20, seguirVisible: () => true });
+    vi.advanceTimersByTime(20_500);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(true);
+    if (!esFalloClip(resultado)) return;
+    expect(resultado.codigo).toBe('sin_trozos');
+    expect(resultado.mensaje).toBe(MENSAJE_SIN_TROZOS);
+    expect(resultado.mensaje).not.toBe(MENSAJE_NO_REPRODUCIBLE);
   });
 
   it('detenerAnillo apaga el MediaRecorder sin tocar el stream', () => {

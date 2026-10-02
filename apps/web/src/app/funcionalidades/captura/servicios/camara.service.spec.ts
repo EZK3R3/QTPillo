@@ -27,6 +27,34 @@ function visor(): HTMLVideoElement {
   return video;
 }
 
+type EventoPista = 'mute' | 'unmute' | 'ended';
+
+/** Pista de video doble: `stop` observable y listeners de `mute`/`unmute`/`ended` disparables a mano. */
+function pistaFalsa() {
+  const oyentes: Record<EventoPista, Set<() => void>> = { mute: new Set(), unmute: new Set(), ended: new Set() };
+  const pista = {
+    readyState: 'live' as MediaStreamTrackState,
+    stop: vi.fn(() => {
+      pista.readyState = 'ended';
+    }),
+    addEventListener: vi.fn((tipo: EventoPista, oyente: () => void) => oyentes[tipo].add(oyente)),
+    removeEventListener: vi.fn((tipo: EventoPista, oyente: () => void) => oyentes[tipo].delete(oyente)),
+    emitir(tipo: EventoPista): void {
+      for (const oyente of [...oyentes[tipo]]) oyente();
+    },
+    listenerCount(tipo: EventoPista): number {
+      return oyentes[tipo].size;
+    },
+  };
+  return pista;
+}
+
+function flujoConPista() {
+  const pista = pistaFalsa();
+  const flujo = { getTracks: () => [pista], getVideoTracks: () => [pista] } as unknown as MediaStream;
+  return { pista, flujo };
+}
+
 function crear(): CamaraService {
   TestBed.configureTestingModule({ providers: [CamaraService] });
   return TestBed.inject(CamaraService);
@@ -130,5 +158,78 @@ describe('CamaraService', () => {
       expect(mensaje).not.toMatch(/galería|archivo/i);
     }
     expect(instruccionesPermisoCamara(agentes.iphone)).toContain('Ajustes');
+  });
+
+  it('si `play()` rechaza no queda «activa» y suelta las pistas', async () => {
+    const { pista, flujo } = flujoConPista();
+    instalarCamara(async () => flujo);
+    const camara = crear();
+    const video = visor();
+    Object.defineProperty(video, 'play', {
+      configurable: true,
+      value: vi.fn(() => Promise.reject(new Error('play interrumpido'))),
+    });
+
+    await camara.iniciar(video);
+
+    expect(camara.estado()).toBe('interrumpida');
+    expect(pista.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('la pista silenciada marca interrupción y `unmute` la recupera', async () => {
+    const { pista, flujo } = flujoConPista();
+    instalarCamara(async () => flujo);
+    const camara = crear();
+    await camara.iniciar(visor());
+    expect(camara.estado()).toBe('activa');
+
+    pista.emitir('mute');
+    expect(camara.estado()).toBe('interrumpida');
+    pista.emitir('unmute');
+    expect(camara.estado()).toBe('activa');
+  });
+
+  it('`ended` de la pista deja un estado recuperable, no «activa»', async () => {
+    const { pista, flujo } = flujoConPista();
+    instalarCamara(async () => flujo);
+    const camara = crear();
+    await camara.iniciar(visor());
+
+    pista.emitir('ended');
+
+    expect(camara.estado()).toBe('interrumpida');
+  });
+
+  it('detener quita los listeners de la pista y un `mute` tardío no revive la cámara', async () => {
+    const { pista, flujo } = flujoConPista();
+    instalarCamara(async () => flujo);
+    const camara = crear();
+    await camara.iniciar(visor());
+    expect(pista.listenerCount('mute')).toBe(1);
+    expect(pista.listenerCount('unmute')).toBe(1);
+    expect(pista.listenerCount('ended')).toBe(1);
+
+    camara.detener();
+
+    expect(pista.listenerCount('mute')).toBe(0);
+    expect(pista.listenerCount('unmute')).toBe(0);
+    expect(pista.listenerCount('ended')).toBe(0);
+    expect(camara.estado()).toBe('inactiva');
+    pista.emitir('mute');
+    expect(camara.estado()).toBe('inactiva');
+  });
+
+  it('una nueva `iniciar()` limpia los listeners de la pista anterior', async () => {
+    const primero = flujoConPista();
+    instalarCamara(async () => primero.flujo);
+    const camara = crear();
+    await camara.iniciar(visor());
+
+    const segundo = flujoConPista();
+    instalarCamara(async () => segundo.flujo);
+    await camara.iniciar(visor());
+
+    expect(primero.pista.listenerCount('mute')).toBe(0);
+    expect(segundo.pista.listenerCount('mute')).toBe(1);
   });
 });
