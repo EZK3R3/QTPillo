@@ -1,10 +1,14 @@
 """CA-ingesta-clip-video — `POST /v1/reportes/{id}/clip` y `POST /v1/reportes` con clip.
 
 Cubre: 201/200/400/403/409/413/415/422/502 del recibo de clip, la ingesta write-first con
-cabecera `Qtpillo-Recibo-Clip` y la idempotencia verificada por material (200 con ya_recibido).
+cabecera `Qtpillo-Recibo-Clip`, la idempotencia verificada por material (200 con ya_recibido)
+y la cuota de originales compartida con las fotos (429 `limite_originales` por sesión y por IP
+en la ruta real, sin registrar la carga rechazada).
 """
 
 from __future__ import annotations
+
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
@@ -13,9 +17,22 @@ import dobles_dominio as d
 from qtpillo_contratos import ReciboClipOriginalV1, ReporteCreadoV1
 from qtpillo_dominio.casos_uso.ingesta_clip import TAMANO_MAXIMO_CLIP
 from qtpillo_dominio.errores import ErrorDominio
+from qtpillo_api.composicion import crear_app
+from qtpillo_api.configuracion import Configuracion
 
 RUTA_CLIP = f"/v1/reportes/{d.REPORTE_ID}/clip"
 RUTA_INGESTA = "/v1/reportes"
+
+
+def config_con(**variables: str) -> Configuracion:
+    return Configuracion.desde_entorno({**da.ENTORNO_PRUEBA, **variables})
+
+
+def componer(config: Configuracion, mundo, verificador_jwt) -> TestClient:  # noqa: ANN001
+    app = crear_app(config, mundo.adaptadores(), verificador_jwt=verificador_jwt,
+                    conocimiento_asistente=da.CONOCIMIENTO_MINIMO)
+    return TestClient(app, raise_server_exceptions=False)
+
 
 
 def subir_clip(  # noqa: ANN001
@@ -135,6 +152,44 @@ def test_clip_502_cuando_storage_o_la_constancia_fallan(cliente: TestClient, mun
 def test_clip_401_sin_jwt(cliente: TestClient) -> None:
     respuesta = cliente.post(RUTA_CLIP, files={"archivo": ("clip.mp4", d.MP4, "video/mp4")}, data={"duracion_s": "5"})
     assert respuesta.status_code == 401 and respuesta.json()["code"] == "token_invalido"
+
+
+# ------------------------------------------------- cuota de originales compartida (misma que fotos)
+
+
+def test_clip_429_por_sesion_sin_tocar_storage(mundo, verificador_jwt) -> None:  # noqa: ANN001
+    config = config_con(QTPILLO_API_ORIGINALES_POR_HORA="2")
+    with componer(config, mundo, verificador_jwt) as cliente:
+        assert [subir_clip(cliente).status_code for _ in range(2)] == [201, 201]
+        tercera = subir_clip(cliente)
+    assert tercera.status_code == 429
+    assert tercera.json()["code"] == "limite_originales"
+    assert 3000 <= int(tercera.headers["retry-after"]) <= 3600
+    assert len(mundo.almacen.llamadas) == 2
+
+
+def test_clip_429_por_direccion_aunque_cambie_la_sesion(mundo, verificador_jwt) -> None:  # noqa: ANN001
+    config = config_con(QTPILLO_API_ORIGINALES_POR_HORA_IP="3")
+    xff = {"X-Forwarded-For": "198.51.100.20"}
+    with componer(config, mundo, verificador_jwt) as cliente:
+        for uid in (d.UID, d.OTRO_UID, UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")):
+            assert subir_clip(cliente, cabeceras={**da.bearer(da.token(uid)), **xff}).status_code in {200, 201}
+        cuarta = subir_clip(cliente, cabeceras={**da.bearer(da.token(d.OTRO_UID)), **xff})
+        assert cuarta.status_code == 429 and cuarta.json()["code"] == "limite_originales"
+        # Cambiar la IP esquiva el límite por dirección (la sesión ya estaba saturada).
+        otra = subir_clip(cliente, cabeceras={**da.bearer(da.token(d.OTRO_UID)), "X-Forwarded-For": "198.51.100.21"})
+        assert otra.status_code in {200, 201}
+
+
+def test_clip_429_no_registra_carga_exitosa(mundo, verificador_jwt) -> None:  # noqa: ANN001
+    config = config_con(QTPILLO_API_ORIGINALES_POR_HORA="1")
+    with componer(config, mundo, verificador_jwt) as cliente:
+        assert subir_clip(cliente).status_code == 201
+        rechazado = subir_clip(cliente)
+    assert rechazado.status_code == 429 and rechazado.json()["code"] == "limite_originales"
+    # El rechazado no tocó Storage ni dejó constancia: solo cuenta la carga permitida.
+    assert len(mundo.almacen.llamadas) == 1
+    assert mundo.servicio.llamadas == ["registrar_constancia_clip"]
 
 
 # --------------------------------------------------------------------- POST /v1/reportes con clip

@@ -4798,6 +4798,14 @@ paths:
           description: No cumple el contrato (contrato_invalido | recibo_original_invalido | recibo_clip_invalido
             | clip_original_invalido | clip_duracion_invalida | evidencias_invalidas | ruta_storage_invalida | metadatos_incoherentes
             | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | decision_solicitud_invalida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Limite alcanzado: reportes del autor o del dispositivo (limite_ingesta), originales por
+            sesion o por direccion (limite_originales) o verificaciones por direccion (limite_verificacion); cabecera
+            Retry-After en segundos.'
         '502':
           content:
             application/problem+json:

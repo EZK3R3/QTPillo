@@ -1,11 +1,11 @@
 """Reportes: original con recibo (ruta 2), ingesta write-first (ruta 3) y decisión humana (ruta 5).
 
-La ruta de originales es `async` para leer el multipart sin bloquear; todo lo demás (Storage con httpx síncrono y la
-constancia en la base) corre en el threadpool con `run_in_threadpool`, porque una llamada síncrona dentro del event
-loop retiene todas las rutas del proceso, también `GET /v1/salud`. Antes de leer el archivo cuenta la subida en
-`LimitadorOriginales` por `sub` del JWT (también anónimo) y por dirección (429 `limite_originales`): la cuota de
-`crear_reporte()` llega después y no protege Storage. Las demás rutas son `def` y FastAPI ya las corre en el
-threadpool.
+Las rutas de originales (`…/originales` y `…/clip`) son `async` para leer el multipart sin bloquear; todo lo demás
+(Storage con httpx síncrono y la constancia en la base) corre en el threadpool con `run_in_threadpool`, porque una
+llamada síncrona dentro del event loop retiene todas las rutas del proceso, también `GET /v1/salud`. Antes de leer el
+archivo, ambas cuentan la subida en los mismos `LimitadorOriginales` por `sub` del JWT (también anónimo) y por
+dirección (429 `limite_originales`): la cuota de `crear_reporte()` llega después y no protege Storage. Las demás rutas
+son `def` y FastAPI ya las corre en el threadpool.
 
 Tras una decisión humana final notificable y FUERA de la transacción de decisión, dispara el aviso saliente
 (CA-webhook-saliente-ssdd): crea el aviso una sola vez por `(reporte_id, evento_id)` e intenta la primera entrega.
@@ -231,11 +231,12 @@ async def recibir_original_http(
     operation_id="recibirClip",
     responses={
         200: {"model": ReciboClipOriginalV1, "description": "Mismo contenido ya subido por la API: recibo nuevo."},
-        **respuestas_problema(400, 401, 403, 409, 413, 415, 422, 502),
+        **respuestas_problema(400, 401, 403, 409, 413, 415, 422, 429, 502),
     },
 )
 async def recibir_clip_http(
     reporte_id: UUID,
+    request: Request,
     usuario: UsuarioActual,
     adaptadores: AdaptadoresApp,
     servicio: ServicioPeticion,
@@ -243,11 +244,16 @@ async def recibir_clip_http(
     duracion_s: Annotated[float, Form(description="Duracion del clip en segundos, entre 1 y 23.")],
     nombre: Annotated[str | None, Form(description="<uuid>.<mp4|webm>; si falta, la API genera uno.")] = None,
 ) -> JSONResponse:
+    estado = request.app.state
+    admitir_todas(
+        ((estado.limitador_originales, f"sub:{usuario.uid}"), (estado.limitador_originales_ip, f"ip:{ip_de(request)}"))
+    )
     # Segunda barrera: el tope de `seguridad/cuerpo.py` ya rechazó por Content-Length o cortó el stream antes de llegar aquí.
     contenido = await archivo.read(TAMANO_MAXIMO_CLIP + 1)
     await archivo.close()
     try:
-        recibo, creado = recibir_clip_original(
+        recibo, creado = await run_in_threadpool(
+            recibir_clip_original,
             usuario,
             reporte_id,
             contenido,
