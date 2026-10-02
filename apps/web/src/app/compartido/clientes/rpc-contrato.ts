@@ -49,8 +49,8 @@ type OrigenDato = Database['public']['Enums']['origen_dato'];
 type Argumentos = Readonly<Record<string, unknown>>;
 
 /**
- * Funciones del contrato que `database.types.ts` ya publica. Se deriva de los tipos: cuando la base publique otra (por
- * ejemplo `metricas_concordancia_evaluador`), `LLAMADAS` deja de compilar hasta cablearla; mientras tanto responde
+ * Funciones del contrato que `database.types.ts` ya publica. Se deriva de los tipos: cuando la base publique otra del
+ * contrato, `LLAMADAS` deja de compilar hasta cablearla; una que los tipos todavía no publican responde
  * `FuncionNoDisponible` sin salir a la red.
  */
 export type FuncionPublicada = Extract<FuncionContrato, keyof Funciones>;
@@ -107,6 +107,13 @@ const LLAMADAS: Readonly<Record<FuncionPublicada, Llamada>> = {
   retroalimentaciones_reporte: (c, l) => c.rpc('retroalimentaciones_reporte', { p_reporte_id: l.texto('p_reporte_id') }),
   metricas_retroalimentacion: (c, l) =>
     c.rpc('metricas_retroalimentacion', {
+      p_origen: l.origen('p_origen'),
+      p_desde: l.texto('p_desde'),
+      p_hasta: l.texto('p_hasta'),
+      ...(l.presente('p_ciudad_id') && { p_ciudad_id: l.texto('p_ciudad_id') }),
+    }),
+  metricas_concordancia_evaluador: (c, l) =>
+    c.rpc('metricas_concordancia_evaluador', {
       p_origen: l.origen('p_origen'),
       p_desde: l.texto('p_desde'),
       p_hasta: l.texto('p_hasta'),

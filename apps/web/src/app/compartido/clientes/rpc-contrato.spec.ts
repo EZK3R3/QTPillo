@@ -75,13 +75,19 @@ describe('transporteRpc', () => {
     expect(rpc.mock.calls[2]).toEqual(['casos_parecidos', { p_reporte_id: REPORTE }]);
   });
 
-  it('la concordancia (aún sin tipos de la base) responde FuncionNoDisponible sin salir a la red', async () => {
+  it('la concordancia del evaluador pasa la misma firma que las métricas de retroalimentación', async () => {
     const { rpc, cliente } = clienteFalso();
-    const error = await transporteRpc(() => cliente)
-      .llamar('metricas_concordancia_evaluador', { p_origen: 'real', p_desde: '2026-09-01', p_hasta: '2026-09-30', p_ciudad_id: null })
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(FuncionNoDisponible);
-    expect(rpc).not.toHaveBeenCalled();
+    const t = transporteRpc(() => cliente);
+    const base = { p_origen: 'real', p_desde: '2026-09-01', p_hasta: '2026-09-30' };
+    await t.llamar('metricas_concordancia_evaluador', { ...base, p_ciudad_id: null });
+    await t.llamar('metricas_concordancia_evaluador', { ...base, p_ciudad_id: '05001' });
+    expect(rpc.mock.calls).toEqual([
+      ['metricas_concordancia_evaluador', base],
+      ['metricas_concordancia_evaluador', { ...base, p_ciudad_id: '05001' }],
+    ]);
+    const error = await t.llamar('metricas_concordancia_evaluador', { ...base, p_origen: 'inventado' }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ArgumentoInvalido);
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 
   it('un argumento con otra forma es ArgumentoInvalido (RPC-ARGUMENTOS) y no llama a la base', async () => {
