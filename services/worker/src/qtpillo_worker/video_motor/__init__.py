@@ -13,11 +13,19 @@ from .analizar_clip import (
     ResultadoAnalisisVideo,
     analizar_clip_video,
 )
+from .flujo_normativo_video import (
+    PROMPT_VERSION_EVALUACION_VIDEO,
+    ResultadoNormativoVideo,
+    ejecutar_normativo_video,
+)
 
 __all__ = [
     "DURACION_MAX_MS",
     "DURACION_MIN_MS",
     "MAX_CLIP_BYTES",
+    "PROMPT_VERSION_EVALUACION_VIDEO",
     "ResultadoAnalisisVideo",
+    "ResultadoNormativoVideo",
     "analizar_clip_video",
+    "ejecutar_normativo_video",
 ]

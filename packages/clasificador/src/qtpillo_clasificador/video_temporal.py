@@ -27,13 +27,24 @@ from typing import Any
 from qtpillo_clasificador.contratos import ContratoInvalido, HechosInvalidos, validar_contrato
 from qtpillo_clasificador.validacion import errores_cardinalidad, errores_catalogo, errores_soportes
 
-#: Catálogo de hechos v1 (orden estable).
+#: Catálogo de hechos v1 (orden estable): 5 claves de imagen verbatim + 10 observacionales
+#: temporales que permiten valorar las 10 conductas de video sin que el VLM emita código jurídico.
 CLAVES_CATALOGO: tuple[str, ...] = (
     "conductor.casco",
     "vehiculo.tipo",
     "vehiculo.posicion",
     "calzada.bloqueada",
     "personas.cantidad",
+    "adelantamiento.trayectoria",
+    "sentido.contrario_indicio",
+    "detencion.pasajeros_lugar",
+    "peaton.cruce_relacion",
+    "senal.detencion_secuencia",
+    "ceda_paso.conducta",
+    "espacio.prohibido_trayectoria",
+    "adelantamiento.lugar_restringido",
+    "senal_agente.respuesta",
+    "emergencia.respuesta",
 )
 
 #: Duración mínima y máxima de un clip (coherente con el límite CA-2 de 1–23 s).
@@ -47,6 +58,16 @@ _TIPO_POR_CLAVE: dict[str, str] = {
     "vehiculo.posicion": "texto",
     "calzada.bloqueada": "booleano",
     "personas.cantidad": "numero",
+    "adelantamiento.trayectoria": "texto",
+    "sentido.contrario_indicio": "booleano",
+    "detencion.pasajeros_lugar": "texto",
+    "peaton.cruce_relacion": "texto",
+    "senal.detencion_secuencia": "texto",
+    "ceda_paso.conducta": "texto",
+    "espacio.prohibido_trayectoria": "texto",
+    "adelantamiento.lugar_restringido": "texto",
+    "senal_agente.respuesta": "texto",
+    "emergencia.respuesta": "texto",
 }
 
 #: Valores permitidos por clave cuando el catálogo los restringe (`personas.cantidad` es abierto).
@@ -56,6 +77,22 @@ _VALORES_PERMITIDOS: dict[str, tuple[Any, ...] | None] = {
     "vehiculo.posicion": ("calzada", "anden", "cicloruta", "zona_prohibida", "otro"),
     "calzada.bloqueada": (True, False),
     "personas.cantidad": None,
+    "adelantamiento.trayectoria": ("por_derecha", "entre_vehiculos", "otro"),
+    "sentido.contrario_indicio": (True, False),
+    "detencion.pasajeros_lugar": ("lugar_no_demarcado", "paradero_autorizado", "otro"),
+    "peaton.cruce_relacion": ("en_cruce", "fuera_cruce", "otro"),
+    "senal.detencion_secuencia": ("roja", "amarilla", "pare", "rojo_intermitente"),
+    "ceda_paso.conducta": ("reduce", "detiene", "continua_sin_ceder", "otro"),
+    "espacio.prohibido_trayectoria": (
+        "acera", "plaza", "via_peatonal", "separador", "berma",
+        "canalizacion", "zona_verde", "via_no_motorizados", "otro",
+    ),
+    "adelantamiento.lugar_restringido": (
+        "berma", "tunel", "puente", "curva", "paso_nivel",
+        "cruce_no_regulado", "cima_cuesta", "senal_restriccion", "otro",
+    ),
+    "senal_agente.respuesta": ("atiende", "no_atiende", "otro"),
+    "emergencia.respuesta": ("orilla", "detiene", "continua", "otro"),
 }
 
 #: Espejo de los patrones impropios del adaptador visual: códigos, lenguaje sancionatorio y placas.

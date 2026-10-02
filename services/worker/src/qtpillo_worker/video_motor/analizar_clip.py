@@ -211,6 +211,7 @@ def analizar_clip_video(
     *,
     repositorio_clip: Any,
     vlm_video: Any,
+    evaluador_video: Any = None,
     observador: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> ResultadoAnalisisVideo:
     """Analiza el clip original de `reporte_id` y devuelve un resultado tristate observable."""
@@ -322,7 +323,72 @@ def analizar_clip_video(
         "hechos_temporales": len(temporales),
         "determinados": determinados,
     })
+    if estado == "completado_con_hechos":
+        _disparar_normativo(repositorio_clip, reporte_id, resultado, evaluador_video)
     return _emitir(resultado)
+
+
+def _hechos_temporales_para_persistir(temporales: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
+    """Aplana `tiempo` (instante XOR intervalo) al esquema de `video_hechos`; sin hechos de imagen."""
+    filas: list[dict[str, Any]] = []
+    for hecho in temporales:
+        if not isinstance(hecho, Mapping):
+            continue
+        tiempo = hecho.get("tiempo")
+        if not isinstance(tiempo, Mapping):
+            continue
+        fila: dict[str, Any] = {
+            "clave": hecho.get("clave"),
+            "valor": hecho.get("valor"),
+            "indeterminado": bool(hecho.get("indeterminado")),
+            "confianza": float(hecho.get("confianza") or 0),
+            "fotogramas": hecho.get("fotogramas") or [],
+            "descripcion": hecho.get("descripcion"),
+        }
+        if "instante_ms" in tiempo:
+            fila["instante_ms"] = tiempo.get("instante_ms")
+        else:
+            intervalo = tiempo.get("intervalo") or {}
+            fila["inicio_ms"] = intervalo.get("inicio_ms")
+            fila["fin_ms"] = intervalo.get("fin_ms")
+        filas.append(fila)
+    return filas
+
+
+def _disparar_normativo(
+    repositorio_clip: Any,
+    reporte_id: str,
+    resultado: ResultadoAnalisisVideo,
+    evaluador_video: Any,
+) -> Any:
+    """Persiste hechos temporales y ejecuta el flujo normativo; un fallo NO revierte el clip."""
+    if evaluador_video is None:
+        return None
+    guardar = getattr(repositorio_clip, "guardar_hechos", None)
+    if not callable(guardar):
+        return None
+    hechos = _hechos_temporales_para_persistir(resultado.hechos_temporales)
+    if not hechos:
+        return None
+    analisis = {
+        "traza_id": resultado.traza_id,
+        "backend": resultado.backend,
+        "modelo_id": None,
+        "prompt_version": None,
+    }
+    try:
+        filas = guardar(reporte_id, hechos, analisis=analisis)
+        from .flujo_normativo_video import ejecutar_normativo_video
+
+        return ejecutar_normativo_video(
+            reporte_id, filas, repositorio=repositorio_clip, evaluador=evaluador_video
+        )
+    except Exception as exc:  # noqa: BLE001 - el fallo normativo no enmascara el análisis de hechos
+        _auditar(repositorio_clip, "clip.normativo_fallo", reporte_id, {
+            "etapa": "normativo",
+            "codigo": getattr(exc, "codigo", None) or "video_normativo_no_completado",
+        })
+        return None
 
 
 def _cierre_fallo(
@@ -346,6 +412,24 @@ def _catalogo_vigente() -> list[dict[str, Any]]:
         "vehiculo.posicion": ("texto", ["calzada", "anden", "cicloruta", "zona_prohibida", "otro"], "unico"),
         "calzada.bloqueada": ("booleano", [True, False], "unico"),
         "personas.cantidad": ("numero", None, "multiple"),
+        "adelantamiento.trayectoria": ("texto", ["por_derecha", "entre_vehiculos", "otro"], "unico"),
+        "sentido.contrario_indicio": ("booleano", [True, False], "unico"),
+        "detencion.pasajeros_lugar": ("texto", ["lugar_no_demarcado", "paradero_autorizado", "otro"], "unico"),
+        "peaton.cruce_relacion": ("texto", ["en_cruce", "fuera_cruce", "otro"], "unico"),
+        "senal.detencion_secuencia": ("texto", ["roja", "amarilla", "pare", "rojo_intermitente"], "unico"),
+        "ceda_paso.conducta": ("texto", ["reduce", "detiene", "continua_sin_ceder", "otro"], "unico"),
+        "espacio.prohibido_trayectoria": (
+            "texto",
+            ["acera", "plaza", "via_peatonal", "separador", "berma", "canalizacion", "zona_verde", "via_no_motorizados", "otro"],
+            "unico",
+        ),
+        "adelantamiento.lugar_restringido": (
+            "texto",
+            ["berma", "tunel", "puente", "curva", "paso_nivel", "cruce_no_regulado", "cima_cuesta", "senal_restriccion", "otro"],
+            "unico",
+        ),
+        "senal_agente.respuesta": ("texto", ["atiende", "no_atiende", "otro"], "unico"),
+        "emergencia.respuesta": ("texto", ["orilla", "detiene", "continua", "otro"], "unico"),
     }
     return [
         {

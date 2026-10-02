@@ -36,6 +36,32 @@ def catalogo_v1() -> list[dict[str, Any]]:
     ]
 
 
+def catalogo_video() -> list[dict[str, Any]]:
+    """Catálogo de video v1: 5 claves de imagen + 10 observacionales temporales (orden estable)."""
+    definicion: list[tuple[str, str, list[Any] | None, str]] = [
+        ("conductor.casco", "texto", ["presente", "ausente"], "unico"),
+        ("vehiculo.tipo", "texto", ["motocicleta", "automovil", "camion", "bus", "bicicleta", "otro"], "unico"),
+        ("vehiculo.posicion", "texto", ["calzada", "anden", "cicloruta", "zona_prohibida", "otro"], "unico"),
+        ("calzada.bloqueada", "booleano", None, "unico"),
+        ("personas.cantidad", "numero", None, "multiple"),
+        ("adelantamiento.trayectoria", "texto", ["por_derecha", "entre_vehiculos", "otro"], "unico"),
+        ("sentido.contrario_indicio", "booleano", None, "unico"),
+        ("detencion.pasajeros_lugar", "texto", ["lugar_no_demarcado", "paradero_autorizado", "otro"], "unico"),
+        ("peaton.cruce_relacion", "texto", ["en_cruce", "fuera_cruce", "otro"], "unico"),
+        ("senal.detencion_secuencia", "texto", ["roja", "amarilla", "pare", "rojo_intermitente"], "unico"),
+        ("ceda_paso.conducta", "texto", ["reduce", "detiene", "continua_sin_ceder", "otro"], "unico"),
+        ("espacio.prohibido_trayectoria", "texto", ["acera", "plaza", "via_peatonal", "separador", "berma", "canalizacion", "zona_verde", "via_no_motorizados", "otro"], "unico"),
+        ("adelantamiento.lugar_restringido", "texto", ["berma", "tunel", "puente", "curva", "paso_nivel", "cruce_no_regulado", "cima_cuesta", "senal_restriccion", "otro"], "unico"),
+        ("senal_agente.respuesta", "texto", ["atiende", "no_atiende", "otro"], "unico"),
+        ("emergencia.respuesta", "texto", ["orilla", "detiene", "continua", "otro"], "unico"),
+    ]
+    return [
+        {"clave": clave, "tipo_valor": tipo, "valores_permitidos": valores,
+         "cardinalidad": cardinalidad, "requiere_soporte_visual": True, "version": 1}
+        for clave, tipo, valores, cardinalidad in definicion
+    ]
+
+
 def evidencia(evidencia_id: str = U, orden: int = 1) -> dict[str, Any]:
     return {
         "evidencia_id": evidencia_id,

@@ -4,6 +4,7 @@ import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { esEnlaceSeguro } from '../../../compartido/ui/markdown-seguro.component';
 import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaClasificacion } from '../propuestas.logica';
+import { describirSustento } from './propuestas-video.logica';
 
 /**
  * Una propuesta de clasificación (VLM, motor de reglas o NeuroCNT) dentro de su ficha: la frase llana («Propone esta
@@ -61,6 +62,27 @@ import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaCla
         </ul>
       </details>
     }
+    @if (propuesta().sustentoVideo; as sustento) {
+      <details open>
+        <summary>Sustento temporal ({{ sustento.hechos.length }})</summary>
+        <p class="nota" data-testid="propuesta-revision-humana">Propuesta para revisión humana; no es una sanción.</p>
+        <ul class="sustento">
+          @for (h of sustento.hechos; track $index) {
+            <li>
+              <strong>{{ h.clave }}</strong> — {{ h.descripcion }} ({{ describir(h) }})
+              @if (h.fotogramas.length) {
+                <span class="fotogramas"> · {{ h.fotogramas.length }} fotograma(s), t={{ h.fotogramas[0].tMs }} ms</span>
+              }
+            </li>
+          }
+        </ul>
+        <p class="nota identidad">
+          Clip {{ sustento.identidad.reporteId }}
+          @if (sustento.identidad.modeloId) { · modelo {{ sustento.identidad.modeloId }} }
+          @if (sustento.identidad.backend) { · {{ sustento.identidad.backend }} }
+        </p>
+      </details>
+    }
   `,
   styles: `
     :host { display: block; padding: var(--qx-space-2) var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg); font-size: var(--qx-size-sm); }
@@ -78,6 +100,10 @@ import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaCla
     details { margin-top: var(--qx-space-1); }
     summary { cursor: pointer; font-weight: var(--qx-weight-bold); color: var(--qx-text); }
     .razonamiento { margin: var(--qx-space-1) 0 0; white-space: pre-line; }
+    .sustento { list-style: none; margin: var(--qx-space-1) 0 0; padding: 0; }
+    .sustento li { margin-bottom: 4px; }
+    .fotogramas { color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
+    .identidad { margin-top: var(--qx-space-1); font-size: var(--qx-size-xs); }
     blockquote { margin: 4px 0 var(--qx-space-2); padding-left: var(--qx-space-2); border-left: 2px solid var(--qx-border); color: var(--qx-text-body); font-size: var(--qx-size-xs); }
     @media (max-width: 767.98px) { summary { padding-block: var(--qx-space-3); } }
   `,
@@ -88,6 +114,7 @@ export class PropuestaComponent {
   protected readonly fmt = formatearNumero;
   protected readonly etiquetaFuente = ETIQUETA_FUENTE;
   protected readonly enlaceSeguro = esEnlaceSeguro;
+  protected readonly describir = describirSustento;
   protected readonly frase = computed(() => fraseProppuesta(this.propuesta()));
   protected readonly alerta = computed(() => hayGuardrailActivo(this.propuesta()));
 }

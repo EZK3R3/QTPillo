@@ -2,11 +2,15 @@ import type { Database } from '@contratos/generated/database.types';
 
 export type FuenteClasificacion = Database['public']['Enums']['fuente_clasificacion'];
 
-export const ETIQUETA_FUENTE: Readonly<Record<FuenteClasificacion, string>> = {
+/** Fuente vista en la ficha: el enum de la base más la propuesta de video del motor (no es un enum de `clasificaciones`). */
+export type FuenteVista = FuenteClasificacion | 'motor_video';
+
+export const ETIQUETA_FUENTE: Readonly<Record<FuenteVista, string>> = {
   vlm: 'Análisis de imagen',
   motor_reglas: 'Regla consultada',
   neurocnt: 'Análisis visual adicional',
   humano: 'Validación humana',
+  motor_video: 'Propuesta para revisión humana',
 };
 
 /** Las cuatro alertas de `clasificaciones.guardrails`, en orden fijo. */
@@ -45,10 +49,36 @@ export interface SoporteNormativo {
   readonly fragmento: string;
 }
 
+/** Hecho temporal de video que sustenta una propuesta (nunca PII, nunca sanción). */
+export interface SustentoVideoHecho {
+  readonly clave: string;
+  readonly descripcion: string;
+  readonly indeterminado: boolean;
+  readonly instanteMs: number | null;
+  readonly inicioMs: number | null;
+  readonly finMs: number | null;
+  readonly fotogramas: readonly { readonly evidenciaId: string; readonly tMs: number }[];
+}
+
+/** Identidad del clip y del análisis que produjo la propuesta de video. */
+export interface IdentidadVideo {
+  readonly reporteId: string;
+  readonly analisisId: string | null;
+  readonly trazaId: string | null;
+  readonly backend: string | null;
+  readonly modeloId: string | null;
+}
+
+/** Sustento temporal de una propuesta de video: hechos + instante/intervalo + fotogramas + identidad. */
+export interface SustentoVideo {
+  readonly hechos: readonly SustentoVideoHecho[];
+  readonly identidad: IdentidadVideo;
+}
+
 /** Candidata de clasificación tal como la pinta el backoffice. */
 export interface PropuestaClasificacion {
   readonly id: string;
-  readonly fuente: FuenteClasificacion;
+  readonly fuente: FuenteVista;
   readonly codigo: string | null;
   readonly literal: string | null;
   readonly confianza: number;
@@ -60,6 +90,8 @@ export interface PropuestaClasificacion {
   readonly creadoEn: string;
   /** Ejecución de NeuroCNT que la produjo (solo fuente neurocnt). */
   readonly neurocntEjecucionId?: string | null;
+  /** Sustento temporal de una propuesta de video (solo fuente motor_video). */
+  readonly sustentoVideo?: SustentoVideo | null;
 }
 
 const esObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -98,6 +130,11 @@ export function codigoConLiteral(codigo: string | null, literal: string | null):
 /** Microcopy §13: la propuesta automática sugiere, la persona confirma o corrige. */
 export function fraseProppuesta(p: PropuestaClasificacion): string {
   if (p.fuente === 'humano') return `Clasificación confirmada por validación humana: ${codigoConLiteral(p.codigo, p.literal)}`;
+  if (p.fuente === 'motor_video') {
+    return p.codigo
+      ? `Propuesta para revisión humana: ${codigoConLiteral(p.codigo, p.literal)}. Confirma o corrige; no es una sanción.`
+      : 'Propuesta para revisión humana: sin código sugerido. Clasifica manualmente si corresponde.';
+  }
   if (!p.codigo) return 'Propone no clasificar. Clasifica manualmente si corresponde';
   return 'Propone esta infracción. Confirma o corrige.';
 }
@@ -117,7 +154,7 @@ export function reglaSinCotejar(propuestas: readonly PropuestaClasificacion[]): 
   return proponeC14 && !motores.some((m) => m.motor?.reglaVerificada === true);
 }
 
-const PRIORIDAD_FUENTE: Readonly<Record<FuenteClasificacion, number>> = { neurocnt: 0, vlm: 1, motor_reglas: 2, humano: 3 };
+const PRIORIDAD_FUENTE: Readonly<Record<FuenteVista, number>> = { neurocnt: 0, motor_video: 0, vlm: 1, motor_reglas: 2, humano: 3 };
 
 /**
  * Propuesta para prellenar el formulario de aprobación: automática, con código, esquema válido y sin

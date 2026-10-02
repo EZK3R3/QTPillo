@@ -164,6 +164,11 @@ class NeuroCNTEvaluadorInntiDev:
         observador: Callable[[Mapping[str, Any]], None] | None = None,
         dormir: Callable[[float], None] = time.sleep,
         circuito: Circuito | None = None,
+        prompt_version: str | None = None,
+        revision_modelo: str | None = None,
+        prompt_text: str | None = None,
+        validador_entrada: Callable[[Mapping[str, Any]], Any] | None = None,
+        schema_entrada: str | None = None,
     ) -> None:
         self.configuracion = configuracion
         self._transporte = transporte
@@ -172,11 +177,20 @@ class NeuroCNTEvaluadorInntiDev:
         self._observador = observador
         self._dormir = dormir
         self._circuito = circuito or circuito_del_adaptador(configuracion.base_url, transporte)
+        # El video reutiliza esta frontera con su propio prompt/contrato; los defaults preservan
+        # exactamente el comportamiento de imagen (prompt v2 + solicitud de evaluación v2).
+        self._prompt_version = prompt_version or PROMPT_VERSION_NEUROCNT_EVALUADOR
+        self._revision = revision_modelo or REVISION_NEUROCNT_EVALUADOR
+        self._prompt_text = prompt_text or PROMPT_EVALUACION
+        self._validador_entrada = validador_entrada or validar_solicitud_evaluacion
+        self._schema_entrada = schema_entrada or SCHEMA_ENTRADA_NEUROCNT_EVALUADOR
+        #: Último evento observado; permite al caso de uso leer `traza_id`/`backend` sin acoplar el transporte.
+        self.ultimo_evento: dict[str, Any] | None = None
 
     def __repr__(self) -> str:
         return (
             f"NeuroCNTEvaluadorInntiDev(servicio={SERVICIO_NEUROCNT_EVALUADOR!r}, "
-            f"revision={REVISION_NEUROCNT_EVALUADOR!r}, habilitado={self.configuracion.habilitado!r})"
+            f"revision={self._revision!r}, habilitado={self.configuracion.habilitado!r})"
         )
 
     def evaluar(self, solicitud: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -190,8 +204,8 @@ class NeuroCNTEvaluadorInntiDev:
             "uso": "neurocnt_evaluacion_normativa",
             "servicio": SERVICIO_NEUROCNT_EVALUADOR,
             "clave_modelo": CLAVE_MODELO_NEUROCNT_EVALUADOR,
-            "revision_modelo": REVISION_NEUROCNT_EVALUADOR,
-            "prompt_version": PROMPT_VERSION_NEUROCNT_EVALUADOR,
+            "revision_modelo": self._revision,
+            "prompt_version": self._prompt_version,
             "schema_version": SCHEMA_SALIDA_NEUROCNT_EVALUADOR,
             "catalogo_version": CATALOGO_VERSION_NEUROCNT_EVALUADOR,
             "confianza_version": CONFIANZA_VERSION_NEUROCNT_EVALUADOR,
@@ -333,16 +347,16 @@ class NeuroCNTEvaluadorInntiDev:
 
     def _preflight(self, solicitud: Mapping[str, Any]) -> None:
         try:
-            validar_solicitud_evaluacion(solicitud)
+            self._validador_entrada(solicitud)
         except (ContratoInvalido, TypeError, AttributeError) as exc:
             raise _error("neurocnt_evaluador_entrada_invalida", "preflight") from exc
         # Un apartado de relato solo es admisible en la solicitud v2: la v1 no lo conoce.
         if isinstance(solicitud.get("relato_ciudadano"), Mapping) \
-                and solicitud.get("schema_version") != SCHEMA_ENTRADA_NEUROCNT_EVALUADOR:
+                and solicitud.get("schema_version") != self._schema_entrada:
             raise _error("neurocnt_evaluador_incompatibilidad_contractual", "preflight")
         if (
             solicitud.get("modelo_id") != self.configuracion.modelo_id
-            or solicitud.get("prompt_version") != PROMPT_VERSION_NEUROCNT_EVALUADOR
+            or solicitud.get("prompt_version") != self._prompt_version
             or solicitud.get("schema_salida") != SCHEMA_SALIDA_NEUROCNT_EVALUADOR
             or solicitud.get("catalogo_version") != CATALOGO_VERSION_NEUROCNT_EVALUADOR
             or solicitud.get("confianza_version") != CONFIANZA_VERSION_NEUROCNT_EVALUADOR
@@ -377,8 +391,7 @@ class NeuroCNTEvaluadorInntiDev:
                 })
         return referencias
 
-    @staticmethod
-    def _cuerpo(solicitud: Mapping[str, Any]) -> dict[str, Any]:
+    def _cuerpo(self, solicitud: Mapping[str, Any]) -> dict[str, Any]:
         entrada = json.dumps(dict(solicitud), ensure_ascii=False, separators=(",", ":"))
         return {
             "model": SERVICIO_NEUROCNT_EVALUADOR,
@@ -393,7 +406,7 @@ class NeuroCNTEvaluadorInntiDev:
                 },
             },
             "messages": [
-                {"role": "system", "content": PROMPT_EVALUACION},
+                {"role": "system", "content": self._prompt_text},
                 {"role": "user", "content": "Entrada preparada (hechos, consultas y catálogo):\n" + entrada},
             ],
         }
@@ -528,6 +541,7 @@ class NeuroCNTEvaluadorInntiDev:
         return marcadas
 
     def _emitir(self, evento: Mapping[str, Any]) -> None:
+        self.ultimo_evento = dict(evento)
         if self._observador is None:
             return
         try:

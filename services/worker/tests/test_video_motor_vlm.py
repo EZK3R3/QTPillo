@@ -31,12 +31,23 @@ WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 120
 
 
 def _catalogo() -> list[dict[str, object]]:
+    """Catálogo de video de 15 claves (5 imagen + 10 temporales), en el orden estable del contrato."""
+    from qtpillo_clasificador.video_temporal import (
+        _TIPO_POR_CLAVE,
+        _VALORES_PERMITIDOS,
+        CLAVES_CATALOGO,
+    )
+
     return [
-        {"clave": "conductor.casco", "tipo_valor": "texto", "valores_permitidos": ["presente", "ausente"], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
-        {"clave": "vehiculo.tipo", "tipo_valor": "texto", "valores_permitidos": ["motocicleta", "automovil", "camion", "bus", "bicicleta", "otro"], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
-        {"clave": "vehiculo.posicion", "tipo_valor": "texto", "valores_permitidos": ["calzada", "anden", "cicloruta", "zona_prohibida", "otro"], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
-        {"clave": "calzada.bloqueada", "tipo_valor": "booleano", "valores_permitidos": [True, False], "cardinalidad": "unico", "requiere_soporte_visual": True, "version": 1},
-        {"clave": "personas.cantidad", "tipo_valor": "numero", "valores_permitidos": None, "cardinalidad": "multiple", "requiere_soporte_visual": True, "version": 1},
+        {
+            "clave": clave,
+            "tipo_valor": _TIPO_POR_CLAVE[clave],
+            "valores_permitidos": list(_VALORES_PERMITIDOS[clave]) if _VALORES_PERMITIDOS[clave] else None,
+            "cardinalidad": "multiple" if clave == "personas.cantidad" else "unico",
+            "requiere_soporte_visual": True,
+            "version": 1,
+        }
+        for clave in CLAVES_CATALOGO
     ]
 
 

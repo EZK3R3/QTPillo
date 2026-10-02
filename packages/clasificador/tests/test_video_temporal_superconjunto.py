@@ -49,7 +49,7 @@ def solicitud_video(*, evidencias: list[dict] | None = None, duracion: int = 500
         extraccion_id=d.U,
         modelo_id=d.OTRO,
         evidencias=evidencias if evidencias is not None else [evidencia_video(), evidencia_foto()],
-        catalogo=d.catalogo_v1(),
+        catalogo=d.catalogo_video(),
         duracion_clip_ms=duracion,
     )
     parametros.update(cambios)
@@ -168,6 +168,33 @@ def test_indeterminado_conserva_tiempo_y_fotogramas() -> None:
     temporal = salida["hechos_temporales"][0]
     assert temporal["indeterminado"] is True and temporal["valor"] is None
     assert temporal["fotogramas"][0]["evidencia_id"] == CLIP
+
+
+def test_temporal_d04_con_intervalo_y_fotogramas_validan() -> None:
+    """D.04: `senal.detencion_secuencia=roja` con intervalo dentro de duración y fotogramas del clip."""
+    salida = extraer_hechos_video(
+        solicitud_video(),
+        proveedor=_percepcion(salida_video(temporales=[
+            hecho_temporal(
+                clave="senal.detencion_secuencia", valor="roja",
+                tiempo={"intervalo": {"inicio_ms": 1200, "fin_ms": 2500}},
+                fotogramas=[{"evidencia_id": CLIP, "t_ms": 1200}, {"evidencia_id": FOTO, "t_ms": 2300}],
+                descripcion="semaforo en rojo sin detencion observable",
+            ),
+        ])),
+    )
+    temporal = salida["hechos_temporales"][0]
+    assert temporal["clave"] == "senal.detencion_secuencia" and temporal["valor"] == "roja"
+
+
+def test_temporal_clave_nueva_con_valor_fuera_de_lista_se_rechaza() -> None:
+    with pytest.raises(HechosInvalidos):
+        extraer_hechos_video(
+            solicitud_video(),
+            proveedor=_percepcion(salida_video(temporales=[
+                hecho_temporal(clave="senal.detencion_secuencia", valor="verde"),
+            ])),
+        )
 
 
 # --------------------------------------------------------------------------- #

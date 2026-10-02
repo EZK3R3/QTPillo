@@ -4407,6 +4407,145 @@ export type Database = {
           },
         ]
       }
+      video_hechos: {
+        Row: {
+          analisis_id: string | null
+          backend: string | null
+          clave: string
+          confianza: number
+          creado_en: string
+          descripcion: string
+          fin_ms: number | null
+          fotogramas: Json
+          huella: string
+          id: string
+          indeterminado: boolean
+          inicio_ms: number | null
+          instante_ms: number | null
+          modelo_id: string | null
+          prompt_version: string | null
+          reporte_id: string
+          traza_id: string | null
+          valor: Json | null
+        }
+        Insert: {
+          analisis_id?: string | null
+          backend?: string | null
+          clave: string
+          confianza: number
+          creado_en?: string
+          descripcion: string
+          fin_ms?: number | null
+          fotogramas: Json
+          huella: string
+          id?: string
+          indeterminado: boolean
+          inicio_ms?: number | null
+          instante_ms?: number | null
+          modelo_id?: string | null
+          prompt_version?: string | null
+          reporte_id: string
+          traza_id?: string | null
+          valor?: Json | null
+        }
+        Update: {
+          analisis_id?: string | null
+          backend?: string | null
+          clave?: string
+          confianza?: number
+          creado_en?: string
+          descripcion?: string
+          fin_ms?: number | null
+          fotogramas?: Json
+          huella?: string
+          id?: string
+          indeterminado?: boolean
+          inicio_ms?: number | null
+          instante_ms?: number | null
+          modelo_id?: string | null
+          prompt_version?: string | null
+          reporte_id?: string
+          traza_id?: string | null
+          valor?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_hechos_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes_clips"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      video_propuestas: {
+        Row: {
+          analisis_id: string | null
+          backend: string | null
+          codigo: string
+          confianza: number
+          consulta_ids: string[]
+          creado_en: string
+          episodio_key: string
+          estado: string
+          explicacion: string
+          hechos_ids: string[]
+          id: string
+          incertidumbres: string[]
+          literal: string | null
+          modelo_id: string | null
+          prompt_version: string | null
+          reporte_id: string
+          traza_id: string | null
+        }
+        Insert: {
+          analisis_id?: string | null
+          backend?: string | null
+          codigo: string
+          confianza: number
+          consulta_ids: string[]
+          creado_en?: string
+          episodio_key: string
+          estado?: string
+          explicacion: string
+          hechos_ids: string[]
+          id?: string
+          incertidumbres?: string[]
+          literal?: string | null
+          modelo_id?: string | null
+          prompt_version?: string | null
+          reporte_id: string
+          traza_id?: string | null
+        }
+        Update: {
+          analisis_id?: string | null
+          backend?: string | null
+          codigo?: string
+          confianza?: number
+          consulta_ids?: string[]
+          creado_en?: string
+          episodio_key?: string
+          estado?: string
+          explicacion?: string
+          hechos_ids?: string[]
+          id?: string
+          incertidumbres?: string[]
+          literal?: string | null
+          modelo_id?: string | null
+          prompt_version?: string | null
+          reporte_id?: string
+          traza_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_propuestas_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes_clips"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
     }
     Views: {
       v_cobertura_metricas: {

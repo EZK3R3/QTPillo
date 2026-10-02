@@ -67,7 +67,7 @@ def componer_solicitud_video(
     *,
     extraccion_id: object,
     modelo_id: object,
-    prompt_version: str = "neurocnt-percepcion-video.v1",
+    prompt_version: str = "neurocnt-percepcion-video.v2",
     catalogo_version: int = 1,
     evidencias: Iterable[Mapping[str, Any]],
     catalogo: Iterable[Mapping[str, Any]],

@@ -269,7 +269,17 @@
               "vehiculo.tipo",
               "vehiculo.posicion",
               "calzada.bloqueada",
-              "personas.cantidad"
+              "personas.cantidad",
+              "adelantamiento.trayectoria",
+              "sentido.contrario_indicio",
+              "detencion.pasajeros_lugar",
+              "peaton.cruce_relacion",
+              "senal.detencion_secuencia",
+              "ceda_paso.conducta",
+              "espacio.prohibido_trayectoria",
+              "adelantamiento.lugar_restringido",
+              "senal_agente.respuesta",
+              "emergencia.respuesta"
             ]
           },
           "catalogo_version": {
@@ -500,6 +510,247 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 100
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "adelantamiento.trayectoria"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "por_derecha",
+                    "entre_vehiculos",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "sentido.contrario_indicio"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "detencion.pasajeros_lugar"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "lugar_no_demarcado",
+                    "paradero_autorizado",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "peaton.cruce_relacion"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "en_cruce",
+                    "fuera_cruce",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "senal.detencion_secuencia"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "roja",
+                    "amarilla",
+                    "pare",
+                    "rojo_intermitente"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "ceda_paso.conducta"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "reduce",
+                    "detiene",
+                    "continua_sin_ceder",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "espacio.prohibido_trayectoria"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "acera",
+                    "plaza",
+                    "via_peatonal",
+                    "separador",
+                    "berma",
+                    "canalizacion",
+                    "zona_verde",
+                    "via_no_motorizados",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "adelantamiento.lugar_restringido"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "berma",
+                    "tunel",
+                    "puente",
+                    "curva",
+                    "paso_nivel",
+                    "cruce_no_regulado",
+                    "cima_cuesta",
+                    "senal_restriccion",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "senal_agente.respuesta"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "atiende",
+                    "no_atiende",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "emergencia.respuesta"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "orilla",
+                    "detiene",
+                    "continua",
+                    "otro"
+                  ]
                 }
               }
             }

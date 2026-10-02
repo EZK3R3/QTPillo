@@ -7,9 +7,19 @@ lote 129. Descarga el clip original con `storage` para el manifiesto del VLM. Si
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
+
+from .persistencia_rpc import (
+    CODIGOS_VIDEO,
+    SQL_CATALOGO_HABILITADO,
+    SQL_FUENTES_HABILITADAS,
+    SQL_LEER_HECHOS,
+    SQL_LEER_PROPUESTAS,
+    SQL_REGISTRAR_HECHOS,
+    SQL_REGISTRAR_PROPUESTAS,
+)
 
 SQL_CLIP = """
     select reporte_id, ruta_storage, sha256_servidor, tamano_bytes, mime, duracion_s, estado
@@ -122,6 +132,55 @@ class RepositorioVideoMotor:
             (reporte_id, accion, json.dumps(detalle or {}, ensure_ascii=False), "ok", "reporte", None),
         ):
             pass
+
+    # --- hechos y candidatas (lote 130, solo RPC SECURITY DEFINER) ----------
+
+    @staticmethod
+    def _identidad(analisis: Mapping[str, Any] | None) -> str:
+        """Identidad del análisis sin PII: solo ids/etiquetas de versión."""
+        datos = dict(analisis or {})
+        permitidos = ("analisis_id", "traza_id", "backend", "modelo_id", "prompt_version")
+        return json.dumps({clave: datos.get(clave) for clave in permitidos}, ensure_ascii=False)
+
+    def guardar_hechos(
+        self, reporte_id: str, hechos: list[dict[str, Any]], *, analisis: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Persiste hechos temporales vía RPC y devuelve las filas vigentes (insertadas o reutilizadas)."""
+        with self._call(
+            SQL_REGISTRAR_HECHOS,
+            (reporte_id, json.dumps(list(hechos), ensure_ascii=False), self._identidad(analisis)),
+        ) as cur:
+            return self._muchas(cur)
+
+    def guardar_propuestas(
+        self, reporte_id: str, propuestas: list[dict[str, Any]], *, analisis: Mapping[str, Any] | None = None,
+    ) -> int:
+        """Persiste candidatas vía RPC; devuelve cuántas filas nuevas insertó (idempotente por episodio)."""
+        with self._call(
+            SQL_REGISTRAR_PROPUESTAS,
+            (reporte_id, json.dumps(list(propuestas), ensure_ascii=False), self._identidad(analisis)),
+        ) as cur:
+            fila = cur.fetchone()
+        return int(fila[0]) if fila and fila[0] is not None else 0
+
+    def hechos(self, reporte_id: str) -> list[dict[str, Any]]:
+        with self._call(SQL_LEER_HECHOS, (reporte_id,)) as cur:
+            return self._muchas(cur)
+
+    def propuestas(self, reporte_id: str) -> list[dict[str, Any]]:
+        with self._call(SQL_LEER_PROPUESTAS, (reporte_id,)) as cur:
+            return self._muchas(cur)
+
+    def catalogo_habilitado(self, codigos: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+        """Códigos de video habilitados (verificado AND aplica AND vigente) con su fuente."""
+        lista = list(codigos or CODIGOS_VIDEO)
+        with self._call(SQL_CATALOGO_HABILITADO, (lista, lista)) as cur:
+            return self._muchas(cur)
+
+    def fuentes_habilitadas(self) -> list[dict[str, Any]]:
+        """Fuentes institucionales activas y verificadas (nunca simuladas)."""
+        with self._call(SQL_FUENTES_HABILITADAS) as cur:
+            return self._muchas(cur)
 
 
 __all__ = ["RepositorioVideoMotor"]
